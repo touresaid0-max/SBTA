@@ -25,6 +25,8 @@ interface RouteOption {
   origin_city: { id: string; name: string } | null;
   destination_city: { id: string; name: string } | null;
   origin_city_id: string; destination_city_id: string;
+  /** Absent from the lists kept on the device before 30/11/2026 */
+  destination_station_id?: string | null;
 }
 interface BusOption {
   id: string; registration_number: string; model: string | null; capacity: number;
@@ -32,7 +34,7 @@ interface BusOption {
 }
 interface DriverOption { id: string; full_name: string; phone: string | null }
 interface StationOption { id: string; name: string; city_id: string }
-interface CityOption { id: string; name: string; route_id: string; origin_name: string }
+interface CityOption { id: string; name: string; route_id: string; origin_name: string; city_id: string }
 
 interface ConvoyRow {
   id: string;
@@ -311,7 +313,7 @@ export default function POSConvois() {
             .order('name'),
           supabase
             .from('routes')
-            .select('id, name, base_price, estimated_duration_minutes, origin_city_id, destination_city_id, origin_city:origin_city_id(id,name), destination_city:destination_city_id(id,name)')
+            .select('id, name, base_price, estimated_duration_minutes, origin_city_id, destination_city_id, destination_station_id, origin_city:origin_city_id(id,name), destination_city:destination_city_id(id,name)')
             .eq('is_active', true)
             .order('name'),
           supabase
@@ -484,16 +486,21 @@ export default function POSConvois() {
   // The first line ending in the city was taken, whatever its start: every convoy to Abidjan went
   // on « Abengourou - Abidjan », also from DALOA (20/11/2026), and the reports showed it there.
   const stationCityId = allStations.find(st => st.id === stationId)?.city_id ?? '';
+  // Among those, the line arriving at this station itself (the return to DIVO from Abidjan goes on
+  // « Adjame – Divo », not on « Abobo - Divo » which ends in the city without a station).
   const citiesFrom = (originCityId: string): CityOption[] => {
+    const rank = (route: RouteOption) => (route.origin_city_id === originCityId ? 2 : 0)
+      + (stationId && route.destination_station_id === stationId ? 1 : 0);
     const byCity = new Map<string, RouteOption>();
     for (const route of systemRoutes) {
       const city = route.destination_city;
       if (!city) continue;
       const kept = byCity.get(city.id);
-      if (!kept || (kept.origin_city_id !== originCityId && route.origin_city_id === originCityId)) byCity.set(city.id, route);
+      if (!kept || rank(route) > rank(kept)) byCity.set(city.id, route);
     }
     return [...byCity.values()].map(route => ({
       id: route.id, name: route.destination_city!.name, route_id: route.id, origin_name: route.origin_city?.name || '—',
+      city_id: route.destination_city!.id,
     }));
   };
   const cityOptions = useMemo<CityOption[]>(() => citiesFrom(stationCityId), [systemRoutes, stationCityId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -538,9 +545,14 @@ export default function POSConvois() {
     toast.success(`Ville « ${route.destination_city?.name ?? cityName} » ajoutée`);
   };
 
+  // The return proposed comes back to this station's city, from the city the convoy went to. It
+  // proposed the city of the outward trip itself: Abidjan → Abidjan has no line, the first line
+  // ending in Abidjan was taken, and the return of a DIVO convoy went on « Abengourou - Abidjan »
+  // (27/11/2026). Nothing is proposed when no line comes back: the guichetier chooses.
   const getMatchingReturnRouteId = (routeId: string) => {
-    const destination = cityOptions.find(city => city.route_id === routeId)?.name;
-    return returnCityOptions.find(city => city.name === destination)?.route_id || '';
+    const wentTo = systemRoutes.find(r => r.id === routeId)?.destination_city_id;
+    if (!wentTo || !stationCityId || wentTo === stationCityId) return '';
+    return citiesFrom(wentTo).find(city => city.city_id === stationCityId)?.route_id || '';
   };
   const busCapacity = selectedBus?.capacity ?? 0;
   const passengers = parseInt(form.passengers_count) || 0;
