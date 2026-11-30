@@ -8,6 +8,7 @@ import {
 } from '../../services/changeRequest.service';
 import { useAuthStore } from '../../store/authStore';
 import toast from 'react-hot-toast';
+import { supabase } from '../../services/supabase';
 import { db } from '../../services/pos/db';
 import { editFieldsFor, formChangesForServer, readableValue } from '../../services/changeRequestForms';
 import ChangeRequestEditForm from '../../components/shared/ChangeRequestEditForm';
@@ -59,6 +60,8 @@ export default function ChangeRequestsPage({ mode }: ChangeRequestsPageProps) {
   const [executionNotes, setExecutionNotes] = useState('');
   const [editedValues, setEditedValues] = useState<Record<string, unknown>>({});
   const [submitting, setSubmitting] = useState(false);
+  // Role of who decided / carried out each request (DG or admin), shown on the request
+  const [roleOf, setRoleOf] = useState<Record<string, string>>({});
 
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true); else setRefreshing(true);
@@ -69,6 +72,11 @@ export default function ChangeRequestsPage({ mode }: ChangeRequestsPageProps) {
 
     const data = await fetchChangeRequests(filters);
     setRequests(data);
+    const ids = [...new Set(data.flatMap(r => [r.reviewed_by, r.executed_by]).filter((x): x is string => !!x))];
+    if (ids.length > 0) {
+      const { data: people } = await supabase.from('users').select('id, role').in('id', ids);
+      setRoleOf(Object.fromEntries(((people ?? []) as { id: string; role: string }[]).map(p => [p.id, p.role])));
+    }
     setLoading(false);
     setRefreshing(false);
   }, [statusFilter, mode, user?.id]);
@@ -209,7 +217,7 @@ export default function ChangeRequestsPage({ mode }: ChangeRequestsPageProps) {
   };
 
   const canReview = (req: ChangeRequest) =>
-    req.status === 'en_attente' && (user?.role === 'dg' || (req.is_emergency && user?.role === 'chef_gare'));
+    req.status === 'en_attente' && (user?.role === 'dg' || user?.role === 'admin' || (req.is_emergency && user?.role === 'chef_gare'));
 
   const canExecute = (req: ChangeRequest) =>
     (req.status === 'autorisee_modification' || req.status === 'autorisee_suppression') &&
@@ -351,6 +359,21 @@ export default function ChangeRequestsPage({ mode }: ChangeRequestsPageProps) {
                     {req.station_name ? ` • ${req.station_name}` : ''}
                     {' • '} {new Date(req.created_at).toLocaleString('fr-FR')}
                   </p>
+                  {/* Who decided and who carried it out: the DG or an admin, with the date */}
+                  {req.reviewed_at && (
+                    <p className="text-xs mt-0.5 font-medium" style={{ color: req.status === 'refusee' ? '#B91C1C' : '#047857' }}>
+                      {req.status === 'refusee' ? 'Refusée' : 'Autorisée'} par {req.reviewer_name ?? '—'}
+                      {req.reviewed_by && roleOf[req.reviewed_by] ? ` (${roleOf[req.reviewed_by] === 'dg' ? 'DG' : roleOf[req.reviewed_by]})` : ''}
+                      {' • '}{new Date(req.reviewed_at).toLocaleString('fr-FR')}
+                      {req.executed_at && (
+                        <span style={{ color: 'var(--text-secondary)' }}>
+                          {' — exécutée par '}{req.executor_name ?? '—'}
+                          {req.executed_by && roleOf[req.executed_by] ? ` (${roleOf[req.executed_by] === 'dg' ? 'DG' : roleOf[req.executed_by]})` : ''}
+                          {' • '}{new Date(req.executed_at).toLocaleString('fr-FR')}
+                        </span>
+                      )}
+                    </p>
+                  )}
                 </div>
 
                 {/* Action buttons */}
