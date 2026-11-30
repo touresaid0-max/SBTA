@@ -51,6 +51,9 @@ const SIDEBAR_MENUS: Record<UserRole, NavEntry[]> = {
     { label: 'Connexion',          path: '/admin/connexion',    icon: <Wifi className="w-5 h-5" /> },
     { label: 'Archives',           path: '/admin/archives',     icon: <Archive className="w-5 h-5" /> },
     { label: 'Historique ramassage', path: '/admin/ramassage-historique', icon: <Bus className="w-5 h-5" /> },
+    // The admin also decides on the requests when the DG is not available (30/11/2026); every
+    // decision keeps who took it (name and role) in the request's history
+    { label: "Demandes d'autorisation", path: '/dg/change-requests', icon: <Shield className="w-5 h-5" /> },
     { label: "Exécution demandes", path: '/admin/change-requests/execution', icon: <Wrench className="w-5 h-5" /> },
     { label: 'Journal des demandes', path: '/admin/change-requests/audit', icon: <ScrollText className="w-5 h-5" /> },
     { label: 'Personnalisation', path: '/admin/personnalisation', icon: <Settings className="w-5 h-5" /> },
