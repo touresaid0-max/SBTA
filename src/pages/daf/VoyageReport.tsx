@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { supabase } from '../../services/supabase';
 import { Download, FileText, Bus, Route as RouteIcon, MapPin, Building2, ListOrdered, RotateCcw, RefreshCw, AlertTriangle } from 'lucide-react';
 import { format, startOfWeek, startOfMonth, startOfYear } from 'date-fns';
@@ -30,7 +30,12 @@ const PERIODS: { id: PeriodId; label: string }[] = [
 function getRange(id: PeriodId, cf: string, ct: string) {
   const today = new Date();
   const t = format(today, 'yyyy-MM-dd');
-  if (id === 'custom') return { from: cf || t, to: ct || cf || t };
+  if (id === 'custom') {
+    const f = cf || t;
+    const e = ct || cf || t;
+    // Dates typed the wrong way round (end before start, often while typing): the period in order
+    return f <= e ? { from: f, to: e } : { from: e, to: f };
+  }
   if (id === 'jour') return { from: t, to: t };
   if (id === 'semaine') return { from: format(startOfWeek(today, { weekStartsOn: 1 }), 'yyyy-MM-dd'), to: t };
   if (id === 'mois') return { from: format(startOfMonth(today), 'yyyy-MM-dd'), to: t };
@@ -247,16 +252,25 @@ export default function DAFVoyageReport({ scope = 'daf' }: { scope?: VoyageRepor
 
   const { from, to } = getRange(periodId, customFrom, customTo);
 
+  // Only the answer to the last request is shown (30/11/2026). Each change of period sends a request
+  // (« Mensuel » on opening, then « Personnalisé », then each date typed: 02/11 then 28/11 while
+  // typing « 28 »); a longer period answers later and its answer replaced the one of the dates
+  // chosen: « 28/11 → 28/11 » showed the departures of the 27, 29… or of the whole month.
+  const lastRequest = useRef(0);
   const load = useCallback(async () => {
+    const request = ++lastRequest.current;
     setLoading(true);
     try {
-      setDeparts(await fetchDeparts(from, to, scope));
+      const rows = await fetchDeparts(from, to, scope);
+      if (request !== lastRequest.current) return;
+      setDeparts(rows);
     } catch (e) {
+      if (request !== lastRequest.current) return;
       console.error(e);
       toast.error((e as { message?: string }).message || 'Erreur de chargement du rapport');
       setDeparts([]);
     } finally {
-      setLoading(false);
+      if (request === lastRequest.current) setLoading(false);
     }
   }, [from, to, scope]);
   useEffect(() => { load(); }, [load]);
