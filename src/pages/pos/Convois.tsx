@@ -587,12 +587,13 @@ export default function POSConvois() {
 
   const closeModal = () => { setShowModal(false); setForm(EMPTY_FORM); };
 
+  // No arrival station (30/11/2026): a convoy belongs to the station that records it only. The
+  // first station of the destination city was taken (ABOBO for Abidjan), and the return trips of the
+  // other stations' convoys were recorded as its departures.
   useEffect(() => {
     if (!selectedRoute || !showModal) return;
-    const arrStation = allStations.find(s => s.city_id === selectedRoute.destination_city_id);
     setForm(prev => ({
       ...prev,
-      arrival_station_id: arrStation?.id || prev.arrival_station_id,
       amount: prev.amount || String(selectedRoute.base_price || ''),
     }));
   }, [form.route_id]); // eslint-disable-line
@@ -678,7 +679,8 @@ export default function POSConvois() {
         id: allerScheduleId,
         route_id: form.route_id,
         departure_station_id: stationId,
-        arrival_station_id: form.arrival_station_id || null,
+        // The destination stations receive nothing of the convoys
+        arrival_station_id: null,
         bus_id: form.bus_id,
         driver_id: form.driver_id,
         departure_datetime: depDate,
@@ -698,13 +700,14 @@ export default function POSConvois() {
         const retDep = form.retour_departure_datetime.includes('T')
           ? form.retour_departure_datetime : `${form.retour_departure_datetime}:00`;
         const retArr = new Date(new Date(retDep).getTime() + durationMin * 60 * 1000).toISOString();
-        // The return leg comes back to this counter's station.
+        // The return leg belongs to this counter's station too (its convoy), not to a station of
+        // the destination city
         schedulesToInsert.push({
           ...baseSchedule,
           id: retourScheduleId,
           route_id: form.retour_route_id,
-          departure_station_id: form.arrival_station_id || stationId,
-          arrival_station_id: stationId,
+          departure_station_id: stationId,
+          arrival_station_id: null,
           departure_datetime: retDep,
           arrival_datetime: retArr,
         });
