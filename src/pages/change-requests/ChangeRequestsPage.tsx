@@ -43,11 +43,11 @@ interface ChangeRequestsPageProps {
 
 export default function ChangeRequestsPage({ mode }: ChangeRequestsPageProps) {
   const { user } = useAuthStore();
-  const [requests, setRequests] = useState<ChangeRequest[]>([]);
+  const [loaded, setLoaded] = useState<ChangeRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [statusFilter, setStatusFilter] = useState<ChangeRequestStatus | 'all'>(
-    mode === 'approval' ? 'en_attente' :
+    mode === 'approval' ? 'all' :
     mode === 'execution' ? 'all' :
     'all'
   );
@@ -62,10 +62,11 @@ export default function ChangeRequestsPage({ mode }: ChangeRequestsPageProps) {
   const [submitting, setSubmitting] = useState(false);
   // Role of who decided / carried out each request (DG or admin), shown on the request
   const [roleOf, setRoleOf] = useState<Record<string, string>>({});
-  // DG / admin screen, « En attente »: the requests decided in the last 7 days are listed under the
-  // pending ones (30/11/2026: once the admin had decided, the request left the DG's screen and the
-  // DG did not see that it had been handled, nor by whom)
-  const [recentStart, setRecentStart] = useState<number | null>(null);
+  // DG / admin screen in tabs (30/11/2026): « À traiter » (pending), « Traitées – 7 jours » (who
+  // decided and carried out, DG or admin: once the admin had decided, the request left the DG's
+  // screen and the DG did not see it had been handled, nor by whom), « Tout l'historique »
+  type ApprovalTab = 'pending' | 'recent' | 'all';
+  const [tab, setTab] = useState<ApprovalTab>('pending');
   const RECENT_DAYS = 7;
 
   const load = useCallback(async (silent = false) => {
@@ -75,18 +76,9 @@ export default function ChangeRequestsPage({ mode }: ChangeRequestsPageProps) {
     if (statusFilter !== 'all') filters.status = statusFilter;
     if (mode === 'my_requests' && user?.id) filters.requestedBy = user.id;
 
-    let data = await fetchChangeRequests(filters);
-    if (mode === 'approval' && statusFilter === 'en_attente') {
-      const since = Date.now() - RECENT_DAYS * 86400_000;
-      const recent = (await fetchChangeRequests({ status: 'all', limit: 300 }))
-        .filter(r => r.status !== 'en_attente' && r.reviewed_at && Date.parse(r.reviewed_at) >= since)
-        .sort((a, b) => Date.parse(b.reviewed_at ?? '') - Date.parse(a.reviewed_at ?? ''));
-      setRecentStart(recent.length > 0 ? data.length : null);
-      data = [...data, ...recent];
-    } else {
-      setRecentStart(null);
-    }
-    setRequests(data);
+    // The approval screen reads every request once; its tabs sort them on the device
+    const data = await fetchChangeRequests(mode === 'approval' ? { status: 'all' } : filters);
+    setLoaded(data);
     const ids = [...new Set(data.flatMap(r => [r.reviewed_by, r.executed_by]).filter((x): x is string => !!x))];
     if (ids.length > 0) {
       const { data: people } = await supabase.from('users').select('id, role').in('id', ids);
@@ -94,7 +86,21 @@ export default function ChangeRequestsPage({ mode }: ChangeRequestsPageProps) {
     }
     setLoading(false);
     setRefreshing(false);
-  }, [statusFilter, mode, user?.id]);
+  }, [mode === 'approval' ? 'all' : statusFilter, mode, user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const pendingList = useMemo(() => loaded.filter(r => r.status === 'en_attente'), [loaded]);
+  const recentList = useMemo(() => {
+    const since = Date.now() - RECENT_DAYS * 86400_000;
+    return loaded
+      .filter(r => r.status !== 'en_attente' && r.reviewed_at && Date.parse(r.reviewed_at) >= since)
+      .sort((a, b) => Date.parse(b.reviewed_at ?? '') - Date.parse(a.reviewed_at ?? ''));
+  }, [loaded]);
+  const requests = useMemo(() => {
+    if (mode !== 'approval') return loaded;
+    if (tab === 'pending') return pendingList;
+    if (tab === 'recent') return recentList;
+    return statusFilter === 'all' ? loaded : loaded.filter(r => r.status === statusFilter);
+  }, [mode, tab, loaded, pendingList, recentList, statusFilter]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -294,13 +300,12 @@ export default function ChangeRequestsPage({ mode }: ChangeRequestsPageProps) {
           <div>
             <h1 className="text-xl font-bold" style={{ color: 'var(--text-primary)' }}>{pageTitle}</h1>
             <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
-              {recentStart != null
-                ? `${recentStart} en attente · ${requests.length - recentStart} traitée${requests.length - recentStart > 1 ? 's' : ''} ces ${RECENT_DAYS} derniers jours`
-                : `${requests.length} demande${requests.length > 1 ? 's' : ''}`}
+              {requests.length} demande{requests.length > 1 ? 's' : ''}
             </p>
           </div>
         </div>
         <div className="flex items-center gap-3">
+          {(mode !== 'approval' || tab === 'all') && (
           <div className="flex items-center gap-2">
             <Filter className="w-4 h-4" style={{ color: 'var(--text-muted)' }} />
             <select
@@ -314,6 +319,7 @@ export default function ChangeRequestsPage({ mode }: ChangeRequestsPageProps) {
               ))}
             </select>
           </div>
+          )}
           <button
             onClick={() => load(true)}
             disabled={refreshing}
@@ -324,6 +330,34 @@ export default function ChangeRequestsPage({ mode }: ChangeRequestsPageProps) {
           </button>
         </div>
       </div>
+
+      {/* Tabs of the approval screen */}
+      {mode === 'approval' && (
+        <div className="flex flex-wrap gap-1 mb-4 border-b" style={{ borderColor: 'var(--border)' }}>
+          {([
+            ['pending', 'À traiter', pendingList.length],
+            ['recent', `Traitées – ${RECENT_DAYS} jours`, recentList.length],
+            ['all', "Tout l'historique", null],
+          ] as [ApprovalTab, string, number | null][]).map(([id, label, n]) => (
+            <button key={id} type="button" onClick={() => setTab(id)}
+              className="px-4 py-2 text-sm font-semibold -mb-px border-b-2 transition-colors flex items-center gap-2"
+              style={{ borderColor: tab === id ? 'var(--primary)' : 'transparent', color: tab === id ? 'var(--primary)' : 'var(--text-secondary)' }}>
+              {label}
+              {n != null && (
+                <span className="px-2 py-0.5 rounded-full text-xs font-bold"
+                  style={{ background: id === 'pending' && n > 0 ? '#F59E0B' : 'var(--bg-tertiary)', color: id === 'pending' && n > 0 ? '#fff' : 'var(--text-secondary)' }}>
+                  {n}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+      )}
+      {mode === 'approval' && tab === 'recent' && (
+        <p className="text-xs mb-3" style={{ color: 'var(--text-muted)' }}>
+          Décisions des {RECENT_DAYS} derniers jours, par le DG ou un admin : qui a autorisé ou refusé, qui a exécuté, et quand.
+        </p>
+      )}
 
       {/* Empty state */}
       {requests.length === 0 && (
@@ -337,22 +371,12 @@ export default function ChangeRequestsPage({ mode }: ChangeRequestsPageProps) {
 
       {/* Request cards */}
       <div className="space-y-3">
-        {requests.map((req, idx) => {
+        {requests.map((req) => {
           const isExpanded = expandedId === req.id;
           const reqEvents = events[req.id] || [];
           const statusColor = STATUS_COLORS[req.status];
           return (
             <React.Fragment key={req.id}>
-            {idx === recentStart && (
-              <div className="pt-4 pb-1">
-                <p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>
-                  Traitées ces {RECENT_DAYS} derniers jours (par le DG ou un admin)
-                </p>
-                <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                  Qui a autorisé ou refusé, qui a exécuté, et quand. Tout l'historique : filtre « Toutes » ou Journal d'audit.
-                </p>
-              </div>
-            )}
             <div
               className="rounded-xl border overflow-hidden transition-shadow hover:shadow-md"
               style={{ borderColor: 'var(--border)', background: 'var(--bg-primary)' }}
