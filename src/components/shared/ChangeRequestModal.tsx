@@ -137,7 +137,7 @@ export default function ChangeRequestModal({
           <div className="rounded-lg px-4 py-3 text-sm" style={{ background: '#FEF3C7', border: '1px solid #FCD34D' }}>
             <p style={{ color: '#92400E' }}>
               Aucune modification ou suppression directe n'est autorisée. Votre demande sera
-              transmise au DG pour autorisation avant exécution par l'équipe technique.
+              transmise au DG (ou à l'admin) pour autorisation avant exécution par l'équipe technique.
             </p>
           </div>
 
