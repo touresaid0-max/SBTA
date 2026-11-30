@@ -1008,9 +1008,19 @@ async function syncBaggageFromServer(scheduleIds: string[]): Promise<boolean> {
     const existing = await db.bagages.get(id);
     if (existing) {
       if (existing.synced === false) continue;
-      // Payment and amount may change on the server (paid at the TPE); the rest stays as on the device
+      // What the server holds wins: the payment (paid at the TPE) and every field an authorised
+      // change request may correct (owner, phone, destination, seat, bus, departure, value —
+      // 30/11/2026: a corrected baggage kept its old owner or destination on the guichet). The
+      // fields kept on the device only (printing, ticket flags) stay as they are.
       await db.bagages.put({
         ...existing,
+        depart_id: (remote.depart_id as string | null) || existing.depart_id,
+        destination: (remote.destination as string) || existing.destination,
+        owner_name: (remote.owner_name as string) || existing.owner_name,
+        owner_phone: (remote.owner_phone as string) || existing.owner_phone,
+        linked_seat_number: (remote.linked_seat_number as string | undefined) ?? existing.linked_seat_number,
+        car_plate: (remote.car_plate as string) || existing.car_plate,
+        declared_value: Number(remote.declared_value ?? existing.declared_value ?? 0),
         price: remote.price,
         payment_status: remote.payment_status,
         paid_at: remote.paid_at ?? existing.paid_at,
