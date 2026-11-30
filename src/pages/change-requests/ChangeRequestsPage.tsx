@@ -216,6 +216,14 @@ export default function ChangeRequestsPage({ mode }: ChangeRequestsPageProps) {
     }
   };
 
+  // « DG » or « l'admin »: who authorized the request, as recorded (the admin may decide too)
+  const deciderOf = (req: ChangeRequest): 'DG' | 'admin' | null =>
+    !req.reviewed_by ? null : roleOf[req.reviewed_by] === 'dg' ? 'DG' : roleOf[req.reviewed_by] ? 'admin' : null;
+  const deciderText = (req: ChangeRequest) => {
+    const d = deciderOf(req);
+    return d === 'DG' ? 'le DG' : d === 'admin' ? "l'admin" : 'le DG ou l\'admin';
+  };
+
   const canReview = (req: ChangeRequest) =>
     req.status === 'en_attente' && (user?.role === 'dg' || user?.role === 'admin' || (req.is_emergency && user?.role === 'chef_gare'));
 
@@ -638,18 +646,22 @@ export default function ChangeRequestsPage({ mode }: ChangeRequestsPageProps) {
                 {executeModal.status === 'autorisee_suppression'
                   ? 'Vous allez supprimer cette opération. L\'action sera journalisée avec sauvegarde des valeurs supprimées.'
                   : 'Vous allez modifier cette opération. Les anciennes et nouvelles valeurs seront journalisées.'}
-                <br />Vous ne pouvez exécuter que l'action autorisée par le DG.
+                <br />Vous ne pouvez exécuter que l'action autorisée par {deciderText(executeModal)}.
               </div>
 
               {/* Authorization context */}
               <div className="rounded-lg p-4 space-y-3" style={{ background: '#F0FDF4', border: '1px solid #BBF7D0' }}>
-                <p className="text-xs font-bold uppercase tracking-wide" style={{ color: '#166534' }}>Autorisation du DG</p>
+                <p className="text-xs font-bold uppercase tracking-wide" style={{ color: '#166534' }}>
+                  {deciderOf(executeModal) === 'admin' ? "Autorisation de l'admin" : deciderOf(executeModal) === 'DG' ? 'Autorisation du DG' : 'Autorisation'}
+                </p>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   <div className="flex items-center gap-2">
                     <User className="w-4 h-4" style={{ color: '#16A34A' }} />
                     <div>
                       <p className="text-xs" style={{ color: '#6B7280' }}>Autorisé par</p>
-                      <p className="text-sm font-semibold" style={{ color: '#111827' }}>{executeModal.reviewer_name || '—'}</p>
+                      <p className="text-sm font-semibold" style={{ color: '#111827' }}>
+                        {executeModal.reviewer_name || '—'}{deciderOf(executeModal) ? ` (${deciderOf(executeModal)})` : ''}
+                      </p>
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
@@ -663,7 +675,7 @@ export default function ChangeRequestsPage({ mode }: ChangeRequestsPageProps) {
                   </div>
                   {executeModal.review_comment && (
                     <div className="md:col-span-2">
-                      <p className="text-xs" style={{ color: '#6B7280' }}>Commentaire du DG</p>
+                      <p className="text-xs" style={{ color: '#6B7280' }}>Commentaire de {deciderText(executeModal)}</p>
                       <p className="text-sm" style={{ color: '#111827' }}>{executeModal.review_comment}</p>
                     </div>
                   )}
@@ -776,7 +788,7 @@ export default function ChangeRequestsPage({ mode }: ChangeRequestsPageProps) {
                   <p><span style={{ fontWeight: 600 }}>Opération :</span> {OPERATION_LABELS[executeModal.operation_type] || executeModal.operation_type} — {executeModal.operation_reference}</p>
                   <p><span style={{ fontWeight: 600 }}>Type d'action :</span> {executeModal.status === 'autorisee_suppression' ? 'Suppression' : 'Modification'}</p>
                   <p><span style={{ fontWeight: 600 }}>Demandeur :</span> {executeModal.requester_name} ({executeModal.requester_role})</p>
-                  <p><span style={{ fontWeight: 600 }}>DG ayant autorisé :</span> {executeModal.reviewer_name || '—'}</p>
+                  <p><span style={{ fontWeight: 600 }}>Autorisé par :</span> {executeModal.reviewer_name || '—'}{deciderOf(executeModal) ? ` (${deciderOf(executeModal)})` : ''}</p>
                   <p><span style={{ fontWeight: 600 }}>Admin exécutant :</span> {user?.full_name || user?.email || '—'}</p>
                 </div>
               </div>
