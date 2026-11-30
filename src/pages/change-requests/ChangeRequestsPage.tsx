@@ -62,6 +62,11 @@ export default function ChangeRequestsPage({ mode }: ChangeRequestsPageProps) {
   const [submitting, setSubmitting] = useState(false);
   // Role of who decided / carried out each request (DG or admin), shown on the request
   const [roleOf, setRoleOf] = useState<Record<string, string>>({});
+  // DG / admin screen, « En attente »: the requests decided in the last 7 days are listed under the
+  // pending ones (30/11/2026: once the admin had decided, the request left the DG's screen and the
+  // DG did not see that it had been handled, nor by whom)
+  const [recentStart, setRecentStart] = useState<number | null>(null);
+  const RECENT_DAYS = 7;
 
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true); else setRefreshing(true);
@@ -70,7 +75,17 @@ export default function ChangeRequestsPage({ mode }: ChangeRequestsPageProps) {
     if (statusFilter !== 'all') filters.status = statusFilter;
     if (mode === 'my_requests' && user?.id) filters.requestedBy = user.id;
 
-    const data = await fetchChangeRequests(filters);
+    let data = await fetchChangeRequests(filters);
+    if (mode === 'approval' && statusFilter === 'en_attente') {
+      const since = Date.now() - RECENT_DAYS * 86400_000;
+      const recent = (await fetchChangeRequests({ status: 'all', limit: 300 }))
+        .filter(r => r.status !== 'en_attente' && r.reviewed_at && Date.parse(r.reviewed_at) >= since)
+        .sort((a, b) => Date.parse(b.reviewed_at ?? '') - Date.parse(a.reviewed_at ?? ''));
+      setRecentStart(recent.length > 0 ? data.length : null);
+      data = [...data, ...recent];
+    } else {
+      setRecentStart(null);
+    }
     setRequests(data);
     const ids = [...new Set(data.flatMap(r => [r.reviewed_by, r.executed_by]).filter((x): x is string => !!x))];
     if (ids.length > 0) {
@@ -279,7 +294,9 @@ export default function ChangeRequestsPage({ mode }: ChangeRequestsPageProps) {
           <div>
             <h1 className="text-xl font-bold" style={{ color: 'var(--text-primary)' }}>{pageTitle}</h1>
             <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
-              {requests.length} demande{requests.length > 1 ? 's' : ''}
+              {recentStart != null
+                ? `${recentStart} en attente · ${requests.length - recentStart} traitée${requests.length - recentStart > 1 ? 's' : ''} ces ${RECENT_DAYS} derniers jours`
+                : `${requests.length} demande${requests.length > 1 ? 's' : ''}`}
             </p>
           </div>
         </div>
@@ -320,13 +337,23 @@ export default function ChangeRequestsPage({ mode }: ChangeRequestsPageProps) {
 
       {/* Request cards */}
       <div className="space-y-3">
-        {requests.map((req) => {
+        {requests.map((req, idx) => {
           const isExpanded = expandedId === req.id;
           const reqEvents = events[req.id] || [];
           const statusColor = STATUS_COLORS[req.status];
           return (
+            <React.Fragment key={req.id}>
+            {idx === recentStart && (
+              <div className="pt-4 pb-1">
+                <p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>
+                  Traitées ces {RECENT_DAYS} derniers jours (par le DG ou un admin)
+                </p>
+                <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                  Qui a autorisé ou refusé, qui a exécuté, et quand. Tout l'historique : filtre « Toutes » ou Journal d'audit.
+                </p>
+              </div>
+            )}
             <div
-              key={req.id}
               className="rounded-xl border overflow-hidden transition-shadow hover:shadow-md"
               style={{ borderColor: 'var(--border)', background: 'var(--bg-primary)' }}
             >
@@ -564,6 +591,7 @@ export default function ChangeRequestsPage({ mode }: ChangeRequestsPageProps) {
                 </div>
               )}
             </div>
+            </React.Fragment>
           );
         })}
       </div>
