@@ -22,7 +22,6 @@ interface BusOption {
   company: { id: string; name: string } | null; company_id: string | null;
 }
 interface DriverOption { id: string; full_name: string; phone: string | null }
-interface StationOption { id: string; name: string; city_id: string }
 
 interface ConvoyRow {
   id: string;
@@ -186,7 +185,6 @@ export default function Convoys() {
   const [allRoutes, setAllRoutes] = useState<RouteOption[]>([]);
   const [buses, setBuses] = useState<BusOption[]>([]);
   const [drivers, setDrivers] = useState<DriverOption[]>([]);
-  const [allStations, setAllStations] = useState<StationOption[]>([]);
   const [loading, setLoading] = useState(true);
 
   // Convoys list
@@ -231,7 +229,7 @@ export default function Convoys() {
           .from('routes')
           .select('id, name, base_price, estimated_duration_minutes, origin_city_id, destination_city_id, origin_city:origin_city_id(id,name), destination_city:destination_city_id(id,name)')
           .eq('is_active', true);
-        const [routesRes, busesRes, driversRes, stationsRes, companiesRes] = await Promise.all([
+        const [routesRes, busesRes, driversRes, companiesRes] = await Promise.all([
           (stationRouteIds.length > 0
             ? routesQuery.in('id', stationRouteIds)
             : routesQuery.or(`origin_station_id.eq.${stData.id},and(origin_station_id.is.null,origin_city_id.eq.${stData.city_id})`))
@@ -244,8 +242,6 @@ export default function Convoys() {
           supabase
             .from('users').select('id, full_name, phone')
             .eq('role', 'chauffeur').eq('is_active', true).order('full_name'),
-          supabase
-            .from('stations').select('id, name, city_id').eq('is_active', true).order('name'),
           supabase.from('companies').select('id, name').order('name'),
         ]);
 
@@ -253,7 +249,6 @@ export default function Convoys() {
         setAllRoutes((routesRes.data || []) as unknown as RouteOption[]);
         setBuses((busesRes.data || []) as unknown as BusOption[]);
         setDrivers((driversRes.data || []) as unknown as DriverOption[]);
-        setAllStations((stationsRes.data || []) as unknown as StationOption[]);
         setCompanies((companiesRes.data || []) as unknown as { id: string; name: string }[]);
       } catch (err: any) {
         toast.error(err.message || 'Erreur de chargement');
@@ -354,7 +349,6 @@ export default function Convoys() {
 
   // ─── Derived ────────────────────────────────────────────────────────────────
   const selectedRoute = routes.find(r => r.id === form.route_id) || null;
-  const retourRoute = allRoutes.find(r => r.id === form.retour_route_id) || null;
   const selectedBus = buses.find(b => b.id === form.bus_id) || null;
   const busCapacity = selectedBus?.capacity ?? 0;
   const passengers = parseInt(form.passengers_count) || 0;
@@ -428,13 +422,13 @@ export default function Convoys() {
 
   const closeModal = () => { setShowModal(false); setEditConvoy(null); setForm(EMPTY_FORM); };
 
-  // When route changes, auto-set arrival station and default amount from base_price
+  // When route changes, default amount from base_price. No arrival station (30/11/2026): a convoy
+  // belongs to the station that records it only; the first station of the destination city was
+  // taken (ABOBO for Abidjan), and it received the return trips of the other stations' convoys.
   useEffect(() => {
     if (!selectedRoute || !showModal) return;
-    const arrStation = allStations.find(s => s.city_id === selectedRoute.destination_city_id);
     setForm(prev => ({
       ...prev,
-      arrival_station_id: arrStation?.id || prev.arrival_station_id,
       amount: prev.amount || String(selectedRoute.base_price || ''),
     }));
   }, [form.route_id]); // eslint-disable-line
@@ -493,7 +487,8 @@ export default function Convoys() {
         const baseSchedule: Record<string, any> = {
           route_id: form.route_id,
           departure_station_id: station.id,
-          arrival_station_id: form.arrival_station_id || null,
+          // The destination stations receive nothing of the convoys
+          arrival_station_id: null,
           bus_id: form.bus_id,
           driver_id: form.driver_id,
           departure_datetime: depDate,
@@ -526,13 +521,13 @@ export default function Convoys() {
           const retDep = form.retour_departure_datetime.includes('T')
             ? form.retour_departure_datetime : `${form.retour_departure_datetime}:00`;
           const retArr = new Date(new Date(retDep).getTime() + durationMin * 60 * 1000).toISOString();
-          const retourArrStation = allStations.find(s => s.city_id === retourRoute?.origin_city_id);
+          // The return trip belongs to this station too (its convoy), not to a station of the city
           const { data: retSched, error: rsErr } = await supabase
             .from('schedules').insert([{
               ...baseSchedule,
               route_id: form.retour_route_id,
-              departure_station_id: form.arrival_station_id || station.id,
-              arrival_station_id: retourArrStation?.id || null,
+              departure_station_id: station.id,
+              arrival_station_id: null,
               departure_datetime: retDep,
               arrival_datetime: retArr,
             }]).select('id').single();

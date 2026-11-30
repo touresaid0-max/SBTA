@@ -1,7 +1,7 @@
 import { db, type BagageRecord, type DepenseRecord, type DepartRecord, type TicketRecord, type SeatAllocation, type SeatTransfer } from './db';
 import { supabase } from '@/services/supabase';
 import { useAuthStore } from '@/store/authStore';
-import { enqueueInsert, enqueueUpdate, enqueueDelete, isOnline, getPendingCount, normalizeExpenseType } from './syncEngine';
+import { enqueueInsert, enqueueUpdate, enqueueDelete, isOnline, getPendingCount, normalizeExpenseType, isServerSessionOfAnotherUser } from './syncEngine';
 import { trustedNow, trustedNowIso } from '@/services/offline/deviceClock';
 import { isDepartSaleOver, refreshLateClosureRule } from './closureRule';
 import { uuidV4 } from '@/utils/uuid';
@@ -397,6 +397,21 @@ async function idsStillOnServer(kind: 'reservations' | 'schedules', ids: string[
     }
   }
   return still;
+}
+
+/** Among these departures, those still departures of this station on the server (null: no answer). */
+async function idsStillAtStation(ids: string[], stationId: string): Promise<Set<string> | null> {
+  const here = new Set<string>();
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data, error } = await supabase
+      .from('schedules')
+      .select('id')
+      .in('id', ids.slice(i, i + 200))
+      .eq('departure_station_id', stationId);
+    if (error) return null;
+    for (const row of (data ?? []) as { id: string }[]) here.add(row.id);
+  }
+  return here;
 }
 
 /**
@@ -831,6 +846,15 @@ export async function syncDepartsAndTicketsFromServer(stationId?: string, sinceD
         const stillDeparts = gone.length > 0 ? await idsStillOnServer('schedules', gone.map(d => d.id)) : new Set<string>();
         if (stillDeparts) {
           for (const d of gone) if (!stillDeparts.has(d.id)) await removeDeletedDepart(d.id);
+          // Still on the server, but no longer a departure of this station (30/11/2026): the return
+          // trip of a convoy recorded at the first station of its destination city (ABOBO for
+          // Abidjan), given back to the station of its convoy. Removed from this device too. Not
+          // with the server session of another account: it does not read this station's departures.
+          const moved = gone.filter(d => stillDeparts.has(d.id)).map(d => d.id);
+          if (moved.length > 0 && !(await isServerSessionOfAnotherUser())) {
+            const here = await idsStillAtStation(moved, stationId);
+            if (here) for (const id of moved) if (!here.has(id)) await removeDeletedDepart(id);
+          }
         }
       }
 
