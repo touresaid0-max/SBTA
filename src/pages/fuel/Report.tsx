@@ -7,6 +7,7 @@ import { formatCurrency } from '../../utils/formatCurrency';
 import { BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import { calculateVariancePercent } from '../../utils/fuelAnomaly';
 import jsPDF from 'jspdf';
+import { useLatestRequest } from '@/hooks/useLatestRequest';
 
 interface FuelVoucher {
   id: string;
@@ -50,7 +51,10 @@ export default function FuelReport() {
     loadReport();
   }, [dateRange]);
 
+  // Only the answer to the last request is shown (a slower, older period no longer replaces it)
+  const beginRequest = useLatestRequest();
   const loadReport = async () => {
+    const isCurrent = beginRequest();
     try {
       setLoading(true);
 
@@ -66,6 +70,7 @@ export default function FuelReport() {
         .gte('created_at', dateRange.start)
         .lte('created_at', dateRange.end + 'T23:59:59')
         .order('created_at', { ascending: false });
+      if (!isCurrent()) return;
 
       if (error) throw error;
 
@@ -95,10 +100,11 @@ export default function FuelReport() {
         pending_count: pendingCount
       });
     } catch (error: any) {
+      if (!isCurrent()) return;
       toast.error('Erreur de chargement');
       console.error(error);
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
   };
 

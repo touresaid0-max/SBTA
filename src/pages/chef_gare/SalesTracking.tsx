@@ -7,6 +7,7 @@ import Pagination from '../../components/pos/Pagination';
 import { usePagination } from '../../hooks/usePagination';
 import { Monitor, TrendingUp, TicketCheck, Banknote, RefreshCw, ChevronDown, ChevronUp, MapPin, Calendar, AlertTriangle } from 'lucide-react';
 import { format, startOfWeek, endOfWeek, startOfMonth, endOfMonth, startOfYear, endOfYear, subDays, parseISO, isWithinInterval } from 'date-fns';
+import { useLatestRequest } from '@/hooks/useLatestRequest';
 
 type Period = 'day' | 'week' | 'month' | 'year';
 
@@ -114,7 +115,10 @@ export default function ChefGareSalesTracking() {
   }, [range?.start, range?.end]);
 
   /** `silent`: automatic refresh, the figures shown stay until the new ones arrive. */
+  // Only the answer to the last request is shown (a slower, older period no longer replaces it)
+  const beginRequest = useLatestRequest();
   const load = async (silent = false) => {
+    const isCurrent = beginRequest();
     if (!range) return;
     if (!silent) {
       setLoading(true);
@@ -126,12 +130,14 @@ export default function ChefGareSalesTracking() {
         supabase.rpc('get_my_station_id'),
         supabase.rpc('get_station_sales_split', { p_from: range.start, p_to: range.end }),
       ]);
+      if (!isCurrent()) return;
       if (!stationId) { toast.error('Impossible de récupérer votre gare'); return; }
 
       const { count: chefCount } = await supabase
         .from('station_managers')
         .select('id', { count: 'exact', head: true })
         .eq('station_id', stationId);
+      if (!isCurrent()) return;
       const restrictManagerId = (chefCount ?? 0) > 1 ? user?.id ?? null : null;
 
       // Shared departures: the station's own share, on the departures it created and on those of
@@ -143,6 +149,7 @@ export default function ChefGareSalesTracking() {
           .select('id')
           .eq('station_id', stationId)
           .eq('manager_id', restrictManagerId);
+        if (!isCurrent()) return;
         visibleCounterIds = (ownCounters || []).map((c: any) => c.id);
         if (visibleCounterIds.length === 0) { setRows([]); return; }
       }
@@ -171,11 +178,13 @@ export default function ChefGareSalesTracking() {
       }
 
       const { data, error } = await summaryQuery;
+      if (!isCurrent()) return;
 
       if (error) throw error;
       setRows(data || []);
       setLoadError(false);
     } catch (err: any) {
+      if (!isCurrent()) return;
       console.error('Ventes non chargées :', err);
       // An automatic refresh that fails keeps the figures shown
       if (silent) return;
@@ -183,7 +192,7 @@ export default function ChefGareSalesTracking() {
       setLoadError(true);
       toast.error('Erreur de chargement des ventes');
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
   };
 

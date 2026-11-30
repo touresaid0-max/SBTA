@@ -18,6 +18,7 @@ import toast from 'react-hot-toast';
 import { printBordereauRamassage } from '../../utils/printBordereau';
 import type { BordereauRamassageData } from '../../types/counter.types';
 import EditScheduleModal from '../../components/chef_gare/EditScheduleModal';
+import { useLatestRequest } from '@/hooks/useLatestRequest';
 
 interface TransitStop {
   station_id: string;
@@ -215,7 +216,11 @@ export default function DailyPlanning() {
     setLoading(false);
   };
 
+  // Only the answer to the last request is shown (a slower, older period no longer replaces it)
+  const beginRequest = useLatestRequest();
+  const beginRequest2 = useLatestRequest();
   const loadSchedules = async (stationId: string, dateStr?: string) => {
+    const isCurrent = beginRequest();
     const targetDate = dateStr || selectedDate;
     const today = new Date(targetDate + 'T00:00:00');
     const tomorrow = new Date(today);
@@ -228,9 +233,11 @@ export default function DailyPlanning() {
       ? runAtMostEvery(`auto-terminate-${stationId}`, 10 * 60_000,
           async () => await supabase.rpc('auto_terminate_past_schedules', { p_station_id: stationId }))
       : undefined;
+    if (!isCurrent()) return;
     if (closure) {
       try {
         const { data: terminated } = await closure;
+        if (!isCurrent()) return;
         if (terminated && Array.isArray(terminated) && terminated.length > 0) {
           const missing = terminated.filter((a: any) => a.missing_charges);
           if (missing.length > 0) {
@@ -260,6 +267,7 @@ export default function DailyPlanning() {
       .gte('departure_datetime', today.toISOString())
       .lt('departure_datetime', tomorrow.toISOString())
       .order('departure_datetime', { ascending: true });
+    if (!isCurrent()) return;
 
     if (error) {
       toast.error('Erreur chargement planning');
@@ -274,6 +282,7 @@ export default function DailyPlanning() {
         .from('departure_sequence')
         .select('schedule_id, counter_id, departure_order, counters:counter_id(counter_number)')
         .in('schedule_id', scheduleIds);
+      if (!isCurrent()) return;
       (depSeq || []).forEach((d: any) => {
         assignmentMap[d.schedule_id] = {
           counter_id: d.counter_id,
@@ -290,6 +299,7 @@ export default function DailyPlanning() {
         .from('convoys')
         .select('schedule_id, amount')
         .in('schedule_id', scheduleIds);
+      if (!isCurrent()) return;
       (convoys || []).forEach((c: any) => {
         convoyMap[c.schedule_id] = Number(c.amount);
       });
@@ -532,6 +542,7 @@ export default function DailyPlanning() {
   };
 
   const loadRamassageSchedules = async (stationId: string, dateStr?: string) => {
+    const isCurrent = beginRequest2();
     const targetDate = dateStr || selectedDate;
     const today = new Date(targetDate + 'T00:00:00');
     const tomorrow = new Date(today);
@@ -553,6 +564,7 @@ export default function DailyPlanning() {
       .gte('departure_datetime', today.toISOString())
       .lt('departure_datetime', tomorrow.toISOString())
       .order('departure_datetime');
+    if (!isCurrent()) return;
 
     if (!data) { setRamassageSchedules([]); return; }
 
@@ -564,6 +576,7 @@ export default function DailyPlanning() {
         .select('schedule_id, amount, id')
         .eq('station_id', stationId)
         .in('schedule_id', scheduleIds);
+      if (!isCurrent()) return;
       (rams || []).forEach((r: any) => {
         ramMap[r.schedule_id] = { amount: Number(r.amount), id: r.id };
       });

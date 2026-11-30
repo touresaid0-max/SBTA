@@ -13,6 +13,7 @@ import jsPDF from 'jspdf';
 import { useAuthStore } from '../../store/authStore';
 import { printBaggageTicket, type BaggageTicketData } from '../../utils/printBaggageTicket';
 import { fetchAllPages } from '../../utils/fetchAllPages';
+import { useLatestRequest } from '@/hooks/useLatestRequest';
 
 interface Transaction {
   id: string;
@@ -104,13 +105,16 @@ export default function CashRegister() {
     if (user?.id) loadData();
   }, [selectedDate, user?.id, myStationName]);
 
+  // Only the answer to the last request is shown (a slower, older period no longer replaces it)
+  const beginRequest = useLatestRequest();
   const loadData = async () => {
+    const isCurrent = beginRequest();
     setLoading(true);
-    await Promise.all([loadTransactions(), loadBaggage()]);
-    setLoading(false);
+    await Promise.all([loadTransactions(isCurrent), loadBaggage(isCurrent)]);
+    if (isCurrent()) setLoading(false);
   };
 
-  const loadTransactions = async () => {
+  const loadTransactions = async (isCurrent: () => boolean = () => true) => {
     try {
       const startDate = new Date(selectedDate);
       startDate.setHours(0, 0, 0, 0);
@@ -162,6 +166,7 @@ export default function CashRegister() {
       const allRows = [...rows, ...onlineRows].sort(
         (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
       );
+      if (!isCurrent()) return;
       setTransactions(allRows);
 
       const totalAmount = allRows.reduce((sum, t) => sum + Number(t.total_price), 0);
@@ -242,7 +247,7 @@ export default function CashRegister() {
     }
   };
 
-  const loadBaggage = async () => {
+  const loadBaggage = async (isCurrent: () => boolean = () => true) => {
     try {
       const startDate = new Date(selectedDate);
       startDate.setHours(0, 0, 0, 0);
@@ -265,6 +270,7 @@ export default function CashRegister() {
       if (error) throw error;
 
       const rows = (data ?? []) as BaggageRow[];
+      if (!isCurrent()) return;
       setBaggageRows(rows);
       setBaggageStats({
         total_baggage: rows.length,

@@ -8,6 +8,7 @@ import {
 import { format, subDays, startOfWeek } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import * as XLSX from 'xlsx';
+import { useLatestRequest } from '@/hooks/useLatestRequest';
 
 const fmt  = (n: number) => new Intl.NumberFormat('fr-CI', { maximumFractionDigits: 0 }).format(n);
 const fmtC = (n: number) => fmt(n) + ' FCFA';
@@ -52,18 +53,22 @@ export default function GestionnaireReports() {
     setDateTo(format(new Date(), 'yyyy-MM-dd'));
   };
 
+  // Only the answer to the last request is shown (a slower, older period no longer replaces it)
+  const beginRequest = useLatestRequest();
   const load = useCallback(async () => {
+    const isCurrent = beginRequest();
     setLoading(true);
     const [routeRes, seriesRes] = await Promise.all([
       supabase.rpc('get_gestionnaire_revenue_by_route', { p_date_from: dateFrom, p_date_to: dateTo }),
       supabase.rpc('get_gestionnaire_daily_series',     { p_date_from: dateFrom, p_date_to: dateTo }),
     ]);
+    if (!isCurrent()) return;
     if (routeRes.error) console.error('Erreur rapport par ligne:', routeRes.error);
     if (seriesRes.error) console.error('Erreur rapport journalier:', seriesRes.error);
     setRoutes((routeRes.data ?? []) as RouteRow[]);
     setSeries((seriesRes.data ?? []) as DaySeries[]);
-    setLoading(false);
-  }, [dateFrom, dateTo]);
+    if (isCurrent()) setLoading(false);
+  }, [dateFrom, dateTo, beginRequest]);
 
   useEffect(() => { load(); }, [load]);
 

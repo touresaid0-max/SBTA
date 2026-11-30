@@ -14,6 +14,7 @@ import {
   LineChart, Line, PieChart, Pie, BarChart, Bar, Cell,
   XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer
 } from 'recharts';
+import { useLatestRequest } from '@/hooks/useLatestRequest';
 
 interface KPI {
   totalRevenue: number;
@@ -135,7 +136,10 @@ export default function PerformanceAnalytics() {
          + (fuelRes.data || []).reduce((s, f) => s + (f.actual_amount || 0), 0);
   }, []);
 
+  // Only the answer to the last request is shown (a slower, older period no longer replaces it)
+  const beginRequest = useLatestRequest();
   const loadAll = useCallback(async (silent = false) => {
+    const isCurrent = beginRequest();
     try {
       if (!silent) setLoading(true);
       else setRefreshing(true);
@@ -146,6 +150,7 @@ export default function PerformanceAnalytics() {
       const endIso = end.toISOString();
 
       const { ids: busIds, activeCount, total } = await getBusIds();
+      if (!isCurrent()) return;
 
       if (busIds.length === 0) {
         setKpi({ totalRevenue: 0, totalExpenses: 0, netResult: 0, profitMargin: 0, activeBuses: 0, totalBuses: 0, revenueChange: 0, expensesChange: 0 });
@@ -160,27 +165,29 @@ export default function PerformanceAnalytics() {
       const useWeeks = days > 60;
 
       await Promise.all([
-        loadKpi(busIds, startIso, endIso, activeCount, total, start, end),
-        loadChart(busIds, start, end, useWeeks),
-        loadExpenseParts(busIds, startIso, endIso),
-        loadBusPerfs(busIds, startIso, endIso),
-        loadAlerts(busIds)
+        loadKpi(busIds, startIso, endIso, activeCount, total, start, end, isCurrent),
+        loadChart(busIds, start, end, useWeeks, isCurrent),
+        loadExpenseParts(busIds, startIso, endIso, isCurrent),
+        loadBusPerfs(busIds, startIso, endIso, isCurrent),
+        loadAlerts(busIds, isCurrent)
       ]);
+      if (!isCurrent()) return;
 
       setLastUpdated(new Date());
     } catch (err: any) {
+      if (!isCurrent()) return;
       toast.error('Erreur de chargement des données');
       console.error(err);
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (isCurrent()) setLoading(false);
+      if (isCurrent()) setRefreshing(false);
     }
-  }, [selectedCompany, dateRange]);
+  }, [selectedCompany, dateRange, beginRequest]);
 
   const loadKpi = async (
     busIds: string[], startIso: string, endIso: string,
     activeCount: number, total: number,
-    start: Date, end: Date
+    start: Date, end: Date, isCurrent: () => boolean = () => true
   ) => {
     const scheduleIds = await getScheduleIds(busIds, startIso, endIso);
     const [revenue, expenses] = await Promise.all([
@@ -205,10 +212,10 @@ export default function PerformanceAnalytics() {
     const revenueChange = prevRevenue > 0 ? ((revenue - prevRevenue) / prevRevenue) * 100 : 0;
     const expensesChange = prevExpenses > 0 ? ((expenses - prevExpenses) / prevExpenses) * 100 : 0;
 
-    setKpi({ totalRevenue: revenue, totalExpenses: expenses, netResult, profitMargin, activeBuses: activeCount, totalBuses: total, revenueChange, expensesChange });
+    if (isCurrent()) setKpi({ totalRevenue: revenue, totalExpenses: expenses, netResult, profitMargin, activeBuses: activeCount, totalBuses: total, revenueChange, expensesChange });
   };
 
-  const loadChart = async (busIds: string[], start: Date, end: Date, useWeeks: boolean) => {
+  const loadChart = async (busIds: string[], start: Date, end: Date, useWeeks: boolean, isCurrent: () => boolean = () => true) => {
     const points: ChartPoint[] = [];
 
     if (useWeeks) {
@@ -234,10 +241,10 @@ export default function PerformanceAnalytics() {
       }
     }
 
-    setChartData(points);
+    if (isCurrent()) setChartData(points);
   };
 
-  const loadExpenseParts = async (busIds: string[], startIso: string, endIso: string) => {
+  const loadExpenseParts = async (busIds: string[], startIso: string, endIso: string, isCurrent: () => boolean = () => true) => {
     const [fuelRes, expRes, mainRes] = await Promise.all([
       supabase.from('fuel_vouchers').select('actual_amount')
         .in('bus_id', busIds).gte('created_at', startIso).lte('created_at', endIso).eq('status', 'utilise'),
@@ -267,15 +274,15 @@ export default function PerformanceAnalytics() {
       .filter(p => p.amount > 0)
       .sort((a, b) => b.amount - a.amount);
 
-    setExpenseParts(parts);
+    if (isCurrent()) setExpenseParts(parts);
   };
 
-  const loadBusPerfs = async (busIds: string[], startIso: string, endIso: string) => {
+  const loadBusPerfs = async (busIds: string[], startIso: string, endIso: string, isCurrent: () => boolean = () => true) => {
     const { data: buses } = await (selectedCompany !== 'all'
       ? supabase.from('buses').select('id, registration_number, status, fill_rate_avg_30d').in('id', busIds)
       : supabase.from('buses').select('id, registration_number, status, fill_rate_avg_30d').in('id', busIds));
 
-    if (!buses || buses.length === 0) { setBusPerfs([]); return; }
+    if (!buses || buses.length === 0) { if (isCurrent()) setBusPerfs([]); return; }
 
     const perfs = await Promise.all(buses.map(async bus => {
       const { data: scheds } = await supabase.from('schedules').select('id')
@@ -309,10 +316,10 @@ export default function PerformanceAnalytics() {
       };
     }));
 
-    setBusPerfs(perfs.sort((a, b) => b.revenue - a.revenue));
+    if (isCurrent()) setBusPerfs(perfs.sort((a, b) => b.revenue - a.revenue));
   };
 
-  const loadAlerts = async (busIds: string[]) => {
+  const loadAlerts = async (busIds: string[], isCurrent: () => boolean = () => true) => {
     const items: AlertItem[] = [];
 
     const { data: buses } = await supabase
@@ -356,7 +363,7 @@ export default function PerformanceAnalytics() {
       });
     }
 
-    setAlerts(items.slice(0, 5));
+    if (isCurrent()) setAlerts(items.slice(0, 5));
   };
 
   useEffect(() => {

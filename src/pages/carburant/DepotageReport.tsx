@@ -12,6 +12,7 @@ import {
 import { fr } from 'date-fns/locale'
 import toast from 'react-hot-toast'
 import * as XLSX from 'xlsx'
+import { useLatestRequest } from '@/hooks/useLatestRequest';
 
 /* ─── types ──────────────────────────────────────────────── */
 
@@ -132,7 +133,10 @@ export default function DepotageReport() {
   }, [])
 
   /* ─── load depotages with joins ─── */
+  // Only the answer to the last request is shown (a slower, older period no longer replaces it)
+  const beginRequest = useLatestRequest();
   const load = useCallback(async () => {
+    const isCurrent = beginRequest();
     setLoading(true)
     const { data, error } = await supabase
       .from('fuel_depotages')
@@ -148,6 +152,7 @@ export default function DepotageReport() {
       .lte('depot_date', to)
       .order('depot_date', { ascending: false })
       .order('created_at', { ascending: false })
+    if (!isCurrent()) return;
 
     if (error) { console.error('[DepotageReport] query error:', error); toast.error('Erreur lors du chargement'); setLoading(false); return }
 
@@ -171,8 +176,8 @@ export default function DepotageReport() {
       total_amount: Number(r.total_amount),
     }))
     setRows(mapped)
-    setLoading(false)
-  }, [from, to])
+    if (isCurrent()) setLoading(false)
+  }, [from, to, beginRequest])
 
   useEffect(() => { load() }, [load])
 

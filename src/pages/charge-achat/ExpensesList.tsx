@@ -7,6 +7,7 @@ import { fr } from 'date-fns/locale'
 import { supabase } from '@/services/supabase'
 import type { VehicleExpense, ExpenseCategory } from '@/types/chargeAchat.types'
 import { buildCompanyGroups, resolveCompanyIds } from '@/utils/companyGroups'
+import { useLatestRequest } from '@/hooks/useLatestRequest';
 
 const PAGE_SIZE = 20
 const fmt = (n: number) => new Intl.NumberFormat('fr-FR').format(n) + ' XOF'
@@ -48,7 +49,10 @@ export default function ExpensesList() {
     })
   }, [])
 
+  // Only the answer to the last request is shown (a slower, older period no longer replaces it)
+  const beginRequest = useLatestRequest();
   const load = useCallback(async () => {
+    const isCurrent = beginRequest();
     setLoading(true)
     try {
       let q = supabase
@@ -75,12 +79,13 @@ export default function ExpensesList() {
       q = q.range((page - 1) * PAGE_SIZE, page * PAGE_SIZE - 1)
 
       const { data, count } = await q
+      if (!isCurrent()) return;
       setExpenses((data ?? []) as VehicleExpense[])
       setTotal(count ?? 0)
     } finally {
-      setLoading(false)
+      if (isCurrent()) setLoading(false)
     }
-  }, [search, company, vehicle, categoryId, dateFrom, dateTo, amtMin, amtMax, sortField, sortDir, page])
+  }, [search, company, vehicle, categoryId, dateFrom, dateTo, amtMin, amtMax, sortField, sortDir, page, beginRequest])
 
   useEffect(() => { setPage(1) }, [search, company, vehicle, categoryId, dateFrom, dateTo, amtMin, amtMax])
   useEffect(() => { load() }, [load])

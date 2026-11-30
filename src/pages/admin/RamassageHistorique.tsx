@@ -4,6 +4,7 @@ import { Download, Printer, Bus, RefreshCw, Filter } from 'lucide-react';
 import { format, subDays } from 'date-fns';
 import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
+import { useLatestRequest } from '@/hooks/useLatestRequest';
 
 const fmtN = (n: number) => new Intl.NumberFormat('fr-CI', { maximumFractionDigits: 0 }).format(n);
 const fmtFCFA = (n: number) => fmtN(n) + ' FCFA';
@@ -74,7 +75,10 @@ export default function RamassageHistorique() {
     supabase.from('routes').select('id, name').order('name').then(({ data }) => { if (data) setRoutes(data as RouteItem[]); });
   }, []);
 
+  // Only the answer to the last request is shown (a slower, older period no longer replaces it)
+  const beginRequest = useLatestRequest();
   const load = useCallback(async (silent = false) => {
+    const isCurrent = beginRequest();
     if (!silent) setLoading(true); else setRefreshing(true);
     let q = supabase
       .from('ramassage_notifications')
@@ -89,6 +93,7 @@ export default function RamassageHistorique() {
     if (filterStatus !== 'all') q = q.eq('status', filterStatus);
 
     const { data } = await q;
+    if (!isCurrent()) return;
     let result = (data as RamassageRow[]) ?? [];
 
     if (filterPlate.trim()) {
@@ -97,9 +102,9 @@ export default function RamassageHistorique() {
     }
 
     setRows(result);
-    setLoading(false);
-    setRefreshing(false);
-  }, [dateFrom, dateTo, filterRoute, filterPlate, filterStation, filterCompany, filterStatus]);
+    if (isCurrent()) setLoading(false);
+    if (isCurrent()) setRefreshing(false);
+  }, [dateFrom, dateTo, filterRoute, filterPlate, filterStation, filterCompany, filterStatus, beginRequest]);
 
   useEffect(() => { load(); }, [load]);
 

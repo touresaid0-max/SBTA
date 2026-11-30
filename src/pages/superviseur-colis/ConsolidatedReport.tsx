@@ -4,6 +4,7 @@ import { format } from 'date-fns'
 import { supabase } from '@/services/supabase'
 import jsPDF from 'jspdf'
 import toast from 'react-hot-toast'
+import { useLatestRequest } from '@/hooks/useLatestRequest';
 
 const SMS_UNIT_COST = 100
 
@@ -69,7 +70,10 @@ export default function ConsolidatedReport() {
     })
   }, [])
 
+  // Only the answer to the last request is shown (a slower, older period no longer replaces it)
+  const beginRequest = useLatestRequest();
   const fetchData = useCallback(async () => {
+    const isCurrent = beginRequest();
     setLoading(true)
     const range = getDateRange(period, refDate, customFrom, customTo)
     if (!range) { setLoading(false); return }
@@ -92,6 +96,7 @@ export default function ConsolidatedReport() {
     }
 
     const [parcelsRes, expRes] = await Promise.all([parcelsQ, expQ])
+    if (!isCurrent()) return;
 
     const map = new Map<string, StationDetail>()
     const ensure = (sid: string, sname: string) => {
@@ -120,8 +125,8 @@ export default function ConsolidatedReport() {
     }
 
     setDetails(Array.from(map.values()).sort((a, b) => b.revenue - a.revenue))
-    setLoading(false)
-  }, [period, refDate, customFrom, customTo, stationFilter])
+    if (isCurrent()) setLoading(false)
+  }, [period, refDate, customFrom, customTo, stationFilter, beginRequest])
 
   useEffect(() => { fetchData() }, [fetchData])
 

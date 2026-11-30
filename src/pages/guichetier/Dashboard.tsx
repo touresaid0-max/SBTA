@@ -21,6 +21,7 @@ import { getTicketPhoneLine } from '@/services/ticketPhones.service'
 import type { ScheduleReceiptSummary } from '@/types/counter.types'
 import ChargesModal from '@/components/guichetier/ChargesModal'
 import { fetchAllPages } from '@/utils/fetchAllPages'
+import { useLatestRequest } from '@/hooks/useLatestRequest';
 
 interface DailyStats {
   ticketsSold: number
@@ -152,7 +153,10 @@ export default function GuichetierDashboard() {
   }
 
   // ── Départs de la station pour la date sélectionnée ─────────────
+  // Only the answer to the last request is shown (a slower, older period no longer replaces it)
+  const beginRequest = useLatestRequest();
   const loadStationDepartures = async (stationId: string, date: Date, counterId?: string) => {
+    const isCurrent = beginRequest();
     setDepsLoading(true)
     const effectiveCounterId = counterId ?? myCounterId
     try {
@@ -174,6 +178,7 @@ export default function GuichetierDashboard() {
       }
 
       const { data, error } = await query
+      if (!isCurrent()) return;
 
       if (error) throw error
       const departures = data ?? []
@@ -197,6 +202,7 @@ export default function GuichetierDashboard() {
             .gte('departure_datetime', from)
             .lte('departure_datetime', to)
             .order('departure_datetime', { ascending: true })
+          if (!isCurrent()) return;
           setCounterDepartures(refreshed ?? departures)
           return
         }
@@ -204,10 +210,11 @@ export default function GuichetierDashboard() {
 
       setCounterDepartures(departures)
     } catch (err: any) {
+      if (!isCurrent()) return;
       console.error('Departures load error:', err)
       toast.error('Erreur chargement des départs')
     } finally {
-      setDepsLoading(false)
+      if (isCurrent()) setDepsLoading(false)
     }
   }
 

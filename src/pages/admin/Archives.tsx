@@ -10,6 +10,7 @@ import { formatCurrency } from '../../utils/formatCurrency';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import toast from 'react-hot-toast';
+import { useLatestRequest } from '@/hooks/useLatestRequest';
 
 interface RunDetail {
   source_table: string;
@@ -308,7 +309,10 @@ function SearchTab({ policies }: { policies: Policy[] }) {
   const archivableSources = policies.filter((p) => p.action === 'archive');
   const labelOf = (t: string) => policies.find((p) => p.source_table === t)?.label || t;
 
+  // Only the answer to the last request is shown (a slower, older period no longer replaces it)
+  const beginRequest = useLatestRequest();
   const runSearch = useCallback(async () => {
+    const isCurrent = beginRequest();
     setBusy(true);
     let q = supabase
       .from('archived_records')
@@ -326,6 +330,7 @@ function SearchTab({ policies }: { policies: Policy[] }) {
     if (dateTo) q = q.lte('record_date', `${dateTo}T23:59:59`);
 
     const { data, error, count: cnt } = await q;
+    if (!isCurrent()) return;
     if (error) {
       toast.error('Erreur lors de la recherche');
       setRows([]);
@@ -334,8 +339,8 @@ function SearchTab({ policies }: { policies: Policy[] }) {
       setRows((data as ArchivedRecord[]) || []);
       setCount(cnt || 0);
     }
-    setBusy(false);
-  }, [term, source, dateFrom, dateTo]);
+    if (isCurrent()) setBusy(false);
+  }, [term, source, dateFrom, dateTo, beginRequest]);
 
   useEffect(() => {
     runSearch();

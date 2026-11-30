@@ -5,6 +5,7 @@ import { Truck, RefreshCw, TrendingUp, Banknote, Bus, MapPin, User, FileText, X,
 import { format, startOfMonth, endOfMonth, startOfWeek, endOfWeek, parseISO } from 'date-fns';
 import { formatCurrency, formatNumber } from '../../utils/formatCurrency';
 import ExportButton from '../../components/shared/ExportButton';
+import { useLatestRequest } from '@/hooks/useLatestRequest';
 
 interface ConvoyRow {
   id: string;
@@ -72,13 +73,18 @@ export default function ConvoyReport() {
     }
   }, []);
 
+  // Only the answer to the last request is shown (a slower, older period no longer replaces it)
+  const beginRequest = useLatestRequest();
   const load = useCallback(async () => {
+    const isCurrent = beginRequest();
     setLoading(true);
     try {
       const { data: stationId } = await supabase.rpc('get_my_station_id');
+      if (!isCurrent()) return;
       if (!stationId) { toast.error('Impossible de recuperer votre gare'); return; }
 
       const { data: stRow } = await supabase.from('stations').select('name').eq('id', stationId).maybeSingle();
+      if (!isCurrent()) return;
       setStationName((stRow as any)?.name || 'Gare');
 
       const { data, error } = await supabase
@@ -100,6 +106,7 @@ export default function ConvoyReport() {
         .gte('created_at', `${dateFrom}T00:00:00`)
         .lte('created_at', `${dateTo}T23:59:59`)
         .order('created_at', { ascending: false });
+      if (!isCurrent()) return;
 
       if (error) throw error;
 
@@ -107,6 +114,7 @@ export default function ConvoyReport() {
         .from('users')
         .select('id, first_name, last_name')
         .in('id', (data ?? []).map((c: any) => c.created_by).filter(Boolean));
+      if (!isCurrent()) return;
       const creatorMap: Record<string, string> = {};
       (creatorIds ?? []).forEach((u: any) => { creatorMap[u.id] = `${u.first_name || ''} ${u.last_name || ''}`.trim(); });
 
@@ -164,12 +172,13 @@ export default function ConvoyReport() {
       setDrivers(Array.from(dMap, ([id, name]) => ({ id, name })));
       setCompanies(Array.from(cMap, ([id, name]) => ({ id, name })));
     } catch (err: any) {
+      if (!isCurrent()) return;
       toast.error('Erreur de chargement des convois');
       console.error(err);
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
-  }, [dateFrom, dateTo]);
+  }, [dateFrom, dateTo, beginRequest]);
 
   useEffect(() => { load(); }, [load]);
 

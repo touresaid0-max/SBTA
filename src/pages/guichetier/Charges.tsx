@@ -11,6 +11,7 @@ import { supabase } from '@/services/supabase'
 import { createCounterCharge, fetchScheduleCharges, checkChargeExists } from '@/services/counter.service'
 import type { ScheduleReceiptSummary, CounterCharge, ChargeType } from '@/types/counter.types'
 import { CHARGE_LABELS } from '@/constants/charges'
+import { useLatestRequest } from '@/hooks/useLatestRequest';
 
 // ── icône par type de charge ────────────────────────────────────
 const CHARGE_ICONS: Record<ChargeType, React.ReactNode> = {
@@ -452,7 +453,10 @@ export default function ChargesPage() {
     loadDepartures()
   }, [stationId, selectedDate])
 
+  // Only the answer to the last request is shown (a slower, older period no longer replaces it)
+  const beginRequest = useLatestRequest();
   const loadDepartures = async () => {
+    const isCurrent = beginRequest();
     setLoading(true)
     setChargesMap({})
     try {
@@ -469,13 +473,15 @@ export default function ChargesPage() {
       if (counterId) query = query.eq('counter_id', counterId)
 
       const { data, error } = await query
+      if (!isCurrent()) return;
       if (error) throw error
       setDepartures(data ?? [])
     } catch (e: any) {
+      if (!isCurrent()) return;
       console.error(e)
       toast.error('Erreur chargement des départs')
     } finally {
-      setLoading(false)
+      if (isCurrent()) setLoading(false)
     }
   }
 

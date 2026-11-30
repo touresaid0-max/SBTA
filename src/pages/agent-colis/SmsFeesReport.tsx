@@ -5,6 +5,7 @@ import { format, startOfDay, endOfDay, startOfMonth, endOfMonth, startOfQuarter,
 import { fr } from 'date-fns/locale'
 import { useAuthStore } from '@/store/authStore'
 import { supabase } from '@/services/supabase'
+import { useLatestRequest } from '@/hooks/useLatestRequest';
 
 const SMS_UNIT_COST = 100
 
@@ -60,7 +61,10 @@ export default function SmsFeesReport() {
 
   const stationId = user?.station_id
 
+  // Only the answer to the last request is shown (a slower, older period no longer replaces it)
+  const beginRequest = useLatestRequest();
   const fetchData = useCallback(async () => {
+    const isCurrent = beginRequest();
     if (!stationId) return
     setLoading(true)
 
@@ -73,6 +77,7 @@ export default function SmsFeesReport() {
       .eq('origin_station_id', stationId)
       .gte('created_at', from)
       .lte('created_at', to)
+    if (!isCurrent()) return;
 
     if (!error && data) {
       setOperationCount(data.length)
@@ -81,8 +86,8 @@ export default function SmsFeesReport() {
       setOperationCount(0)
       setTotalRevenue(0)
     }
-    setLoading(false)
-  }, [stationId, period, refDate])
+    if (isCurrent()) setLoading(false)
+  }, [stationId, period, refDate, beginRequest])
 
   useEffect(() => { fetchData() }, [fetchData])
 

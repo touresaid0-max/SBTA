@@ -4,6 +4,7 @@ import { format } from 'date-fns'
 import { supabase } from '@/services/supabase'
 import jsPDF from 'jspdf'
 import toast from 'react-hot-toast'
+import { useLatestRequest } from '@/hooks/useLatestRequest';
 
 function fmtNum(n: number): string {
   return n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ')
@@ -74,7 +75,10 @@ export default function SmsFeesByStation() {
     })
   }, [])
 
+  // Only the answer to the last request is shown (a slower, older period no longer replaces it)
+  const beginRequest = useLatestRequest();
   const fetchData = useCallback(async () => {
+    const isCurrent = beginRequest();
     setLoading(true)
     const range = getDateRange(period, refDate, customFrom, customTo)
     if (!range) { setLoading(false); return }
@@ -88,6 +92,7 @@ export default function SmsFeesByStation() {
     if (stationFilter) query = query.eq('origin_station_id', stationFilter)
 
     const { data, error } = await query
+    if (!isCurrent()) return;
     if (error) { toast.error('Erreur chargement'); setLoading(false); return }
 
     const map = new Map<string, StationRow>()
@@ -101,8 +106,8 @@ export default function SmsFeesByStation() {
       row.smsFees = row.operationCount * SMS_UNIT_COST
     }
     setRows(Array.from(map.values()).sort((a, b) => b.operationCount - a.operationCount))
-    setLoading(false)
-  }, [period, refDate, customFrom, customTo, stationFilter])
+    if (isCurrent()) setLoading(false)
+  }, [period, refDate, customFrom, customTo, stationFilter, beginRequest])
 
   useEffect(() => { fetchData() }, [fetchData])
 

@@ -6,6 +6,7 @@ import { fr } from 'date-fns/locale'
 import { useAuthStore } from '@/store/authStore'
 import { supabase } from '@/services/supabase'
 import jsPDF from 'jspdf'
+import { useLatestRequest } from '@/hooks/useLatestRequest';
 
 interface ParcelExpense {
   id: string
@@ -65,7 +66,10 @@ export default function AgentColisExpenseReport() {
   }, [periodMode, selectedDate, customFrom, customTo])
 
 
+  // Only the answer to the last request is shown (a slower, older period no longer replaces it)
+  const beginRequest = useLatestRequest();
   const fetchData = useCallback(async () => {
+    const isCurrent = beginRequest();
     if (!stationId) return
     setLoading(true)
 
@@ -79,6 +83,7 @@ export default function AgentColisExpenseReport() {
 
 
     const { data: expData, error } = await query
+    if (!isCurrent()) return;
     if (error) toast.error('Erreur chargement')
     setExpenses(expData || [])
 
@@ -92,11 +97,12 @@ export default function AgentColisExpenseReport() {
 
 
     const { data: parcels } = await revQuery
+    if (!isCurrent()) return;
     const rev = (parcels || []).reduce((sum, p) => sum + (p.delivery_fee || 0), 0)
     setParcelRevenue(rev)
 
-    setLoading(false)
-  }, [stationId, dateRange])
+    if (isCurrent()) setLoading(false)
+  }, [stationId, dateRange, beginRequest])
 
   useEffect(() => { fetchData() }, [fetchData])
 

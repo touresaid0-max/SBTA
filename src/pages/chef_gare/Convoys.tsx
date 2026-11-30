@@ -8,6 +8,7 @@ import { Truck, Plus, Search, X, AlertTriangle, User, Banknote, CreditCard as Ed
 import { format, startOfMonth, endOfMonth, startOfWeek, endOfWeek, parseISO } from 'date-fns';
 import { formatCurrency, formatNumber } from '../../utils/formatCurrency';
 import ExportButton from '../../components/shared/ExportButton';
+import { useLatestRequest } from '@/hooks/useLatestRequest';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface RouteOption {
@@ -277,7 +278,10 @@ export default function Convoys() {
     }
   }, []);
 
+  // Only the answer to the last request is shown (a slower, older period no longer replaces it)
+  const beginRequest = useLatestRequest();
   const loadConvoys = useCallback(async () => {
+    const isCurrent = beginRequest();
     if (!station) return;
     setListLoading(true);
     try {
@@ -298,6 +302,7 @@ export default function Convoys() {
         .gte('created_at', `${dateFrom}T00:00:00`)
         .lte('created_at', `${dateTo}T23:59:59`)
         .order('created_at', { ascending: false });
+      if (!isCurrent()) return;
 
       if (error) throw error;
 
@@ -338,11 +343,12 @@ export default function Convoys() {
 
       setConvoys(rows);
     } catch (err: any) {
+      if (!isCurrent()) return;
       toast.error(err.message || 'Erreur de chargement des convois');
     } finally {
-      setListLoading(false);
+      if (isCurrent()) setListLoading(false);
     }
-  }, [station, dateFrom, dateTo]);
+  }, [station, dateFrom, dateTo, beginRequest]);
 
   useEffect(() => { loadConvoys(); }, [loadConvoys]);
 

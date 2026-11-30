@@ -14,6 +14,7 @@ import {
 import { fr } from 'date-fns/locale'
 import toast from 'react-hot-toast'
 import * as XLSX from 'xlsx'
+import { useLatestRequest } from '@/hooks/useLatestRequest';
 
 interface Company extends CompanyWithHierarchy {}
 
@@ -116,7 +117,10 @@ export default function ConsommationClient() {
       .then(({ data }) => setCompanies((data as Company[]) || []))
   }, [])
 
+  // Only the answer to the last request is shown (a slower, older period no longer replaces it)
+  const beginRequest = useLatestRequest();
   const load = useCallback(async () => {
+    const isCurrent = beginRequest();
     setLoading(true)
     const { data, error } = await supabase
       .from('comptable_fuel_withdrawals')
@@ -125,10 +129,11 @@ export default function ConsommationClient() {
       .gte('withdrawal_date', from)
       .lte('withdrawal_date', to)
       .order('withdrawal_date', { ascending: false })
+    if (!isCurrent()) return;
     if (error) { toast.error('Erreur lors du chargement des données'); setLoading(false); return }
     setWithdrawals((data as Withdrawal[]) || [])
-    setLoading(false)
-  }, [user?.id, from, to])
+    if (isCurrent()) setLoading(false)
+  }, [user?.id, from, to, beginRequest])
 
   useEffect(() => { load() }, [load])
 

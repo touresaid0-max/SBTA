@@ -10,6 +10,7 @@ import { supabase } from '@/services/supabase'
 import type { VehicleExpense } from '@/types/chargeAchat.types'
 import { buildCompanyGroups, resolveCompanyIds } from '@/utils/companyGroups'
 import type { CompanyWithHierarchy } from '@/utils/companyGroups'
+import { useLatestRequest } from '@/hooks/useLatestRequest';
 
 const fmt = (n: number) => new Intl.NumberFormat('fr-FR').format(n) + ' XOF'
 
@@ -49,7 +50,10 @@ export default function Analysis() {
     }
   }, [period, customFrom, customTo])
 
+  // Only the answer to the last request is shown (a slower, older period no longer replaces it)
+  const beginRequest = useLatestRequest();
   const load = useCallback(async () => {
+    const isCurrent = beginRequest();
     const { from, to } = getRange()
     if (!from || !to) return
     setLoading(true)
@@ -62,12 +66,13 @@ export default function Analysis() {
           .lte('expense_date', to),
         supabase.from('companies').select('id,name,code,parent_id,is_group').order('name'),
       ])
+      if (!isCurrent()) return;
       setExpenses((exps ?? []) as VehicleExpense[])
       setCompanies((cos ?? []) as CompanyWithHierarchy[])
     } finally {
-      setLoading(false)
+      if (isCurrent()) setLoading(false)
     }
-  }, [getRange])
+  }, [getRange, beginRequest])
 
   useEffect(() => { load() }, [load])
 

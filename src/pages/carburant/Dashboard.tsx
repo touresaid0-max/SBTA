@@ -12,6 +12,7 @@ import {
   startOfYear, endOfYear, subDays,
 } from 'date-fns'
 import { fr } from 'date-fns/locale'
+import { useLatestRequest } from '@/hooks/useLatestRequest';
 
 /* ─── types ──────────────────────────────────────────────── */
 
@@ -107,7 +108,10 @@ export default function CarburantDashboard() {
 
   /* ─── load ─── */
 
+  // Only the answer to the last request is shown (a slower, older period no longer replaces it)
+  const beginRequest = useLatestRequest();
   const load = useCallback(async () => {
+    const isCurrent = beginRequest();
     setLoading(true)
     const { data } = await supabase
       .from('comptable_fuel_withdrawals')
@@ -116,9 +120,10 @@ export default function CarburantDashboard() {
       .gte('withdrawal_date', from)
       .lte('withdrawal_date', to)
       .order('withdrawal_date', { ascending: false })
+    if (!isCurrent()) return;
     setWithdrawals((data as Withdrawal[]) || [])
-    setLoading(false)
-  }, [user?.id, from, to])
+    if (isCurrent()) setLoading(false)
+  }, [user?.id, from, to, beginRequest])
 
   useEffect(() => { load() }, [load])
 
