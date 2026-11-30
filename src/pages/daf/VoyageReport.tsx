@@ -7,6 +7,7 @@ import jsPDF from 'jspdf';
 import toast from 'react-hot-toast';
 import { usePagination } from '@/hooks/usePagination';
 import Pagination from '@/components/pos/Pagination';
+import MultiCheckSelect from '@/components/shared/MultiCheckSelect';
 
 // ─── Formats ────────────────────────────────────────────────────────────────
 // Ordinary spaces (not the narrow spaces of Intl): the PDF fonts do not have them
@@ -89,7 +90,9 @@ function toDepart(r: Record<string, unknown>): Depart {
   const expenses = num(r.exp_ration) + num(r.exp_carburant) + num(r.exp_peage) + num(r.exp_autres);
   const seats = num(r.seats_sold);
   const status = String(r.status ?? '');
-  const caisse = tickets + baggage + ramassage;
+  // Bagages à part (01/12/2026, retour des gares) : la caisse du voyage et son solde ne les
+  // comptent plus ; ils ont leur propre total, comme chez le gestionnaire (19/11/2026)
+  const caisse = tickets + ramassage;
   return {
     id: String(r.schedule_id),
     datetime: String(r.departure_datetime ?? ''),
@@ -239,7 +242,8 @@ export default function DAFVoyageReport({ scope = 'daf' }: { scope?: VoyageRepor
   const [customTo, setCustomTo] = useState('');
   const [fStation, setFStation] = useState('');
   const [fCounter, setFCounter] = useState('');
-  const [fRoute, setFRoute] = useState('');
+  // Several lines can be ticked (01/12/2026): nothing ticked = all the lines
+  const [fRoutes, setFRoutes] = useState<string[]>([]);
   const [fCompany, setFCompany] = useState('');
   const [fPlate, setFPlate] = useState('');
   const [tab, setTab] = useState<Tab>('lignes');
@@ -343,18 +347,18 @@ export default function DAFVoyageReport({ scope = 'daf' }: { scope?: VoyageRepor
   // Another station chosen: a counter or a line of the previous one is no longer offered
   useEffect(() => {
     if (fCounter && !options.counters.some(o => o.id === fCounter)) setFCounter('');
-    if (fRoute && !options.routes.some(o => o.id === fRoute)) setFRoute('');
-  }, [options, fCounter, fRoute]);
+    if (fRoutes.some(id => !options.routes.some(o => o.id === id))) setFRoutes(fRoutes.filter(id => options.routes.some(o => o.id === id)));
+  }, [options, fCounter, fRoutes]);
 
   const filtered = useMemo(() => {
     const plate = fPlate.trim().toLowerCase().replace(/[\s-]/g, '');
     return departs.filter(d =>
       (!fStation || d.stationId === fStation)
       && (!fCounter || d.counterId === fCounter)
-      && (!fRoute || d.routeId === fRoute)
+      && (fRoutes.length === 0 || (d.routeId != null && fRoutes.includes(d.routeId)))
       && (!fCompany || d.companyId === fCompany)
       && (!plate || d.bus.toLowerCase().replace(/[\s-]/g, '').includes(plate)));
-  }, [departs, fStation, fCounter, fRoute, fCompany, fPlate]);
+  }, [departs, fStation, fCounter, fRoutes, fCompany, fPlate]);
 
   const totals = useMemo(() => { const t = emptyTotals(); filtered.forEach(d => addTo(t, d)); return t; }, [filtered]);
 
@@ -365,30 +369,30 @@ export default function DAFVoyageReport({ scope = 'daf' }: { scope?: VoyageRepor
     if (!fStation && !fCounter && !fCompany && !fPlate.trim()) {
       const seen = new Set(groups.map(g => g.key));
       for (const r of allRoutes) {
-        if (seen.has(r.id) || (fRoute && r.id !== fRoute)) continue;
+        if (seen.has(r.id) || (fRoutes.length > 0 && !fRoutes.includes(r.id))) continue;
         groups.push({ key: r.id, label: r.name, ...emptyTotals() });
       }
     }
     return groups;
-  }, [filtered, allRoutes, fStation, fCounter, fCompany, fPlate, fRoute]);
+  }, [filtered, allRoutes, fStation, fCounter, fCompany, fPlate, fRoutes]);
   const byStation = useMemo(() => groupBy(filtered, d => d.stationId ?? d.station, d => d.station), [filtered]);
   const byCompany = useMemo(() => groupBy(filtered, d => d.companyId ?? d.company, d => d.company), [filtered]);
 
   // ── Pagination (same as the bus list) ──
-  const resetKey = `${from}|${to}|${fStation}|${fCounter}|${fRoute}|${fCompany}|${fPlate}`;
+  const resetKey = `${from}|${to}|${fStation}|${fCounter}|${fRoutes.join(',')}|${fCompany}|${fPlate}`;
   const pRoutes = usePagination(byRoute, 'sbta_daf_voyage_lignes_page_size', resetKey);
   const pStations = usePagination(byStation, 'sbta_daf_voyage_gares_page_size', resetKey);
   const pCompanies = usePagination(byCompany, 'sbta_daf_voyage_societes_page_size', resetKey);
   const pDeparts = usePagination(filtered, 'sbta_daf_voyage_departs_page_size', resetKey);
 
-  const resetFilters = () => { setFStation(''); setFCounter(''); setFRoute(''); setFCompany(''); setFPlate(''); };
+  const resetFilters = () => { setFStation(''); setFCounter(''); setFRoutes([]); setFCompany(''); setFPlate(''); };
 
   const filterSummary = () => {
     const name = (list: { id: string; label: string }[], id: string) => list.find(o => o.id === id)?.label ?? id;
     const parts: string[] = [];
     if (fStation) parts.push(`Gare : ${name(options.stations, fStation)}`);
     if (fCounter) parts.push(`Guichet : ${name(options.counters, fCounter)}`);
-    if (fRoute) parts.push(`Ligne : ${name(options.routes, fRoute)}`);
+    if (fRoutes.length) parts.push(`Ligne${fRoutes.length > 1 ? 's' : ''} : ${fRoutes.map(id => name(options.routes, id)).join(', ')}`);
     if (fCompany) parts.push(`Société : ${name(options.companies, fCompany)}`);
     if (fPlate.trim()) parts.push(`Matricule : ${fPlate.trim()}`);
     return parts.length ? parts.join(' · ') : 'Aucun filtre';
@@ -578,9 +582,9 @@ export default function DAFVoyageReport({ scope = 'daf' }: { scope?: VoyageRepor
     { label: 'Sièges vendus', value: fmtN(totals.sold), color: '#8B5CF6' },
     { label: 'Taux de remplissage moyen', value: pct(fillRate(totals)), color: '#0EA5E9' },
     { label: 'Montant tickets', value: fmtF(totals.tickets), color: '#1a2a22' },
-    { label: 'Montant bagages', value: fmtF(totals.baggage), color: '#1a2a22' },
+    { label: 'Bagages (à part)', value: fmtF(totals.baggage), color: '#7C3AED', sub: 'non compris dans la caisse' },
     { label: 'Ramassage', value: fmtF(totals.ramassage), color: '#1a2a22' },
-    { label: 'Caisse', value: fmtF(totals.caisse), color: '#0B7439', sub: 'tickets + bagages + ramassage' },
+    { label: 'Caisse voyage', value: fmtF(totals.caisse), color: '#0B7439', sub: 'tickets + ramassage' },
     { label: 'Total dépenses', value: fmtF(totals.expenses), color: '#EA580C' },
     { label: 'Solde', value: fmtF(totals.solde), color: totals.solde >= 0 ? '#15803D' : '#DC2626', sub: 'caisse − dépenses' },
   ];
@@ -651,13 +655,11 @@ export default function DAFVoyageReport({ scope = 'daf' }: { scope?: VoyageRepor
               {options.counters.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
             </select>
           </label>
-          <label className="text-xs space-y-1" style={{ color: 'var(--text-secondary)' }}>
-            <span>Ligne</span>
-            <select value={fRoute} onChange={e => setFRoute(e.target.value)} className={sel} style={selStyle}>
-              <option value="">Toutes les lignes</option>
-              {options.routes.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
-            </select>
-          </label>
+          <div className="text-xs space-y-1" style={{ color: 'var(--text-secondary)' }}>
+            <span>Lignes (cocher une ou plusieurs)</span>
+            <MultiCheckSelect options={options.routes} value={fRoutes} onChange={setFRoutes}
+              allLabel="Toutes les lignes" unit="ligne" className={sel} style={selStyle} />
+          </div>
           <label className="text-xs space-y-1" style={{ color: 'var(--text-secondary)' }}>
             <span>Société</span>
             <select value={fCompany} onChange={e => setFCompany(e.target.value)} className={sel} style={selStyle}>
