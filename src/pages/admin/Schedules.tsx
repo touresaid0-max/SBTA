@@ -7,6 +7,7 @@ import {
 import { supabase } from '../../services/supabase';
 import toast from 'react-hot-toast';
 import { format, startOfDay } from 'date-fns';
+import { useLatestRequest } from '@/hooks/useLatestRequest';
 
 function toLocalDatetimeInput(iso: string): string {
   if (!iso) return '';
@@ -281,7 +282,10 @@ export default function Schedules() {
     return d.toISOString();
   };
 
+  // Only the answer to the last request is shown (a slower, older period no longer replaces it)
+  const beginRequest = useLatestRequest();
   const loadSchedules = async () => {
+    const isCurrent = beginRequest();
     setLoadingPage(true);
     try {
       const f = appliedFilters;
@@ -306,15 +310,17 @@ export default function Schedules() {
         .order('departure_datetime', { ascending: false })
         .order('id')
         .range(from, from + PAGE_SIZE - 1);
+      if (!isCurrent()) return;
       if (error) throw error;
 
       setSchedules(data || []);
       setTotal(count ?? 0);
     } catch (error: any) {
+      if (!isCurrent()) return;
       toast.error('Erreur de chargement');
     } finally {
-      setLoadingPage(false);
-      setLoading(false);
+      if (isCurrent()) setLoadingPage(false);
+      if (isCurrent()) setLoading(false);
     }
   };
 

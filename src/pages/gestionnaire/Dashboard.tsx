@@ -12,6 +12,7 @@ import {
   startOfYear, endOfYear,
 } from 'date-fns';
 import { fr } from 'date-fns/locale';
+import { useLatestRequest } from '@/hooks/useLatestRequest';
 
 const fmt = (n: number) => new Intl.NumberFormat('fr-CI', { maximumFractionDigits: 0 }).format(n) + ' F CFA';
 
@@ -88,7 +89,10 @@ export default function GestionnaireDashboard() {
 
   const { from: dateFrom, to: dateTo } = computeRange(period, customFrom, customTo);
 
+  // Only the answer to the last request is shown (a slower, older period no longer replaces it)
+  const beginRequest = useLatestRequest();
   const load = useCallback(async (silent = false) => {
+    const isCurrent = beginRequest();
     if (!silent) setLoading(true);
     else setRefreshing(true);
 
@@ -98,15 +102,16 @@ export default function GestionnaireDashboard() {
       supabase.rpc('get_gestionnaire_revenue_by_bus', { p_date_from: dateFrom, p_date_to: dateTo }),
       supabase.rpc('get_gestionnaire_daily_series', { p_date_from: dateFrom, p_date_to: dateTo }),
     ]);
+    if (!isCurrent()) return;
 
     if (kpiRes.data) setKpis(kpiRes.data as KPIs);
     if (routeRes.data) setRoutes((routeRes.data as RouteRow[]).slice(0, 5));
     if (busRes.data) setBuses(busRes.data as BusRow[]);
     if (seriesRes.data) setSeries(seriesRes.data as DaySeries[]);
 
-    setLoading(false);
-    setRefreshing(false);
-  }, [dateFrom, dateTo]);
+    if (isCurrent()) setLoading(false);
+    if (isCurrent()) setRefreshing(false);
+  }, [dateFrom, dateTo, beginRequest]);
 
   useEffect(() => { load(); }, [load]);
 

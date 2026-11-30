@@ -60,15 +60,19 @@ export default function KioskReports() {
   }, [period, dateFrom, dateTo]);
 
   // Load tickets when filters change
+  // Only the answer to the last request is shown: an older, slower period no longer replaces it
   useEffect(() => {
     if (!from || !to) return;
+    let cancelled = false;
     fetchKioskTicketsFiltered({
       kioskId: kioskFilter || undefined,
       stationId: stationFilter || undefined,
       dateFrom: from,
       dateTo: to,
       channel: channelFilter,
-    }).then(setTickets).catch(() => toast.error('Erreur lors du chargement des tickets'));
+    }).then(rows => { if (!cancelled) setTickets(rows); })
+      .catch(() => { if (!cancelled) toast.error('Erreur lors du chargement des tickets'); });
+    return () => { cancelled = true; };
   }, [from, to, kioskFilter, stationFilter, channelFilter]);
 
   const stats = useMemo(() => {

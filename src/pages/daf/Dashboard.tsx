@@ -16,6 +16,7 @@ import { fr } from 'date-fns/locale';
 import * as XLSX from 'xlsx';
 import { buildCompanyGroups, resolveCompanyIds } from '../../utils/companyGroups';
 import type { CompanyWithHierarchy } from '../../utils/companyGroups';
+import { useLatestRequest } from '@/hooks/useLatestRequest';
 
 // ── Formatters ───────────────────────────────────────────────
 const fmtN = (n: number) => new Intl.NumberFormat('fr-CI', { maximumFractionDigits: 0 }).format(n);
@@ -160,7 +161,10 @@ export default function DAFDashboard() {
     return resolveCompanyIds(filterCoId, companies);
   })();
 
+  // Only the answer to the last request is shown (a slower, older period no longer replaces it)
+  const beginRequest = useLatestRequest();
   const load = useCallback(async (silent = false) => {
+    const isCurrent = beginRequest();
     if (resolvedIds.length === 0) return;
     if (!silent) setLoading(true); else setRefreshing(true);
 
@@ -170,6 +174,7 @@ export default function DAFDashboard() {
       supabase.rpc('get_daf_revenue_by_bus',     { p_company_ids: resolvedIds, p_date_from: dateFrom, p_date_to: dateTo }),
       supabase.rpc('get_daf_daily_series',       { p_company_ids: resolvedIds, p_date_from: dateFrom, p_date_to: dateTo }),
     ]);
+    if (!isCurrent()) return;
 
     if (kpiRes.error) console.error('DAF get_daf_consolidated_kpis error:', kpiRes.error);
     if (compRes.error) console.error('DAF get_daf_kpis_by_company error:', compRes.error);
@@ -268,8 +273,8 @@ export default function DAFDashboard() {
       })));
     }
 
-    setLoading(false);
-    setRefreshing(false);
+    if (isCurrent()) setLoading(false);
+    if (isCurrent()) setRefreshing(false);
   }, [resolvedIds.join(','), dateFrom, dateTo]); // eslint-disable-line
 
   useEffect(() => { if (resolvedIds.length > 0) load(); }, [load]); // eslint-disable-line

@@ -10,6 +10,7 @@ import RouteDeparturesDetail from '../../components/gestionnaire/RouteDepartures
 import { type Depart, DeparturesUnavailableError, departSheetRow, fetchDepartures, totalsOf } from '../../components/gestionnaire/departures';
 import { usePagination } from '@/hooks/usePagination';
 import Pagination from '@/components/pos/Pagination';
+import { useLatestRequest } from '@/hooks/useLatestRequest';
 
 const fmt = (n: number) => new Intl.NumberFormat('fr-CI', { maximumFractionDigits: 0 }).format(n);
 const fmtCFA = (n: number) => fmt(n) + ' FCFA';
@@ -115,7 +116,10 @@ export default function FinancialReport() {
     setDateTo(r.to);
   };
 
+  // Only the answer to the last request is shown (a slower, older period no longer replaces it)
+  const beginRequest = useLatestRequest();
   const load = useCallback(async () => {
+    const isCurrent = beginRequest();
     setLoading(true);
     const [kpiRes, busRes, routeRes, drvRes] = await Promise.all([
       supabase.rpc('get_gestionnaire_dashboard_kpis', { p_date_from: dateFrom, p_date_to: dateTo }),
@@ -123,12 +127,13 @@ export default function FinancialReport() {
       supabase.rpc('get_gestionnaire_revenue_by_route', { p_date_from: dateFrom, p_date_to: dateTo }),
       supabase.rpc('get_gestionnaire_driver_report', { p_date_from: dateFrom, p_date_to: dateTo }),
     ]);
+    if (!isCurrent()) return;
     if (kpiRes.data) setKpis(kpiRes.data as KPIs);
     if (busRes.data) setBuses(busRes.data as BusRow[]);
     if (routeRes.data) setRoutes(routeRes.data as RouteRow[]);
     if (drvRes.data) setDrivers(drvRes.data as DriverRow[]);
-    setLoading(false);
-  }, [dateFrom, dateTo]);
+    if (isCurrent()) setLoading(false);
+  }, [dateFrom, dateTo, beginRequest]);
 
   useEffect(() => { load(); }, [load]);
 

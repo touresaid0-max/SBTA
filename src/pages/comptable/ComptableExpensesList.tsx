@@ -9,6 +9,7 @@ import { useAuthStore } from '@/store/authStore'
 import { useComptableCompanies } from '@/hooks/useComptableCompanies'
 import { CompanyFilterBar } from '@/components/shared/CompanyFilterBar'
 import type { VehicleExpense, ExpenseCategory } from '@/types/chargeAchat.types'
+import { useLatestRequest } from '@/hooks/useLatestRequest';
 
 const PAGE_SIZE = 20
 const fmt = (n: number) => new Intl.NumberFormat('fr-FR').format(n) + ' XOF'
@@ -66,7 +67,10 @@ export default function ComptableExpensesList() {
     }
   }, [companyId])
 
+  // Only the answer to the last request is shown (a slower, older period no longer replaces it)
+  const beginRequest = useLatestRequest();
   const load = useCallback(async () => {
+    const isCurrent = beginRequest();
     if (busIds === null || !companyId) return
     setLoading(true)
     try {
@@ -89,12 +93,13 @@ export default function ComptableExpensesList() {
       q = q.range((page - 1) * PAGE_SIZE, page * PAGE_SIZE - 1)
 
       const { data, count } = await q
+      if (!isCurrent()) return;
       setExpenses((data ?? []) as VehicleExpense[])
       setTotal(count ?? 0)
     } finally {
-      setLoading(false)
+      if (isCurrent()) setLoading(false)
     }
-  }, [companyId, busIds, search, vehicle, categoryId, dateFrom, dateTo, amtMin, amtMax, sortField, sortDir, page, statusFilter])
+  }, [companyId, busIds, search, vehicle, categoryId, dateFrom, dateTo, amtMin, amtMax, sortField, sortDir, page, statusFilter, beginRequest])
 
   useEffect(() => { setPage(1) }, [search, vehicle, categoryId, dateFrom, dateTo, amtMin, amtMax, statusFilter])
   useEffect(() => { load() }, [load])

@@ -8,6 +8,7 @@ import {
   TrendingDown, Scale, Package, FileText, Table
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { useLatestRequest } from '@/hooks/useLatestRequest';
 
 type PeriodType = 'jour' | 'mois' | 'semestre' | 'annee' | 'custom';
 
@@ -72,7 +73,10 @@ export default function BaggageReportDashboard() {
     }
   }, [period, customStart, customEnd]);
 
+  // Only the answer to the last request is shown (a slower, older period no longer replaces it)
+  const beginRequest = useLatestRequest();
   const loadData = useCallback(async () => {
+    const isCurrent = beginRequest();
     setLoading(true);
     try {
       // Load stations
@@ -80,6 +84,7 @@ export default function BaggageReportDashboard() {
         .from('stations')
         .select('id, name')
         .order('name');
+      if (!isCurrent()) return;
       setStations(stationsData ?? []);
 
       // Load validated reports in date range
@@ -99,6 +104,7 @@ export default function BaggageReportDashboard() {
       }
 
       const { data: reportData, error } = await query;
+      if (!isCurrent()) return;
       if (error) throw error;
 
       // Load station names for each report
@@ -107,6 +113,7 @@ export default function BaggageReportDashboard() {
         .from('stations')
         .select('id, name')
         .in('id', stationIds);
+      if (!isCurrent()) return;
       const stationMap: Record<string, string> = {};
       (stData ?? []).forEach(s => { stationMap[s.id] = s.name; });
 
@@ -116,6 +123,7 @@ export default function BaggageReportDashboard() {
         .from('station_daily_expenses')
         .select('id, report_id, category, detail, amount')
         .in('report_id', reportIds);
+      if (!isCurrent()) return;
 
       const expByReport: Record<string, ExpenseDetail[]> = {};
       (expData ?? []).forEach(e => {
@@ -131,11 +139,12 @@ export default function BaggageReportDashboard() {
       setReports(rows);
       setBaggageDetails({});
     } catch (err: any) {
+      if (!isCurrent()) return;
       toast.error(err?.message ?? 'Erreur lors du chargement');
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
-  }, [dateRange, stationFilter]);
+  }, [dateRange, stationFilter, beginRequest]);
 
   useEffect(() => { loadData(); }, [loadData]);
 

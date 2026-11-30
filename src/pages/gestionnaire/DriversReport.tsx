@@ -5,6 +5,7 @@ import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGri
 import { format, subDays } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import * as XLSX from 'xlsx';
+import { useLatestRequest } from '@/hooks/useLatestRequest';
 
 const fmt  = (n: number) => new Intl.NumberFormat('fr-CI', { maximumFractionDigits: 0 }).format(n);
 const fmtC = (n: number) => fmt(n) + ' FCFA';
@@ -96,14 +97,18 @@ export default function DriversReport() {
     setDateTo(format(new Date(), 'yyyy-MM-dd'));
   };
 
+  // Only the answer to the last request is shown (a slower, older period no longer replaces it)
+  const beginRequest = useLatestRequest();
   const load = useCallback(async () => {
+    const isCurrent = beginRequest();
     setLoading(true);
     const { data } = await supabase.rpc('get_gestionnaire_driver_report', {
       p_date_from: dateFrom, p_date_to: dateTo,
     });
+    if (!isCurrent()) return;
     setDrivers((data ?? []) as DriverRow[]);
-    setLoading(false);
-  }, [dateFrom, dateTo]);
+    if (isCurrent()) setLoading(false);
+  }, [dateFrom, dateTo, beginRequest]);
 
   useEffect(() => { load(); }, [load]);
 

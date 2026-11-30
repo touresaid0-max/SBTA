@@ -5,6 +5,7 @@ import { format, startOfMonth, endOfMonth, startOfWeek, endOfWeek } from 'date-f
 import { fr } from 'date-fns/locale';
 import { Wrench, FileDown, Printer, RefreshCw, Filter, Loader2, FileText } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { useLatestRequest } from '@/hooks/useLatestRequest';
 
 const fmt = (n: number) => new Intl.NumberFormat('fr-FR').format(Math.round(n)).replace(/\s/g, ' ') + ' FCFA';
 
@@ -100,7 +101,10 @@ export default function BreakdownRevenueReport() {
     })();
   }, []);
 
+  // Only the answer to the last request is shown (a slower, older period no longer replaces it)
+  const beginRequest = useLatestRequest();
   const load = async () => {
+    const isCurrent = beginRequest();
     setLoading(true);
     try {
       const fromIso = new Date(`${from}T00:00:00`).toISOString();
@@ -130,6 +134,7 @@ export default function BreakdownRevenueReport() {
       if (gestionnaireId) q = q.eq('replaced_by', gestionnaireId);
 
       const { data, error } = await q;
+      if (!isCurrent()) return;
       if (error) throw error;
 
       let result = (data ?? []) as Row[];
@@ -142,10 +147,11 @@ export default function BreakdownRevenueReport() {
       }
       setRows(result);
     } catch (e: any) {
+      if (!isCurrent()) return;
       console.error(e);
       toast.error(e.message ?? 'Erreur de chargement');
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
   };
 

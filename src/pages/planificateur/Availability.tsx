@@ -15,6 +15,7 @@ import {
   formatHours,
   getHoursProgressColor,
 } from '../../utils/driverHoursCalc';
+import { useLatestRequest } from '@/hooks/useLatestRequest';
 
 interface BusAvailability {
   id: string;
@@ -83,16 +84,21 @@ export default function Availability() {
   const [expandedBus, setExpandedBus] = useState<string | null>(null);
   const [expandedDriver, setExpandedDriver] = useState<string | null>(null);
 
+  // Only the answer to the last request is shown (a slower, older period no longer replaces it)
+  const beginRequest = useLatestRequest();
   const loadData = useCallback(async () => {
+    const isCurrent = beginRequest();
     setLoading(true);
     try {
-      await Promise.all([loadBuses(), loadDrivers()]);
+      await Promise.all([loadBuses(isCurrent), loadDrivers(isCurrent)]);
+      if (!isCurrent()) return;
     } catch (err: any) {
+      if (!isCurrent()) return;
       toast.error('Erreur de chargement des disponibilites');
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
-  }, [selectedDate]);
+  }, [selectedDate, beginRequest]);
 
   useEffect(() => {
     loadData();
@@ -110,7 +116,7 @@ export default function Availability() {
     };
   }, [selectedDate]);
 
-  const loadBuses = async () => {
+  const loadBuses = async (isCurrent: () => boolean = () => true) => {
     const targetDate = new Date(selectedDate + 'T00:00:00');
     const dayStart = startOfDay(targetDate);
     const dayEnd = endOfDay(targetDate);
@@ -200,10 +206,10 @@ export default function Availability() {
       })
     );
 
-    setBuses(result);
+    if (isCurrent()) setBuses(result);
   };
 
-  const loadDrivers = async () => {
+  const loadDrivers = async (isCurrent: () => boolean = () => true) => {
     const targetDate = new Date(selectedDate + 'T00:00:00');
     const dayStart = startOfDay(targetDate);
     const dayEnd = endOfDay(targetDate);
@@ -314,7 +320,7 @@ export default function Availability() {
       })
     );
 
-    setDrivers(result);
+    if (isCurrent()) setDrivers(result);
   };
 
   const filteredBuses = buses.filter(b => {

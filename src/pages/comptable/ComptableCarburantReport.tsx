@@ -7,6 +7,7 @@ import { CompanyFilterBar } from '../../components/shared/CompanyFilterBar';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import toast from 'react-hot-toast';
+import { useLatestRequest } from '@/hooks/useLatestRequest';
 
 /* ─── types ─────────────────────────────────────────────────── */
 
@@ -60,7 +61,10 @@ export default function ComptableCarburantReport() {
   const [filterStation, setFilterStation] = useState('');
   const [filterCity, setFilterCity] = useState('');
 
+  // Only the answer to the last request is shown (a slower, older period no longer replaces it)
+  const beginRequest = useLatestRequest();
   const load = useCallback(async () => {
+    const isCurrent = beginRequest();
     if (companyIds.length === 0) return;
     setLoading(true);
     const { data, error } = await supabase
@@ -70,10 +74,11 @@ export default function ComptableCarburantReport() {
       .gte('withdrawal_date', dateFrom)
       .lte('withdrawal_date', dateTo)
       .order('withdrawal_date', { ascending: false });
+    if (!isCurrent()) return;
     if (error) toast.error('Erreur de chargement');
     else setWithdrawals((data as Withdrawal[]) || []);
-    setLoading(false);
-  }, [companyIds, dateFrom, dateTo]);
+    if (isCurrent()) setLoading(false);
+  }, [companyIds, dateFrom, dateTo, beginRequest]);
 
   useEffect(() => { load(); }, [load]);
 

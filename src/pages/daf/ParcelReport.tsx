@@ -6,6 +6,7 @@ import { format, subDays } from 'date-fns';
 import * as XLSX from 'xlsx';
 import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
+import { useLatestRequest } from '@/hooks/useLatestRequest';
 
 const fmtN = (n: number) => new Intl.NumberFormat('fr-CI', { maximumFractionDigits: 0 }).format(n);
 const fmt  = (n: number) => fmtN(n) + ' FCFA';
@@ -71,7 +72,10 @@ export default function DAFParcelReport() {
       .then(({ data }) => { if (data) setStations(data); });
   }, []);
 
+  // Only the answer to the last request is shown (a slower, older period no longer replaces it)
+  const beginRequest = useLatestRequest();
   const load = useCallback(async (silent = false) => {
+    const isCurrent = beginRequest();
     if (!silent) setLoading(true); else setRefreshing(true);
 
     const params: Record<string, unknown> = {
@@ -82,11 +86,12 @@ export default function DAFParcelReport() {
     if (filterStatus !== 'all') params.p_statuses    = [filterStatus];
 
     const { data } = await supabase.rpc('get_daf_parcel_report_by_agency', params);
+    if (!isCurrent()) return;
     if (data) setRows(data as AgencyRow[]);
 
-    setLoading(false);
-    setRefreshing(false);
-  }, [dateFrom, dateTo, filterSt, filterStatus]);
+    if (isCurrent()) setLoading(false);
+    if (isCurrent()) setRefreshing(false);
+  }, [dateFrom, dateTo, filterSt, filterStatus, beginRequest]);
 
   useEffect(() => { load(); }, [load]);
 

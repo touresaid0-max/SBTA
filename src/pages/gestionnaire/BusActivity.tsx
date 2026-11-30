@@ -4,6 +4,7 @@ import { Bus, ChevronRight, Download, X } from 'lucide-react';
 import { format, subDays } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import * as XLSX from 'xlsx';
+import { useLatestRequest } from '@/hooks/useLatestRequest';
 
 const fmt = (n: number) => new Intl.NumberFormat('fr-CI', { maximumFractionDigits: 0 }).format(n);
 const fmtCFA = (n: number) => fmt(n) + ' FCFA';
@@ -49,16 +50,22 @@ export default function BusActivity() {
   const [detailTab, setDetailTab] = useState<'voyages' | 'depenses' | 'carburant'>('voyages');
   const [detailLoading, setDetailLoading] = useState(false);
 
+  // Only the answer to the last request is shown (a slower, older period no longer replaces it)
+  const beginRequest = useLatestRequest();
+  const beginRequest2 = useLatestRequest();
   const load = useCallback(async () => {
+    const isCurrent = beginRequest();
     setLoading(true);
     const { data } = await supabase.rpc('get_gestionnaire_revenue_by_bus', { p_date_from: dateFrom, p_date_to: dateTo });
+    if (!isCurrent()) return;
     if (data) setBuses(data as BusRow[]);
-    setLoading(false);
-  }, [dateFrom, dateTo]);
+    if (isCurrent()) setLoading(false);
+  }, [dateFrom, dateTo, beginRequest]);
 
   useEffect(() => { load(); }, [load]);
 
   const loadDetail = useCallback(async (bus: BusRow) => {
+    const isCurrent = beginRequest2();
     setSelected(bus);
     setDetailLoading(true);
 
@@ -82,12 +89,13 @@ export default function BusActivity() {
         .order('enlevement_date', { ascending: false })
         .limit(50),
     ]);
+    if (!isCurrent()) return;
 
     if (schRes.data) setSchedules(schRes.data as ScheduleRow[]);
     if (expRes.data) setBusExpenses(expRes.data as BusExpRow[]);
     if (enlRes.data) setEnlevements(enlRes.data as EnlevementRow[]);
-    setDetailLoading(false);
-  }, [dateFrom, dateTo]);
+    if (isCurrent()) setDetailLoading(false);
+  }, [dateFrom, dateTo, beginRequest2]);
 
   const exportExcel = () => {
     const data = buses.map(b => ({

@@ -10,6 +10,7 @@ import {
   TrendingUp, TrendingDown, Scale, Package, CheckCircle2, Info
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { useLatestRequest } from '@/hooks/useLatestRequest';
 
 interface BaggageRow {
   id: string;
@@ -89,7 +90,10 @@ export default function DailyBaggageReport() {
     setStationName(st?.name ?? '');
   }, [user?.id]);
 
+  // Only the answer to the last request is shown (a slower, older period no longer replaces it)
+  const beginRequest = useLatestRequest();
   const loadReport = useCallback(async () => {
+    const isCurrent = beginRequest();
     if (!stationId) return;
     setLoading(true);
     try {
@@ -100,6 +104,7 @@ export default function DailyBaggageReport() {
         .eq('station_id', stationId)
         .eq('report_date', selectedDate)
         .maybeSingle();
+      if (!isCurrent()) return;
 
       let reportId = existing?.id;
 
@@ -114,6 +119,7 @@ export default function DailyBaggageReport() {
         .gte('created_at', dayStart.toISOString())
         .lte('created_at', dayEnd.toISOString())
         .order('created_at', { ascending: false });
+      if (!isCurrent()) return;
 
       const baggageRevenue = (baggages ?? []).reduce((s, b) => s + (b.price || 0), 0);
       const baggageCount = baggages?.length ?? 0;
@@ -133,6 +139,7 @@ export default function DailyBaggageReport() {
           })
           .select()
           .single();
+        if (!isCurrent()) return;
         if (error) throw error;
         reportId = created.id;
         setReport(created);
@@ -148,6 +155,7 @@ export default function DailyBaggageReport() {
           .eq('id', existing.id)
           .select()
           .maybeSingle();
+        if (!isCurrent()) return;
         setReport(updated ?? existing);
       }
 
@@ -160,14 +168,16 @@ export default function DailyBaggageReport() {
           .select('*')
           .eq('report_id', reportId)
           .order('created_at', { ascending: true });
+        if (!isCurrent()) return;
         setExpenses(exp ?? []);
       }
     } catch (err: any) {
+      if (!isCurrent()) return;
       toast.error(err?.message ?? 'Erreur lors du chargement du rapport');
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
-  }, [stationId, selectedDate, user?.id]);
+  }, [stationId, selectedDate, user?.id, beginRequest]);
 
   useEffect(() => { loadStation(); }, [loadStation]);
   useEffect(() => { if (stationId) loadReport(); }, [loadReport, stationId]);

@@ -5,6 +5,7 @@ import toast from 'react-hot-toast';
 import { FileText, Monitor, TicketCheck, Banknote, TrendingUp, RefreshCw, Printer, MapPin } from 'lucide-react';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
+import { useLatestRequest } from '@/hooks/useLatestRequest';
 
 interface CounterSummary {
   counter_id: string | null;
@@ -64,10 +65,14 @@ export default function ChefGareDailyReport() {
   }, [dateFilter]);
 
   /** `silent`: automatic refresh, the report shown stays until the new figures arrive. */
+  // Only the answer to the last request is shown (a slower, older period no longer replaces it)
+  const beginRequest = useLatestRequest();
   const load = async (silent = false) => {
+    const isCurrent = beginRequest();
     if (!silent) setLoading(true);
     try {
       const { data: stationId } = await supabase.rpc('get_my_station_id');
+      if (!isCurrent()) return;
       if (!stationId) { toast.error('Impossible de récupérer votre gare'); return; }
 
       const [{ data: rows, error }, { data: stationRow }] = await Promise.all([
@@ -82,6 +87,7 @@ export default function ChefGareDailyReport() {
           .eq('id', stationId)
           .maybeSingle(),
       ]);
+      if (!isCurrent()) return;
 
       if (error) throw error;
 
@@ -134,10 +140,11 @@ export default function ChefGareDailyReport() {
         counters,
       });
     } catch (err: any) {
+      if (!isCurrent()) return;
       // An automatic refresh that fails keeps the report shown, without a message every 10 s
       if (!silent) toast.error('Erreur de chargement du rapport');
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
   };
 
