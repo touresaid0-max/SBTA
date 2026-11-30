@@ -3,7 +3,9 @@ import { supabase } from '../../services/supabase';
 import { createRefreshScheduler } from '../../utils/realtimeRefresh';
 import { useAuthStore } from '../../store/authStore';
 import toast from 'react-hot-toast';
-import { Monitor, TrendingUp, TicketCheck, Banknote, RefreshCw, ChevronDown, ChevronUp, MapPin, Calendar } from 'lucide-react';
+import Pagination from '../../components/pos/Pagination';
+import { usePagination } from '../../hooks/usePagination';
+import { Monitor, TrendingUp, TicketCheck, Banknote, RefreshCw, ChevronDown, ChevronUp, MapPin, Calendar, AlertTriangle } from 'lucide-react';
 import { format, startOfWeek, endOfWeek, startOfMonth, endOfMonth, startOfYear, endOfYear, subDays, parseISO, isWithinInterval } from 'date-fns';
 
 type Period = 'day' | 'week' | 'month' | 'year';
@@ -27,6 +29,7 @@ interface SaleRow {
   total_ticket_amount: number;
   total_charges: number;
   solde_ticket: number;
+  total_baggage?: number | null;
   /** Shared departure: this station's share only (seats, tickets, baggage, its part of the bus
    *  expenses). share_with: the other station(s) of the bus. */
   share_role?: 'principale' | 'partenaire' | null;
@@ -50,10 +53,17 @@ const PERIODS: { key: Period; label: string }[] = [
   { key: 'year', label: 'Année' },
 ];
 
+/** Net balance of a departure: tickets + baggage − expenses, as at the guichet closing (audit G9). */
+function soldeOf(r: SaleRow): number {
+  return (r.solde_ticket || 0) + (r.total_baggage || 0);
+}
+
 export default function ChefGareSalesTracking() {
   const { user } = useAuthStore();
   const [rows, setRows] = useState<SaleRow[]>([]);
   const [loading, setLoading] = useState(true);
+  // Sales not read (audit B2): « — » and a message, never 0 nor « Aucun départ »
+  const [loadError, setLoadError] = useState(false);
   const [dateFilter, setDateFilter] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [period, setPeriod] = useState<Period>('day');
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -86,7 +96,8 @@ export default function ChefGareSalesTracking() {
   // Realtime: auto-refresh when a guichet makes a sale or modifies charges
   useEffect(() => {
     // Every sale of every guichet triggers an event: one reload every 10 s at most
-    const refresh = createRefreshScheduler(() => load());
+    // Silent: the figures stay on screen during the reload (they were hidden every 10 s)
+    const refresh = createRefreshScheduler(() => load(true));
     const channel = supabase
       .channel('chef-gare-sales-tracking-rt')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'reservations' }, refresh.schedule)
@@ -102,11 +113,19 @@ export default function ChefGareSalesTracking() {
     };
   }, [range?.start, range?.end]);
 
-  const load = async () => {
+  /** `silent`: automatic refresh, the figures shown stay until the new ones arrive. */
+  const load = async (silent = false) => {
     if (!range) return;
-    setLoading(true);
+    if (!silent) {
+      setLoading(true);
+      setLoadError(false);
+    }
     try {
-      const { data: stationId } = await supabase.rpc('get_my_station_id');
+      // The sales are asked at once, with the station (each call is a trip to the server, far away)
+      const [{ data: stationId }, split] = await Promise.all([
+        supabase.rpc('get_my_station_id'),
+        supabase.rpc('get_station_sales_split', { p_from: range.start, p_to: range.end }),
+      ]);
       if (!stationId) { toast.error('Impossible de récupérer votre gare'); return; }
 
       const { count: chefCount } = await supabase
@@ -127,11 +146,15 @@ export default function ChefGareSalesTracking() {
         visibleCounterIds = (ownCounters || []).map((c: any) => c.id);
         if (visibleCounterIds.length === 0) { setRows([]); return; }
       }
-      const split = await supabase.rpc('get_station_sales_split', { p_from: range.start, p_to: range.end });
+      // The former view only when the database has no such function yet; any other error (time
+      // limit…) is shown: the view does not split the shared departures and is slower
+      const missingFunction = split.error && (split.error.code === 'PGRST202' || split.error.code === '42883');
+      if (split.error && !missingFunction) throw split.error;
       if (!split.error) {
         const all = ((split.data || []) as SaleRow[])
           .sort((a, b) => String(a.departure_datetime).localeCompare(String(b.departure_datetime)));
         setRows(visibleCounterIds ? all.filter(r => r.counter_id && visibleCounterIds!.includes(r.counter_id)) : all);
+        setLoadError(false);
         return;
       }
 
@@ -151,7 +174,13 @@ export default function ChefGareSalesTracking() {
 
       if (error) throw error;
       setRows(data || []);
+      setLoadError(false);
     } catch (err: any) {
+      console.error('Ventes non chargées :', err);
+      // An automatic refresh that fails keeps the figures shown
+      if (silent) return;
+      setRows([]);
+      setLoadError(true);
       toast.error('Erreur de chargement des ventes');
     } finally {
       setLoading(false);
@@ -163,7 +192,7 @@ export default function ChefGareSalesTracking() {
     tickets: acc.tickets + (r.seats_sold || 0),
     revenue: acc.revenue + (r.total_ticket_amount || 0),
     charges: acc.charges + (r.total_charges || 0),
-    solde: acc.solde + (r.solde_ticket || 0),
+    solde: acc.solde + soldeOf(r),
   }), { departures: 0, tickets: 0, revenue: 0, charges: 0, solde: 0 });
 
   const byCounter: Record<string, SaleRow[]> = {};
@@ -210,7 +239,7 @@ export default function ChefGareSalesTracking() {
             onChange={(e) => setDateFilter(e.target.value)}
             className="px-3 py-2 border rounded-xl text-sm"
             style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--text-primary)' }} />
-          <button onClick={load}
+          <button onClick={() => load()}
             className="flex items-center gap-2 px-4 py-2 rounded-xl border text-sm font-medium"
             style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}>
             <RefreshCw className="w-4 h-4" />
@@ -241,9 +270,9 @@ export default function ChefGareSalesTracking() {
               <span className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>{kpi.label}</span>
             </div>
             <p className="text-2xl font-bold" style={{ color: kpi.color }}>
-              {kpi.fmt(kpi.value)}
+              {loadError ? '—' : kpi.fmt(kpi.value)}
             </p>
-            {kpi.value > 999 && <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{kpi.value.toLocaleString()} FCFA</p>}
+            {!loadError && kpi.value > 999 && <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{kpi.value.toLocaleString()} FCFA</p>}
           </div>
         ))}
       </div>
@@ -252,6 +281,17 @@ export default function ChefGareSalesTracking() {
         <div className="flex items-center justify-center py-16">
           <div className="w-8 h-8 border-4 rounded-full animate-spin"
             style={{ borderColor: 'var(--primary)', borderTopColor: 'transparent' }} />
+        </div>
+      ) : loadError ? (
+        <div className="text-center py-16 rounded-2xl border-2" style={{ borderColor: '#FECACA', backgroundColor: '#FEF2F2' }}>
+          <AlertTriangle className="w-12 h-12 mx-auto mb-3" style={{ color: '#DC2626' }} />
+          <p className="font-medium" style={{ color: '#B91C1C' }}>Ventes indisponibles : le serveur n'a pas répondu.</p>
+          <p className="text-sm mt-1" style={{ color: '#B91C1C' }}>Les chiffres ne sont pas à zéro, ils n'ont pas pu être chargés.</p>
+          <button onClick={() => load()}
+            className="mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold text-white"
+            style={{ backgroundColor: '#DC2626' }}>
+            <RefreshCw className="w-4 h-4" /> Réessayer
+          </button>
         </div>
       ) : rows.length === 0 ? (
         <div className="text-center py-16 rounded-2xl border-2 border-dashed" style={{ borderColor: 'var(--border)' }}>
@@ -268,7 +308,7 @@ export default function ChefGareSalesTracking() {
               tickets: acc.tickets + (r.seats_sold || 0),
               revenue: acc.revenue + (r.total_ticket_amount || 0),
               charges: acc.charges + (r.total_charges || 0),
-              solde: acc.solde + (r.solde_ticket || 0),
+              solde: acc.solde + soldeOf(r),
             }), { departures: 0, tickets: 0, revenue: 0, charges: 0, solde: 0 });
 
             return (
@@ -301,7 +341,9 @@ export default function ChefGareSalesTracking() {
                   </div>
                 </div>
 
-                {/* Rows table */}
+                {/* Rows table, by pages like the bus list */}
+                <PaginatedRows rows={counterRows} resetKey={`${range?.start}|${range?.end}`}>
+                {pageRows => (
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead>
@@ -313,7 +355,7 @@ export default function ChefGareSalesTracking() {
                       </tr>
                     </thead>
                     <tbody>
-                      {counterRows.map(row => {
+                      {pageRows.map(row => {
                         const statusCfg = STATUS_LABELS[row.status] || { label: row.status, color: '#6B7280', bg: '#F3F4F6' };
                         const isExpanded = expandedId === row.schedule_id;
                         return (
@@ -360,8 +402,8 @@ export default function ChefGareSalesTracking() {
                                 {(row.total_charges || 0).toLocaleString()}
                               </td>
                               <td className="px-4 py-3 font-bold"
-                                style={{ color: (row.solde_ticket || 0) >= 0 ? '#16A34A' : '#DC2626' }}>
-                                {(row.solde_ticket || 0).toLocaleString()}
+                                style={{ color: soldeOf(row) >= 0 ? '#16A34A' : '#DC2626' }}>
+                                {soldeOf(row).toLocaleString()}
                               </td>
                               <td className="px-4 py-3">
                                 <button onClick={() => setExpandedId(isExpanded ? null : row.schedule_id)}
@@ -403,11 +445,40 @@ export default function ChefGareSalesTracking() {
                     </tbody>
                   </table>
                 </div>
+                )}
+                </PaginatedRows>
               </div>
             );
           })}
         </div>
       )}
     </div>
+  );
+}
+
+/** Departures of a guichet shown by pages, with the same pagination as the bus list. */
+function PaginatedRows({ rows, resetKey, children }: {
+  rows: SaleRow[];
+  resetKey: string;
+  children: (pageRows: SaleRow[]) => React.ReactNode;
+}) {
+  const pagination = usePagination(rows, 'sbta_chef_gare_sales_page_size', resetKey);
+  return (
+    <>
+      {children(pagination.pageItems)}
+      {rows.length > 0 && (
+        <div className="border-t px-4 py-2" style={{ borderColor: 'var(--border)' }}>
+          <Pagination
+            page={pagination.page}
+            pageCount={pagination.pageCount}
+            pageSize={pagination.pageSize}
+            total={pagination.total}
+            onPageChange={pagination.setPage}
+            onPageSizeChange={pagination.setPageSize}
+            itemLabel="départs"
+          />
+        </div>
+      )}
+    </>
   );
 }

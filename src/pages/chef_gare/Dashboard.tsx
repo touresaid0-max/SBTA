@@ -1,8 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { supabase } from '../../services/supabase';
 import { createRefreshScheduler } from '../../utils/realtimeRefresh';
 import { useAuthStore } from '../../store/authStore';
 import { format } from 'date-fns';
+import { withCreationTime } from '../../utils/departureTime';
 import { fr } from 'date-fns/locale';
 import { Link } from 'react-router-dom';
 import {
@@ -60,6 +61,8 @@ interface TodaySchedule {
   driver_name?: string;
   arrival_station_name?: string;
   counter_number?: number | null;
+  /** Time not typed at the guichet: the time of creation is shown, marked « auto » */
+  auto_time?: boolean;
 }
 
 const STATUS_LABELS: Record<string, { label: string; color: string; bg: string }> = {
@@ -79,17 +82,22 @@ export default function ChefGareDashboard() {
   const [completionAlerts, setCompletionAlerts] = useState<CompletionAlert[]>([]);
   const [alertsLoading, setAlertsLoading] = useState(false);
   const [loading, setLoading] = useState(true);
+  // The day's figures could not be read (audit B1): « — » and a message, never 0
+  const [statsError, setStatsError] = useState(false);
 
   const today = format(new Date(), 'yyyy-MM-dd');
 
+  // Loaded once per user (audit G8): the store replaces the user object (session restored, then
+  // profile refreshed) without changing the user, which reloaded the whole page a second time
   useEffect(() => {
     if (user?.id) loadAll();
-  }, [user]);
+  }, [user?.id]);
 
   // Realtime: auto-refresh when a guichet makes a sale or modifies charges
   useEffect(() => {
     // Every sale of every guichet triggers an event: one reload every 10 s at most
-    const refresh = createRefreshScheduler(() => loadAll());
+    // Silent: the dashboard stays on screen during the reload (it was replaced by a spinner every 10 s)
+    const refresh = createRefreshScheduler(() => loadAll(true));
     const channel = supabase
       .channel('chef-gare-dashboard-rt')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'reservations' }, refresh.schedule)
@@ -103,10 +111,37 @@ export default function ChefGareDashboard() {
       refresh.cancel();
       supabase.removeChannel(channel);
     };
-  }, [user]);
+  }, [user?.id]);
 
-  const loadAll = async () => {
-    setLoading(true);
+  // One load at a time (audit G8): a request asked while one runs waits for it, then runs once
+  const loadRunning = useRef(false);
+  const loadAgain = useRef(false);
+  // The load waiting is silent only if every request it stands for was silent
+  const loadAgainSilent = useRef(true);
+
+  /** `silent`: automatic refresh, the figures shown stay until the new ones arrive. */
+  const loadAll = async (silent = false) => {
+    if (loadRunning.current) {
+      loadAgain.current = true;
+      loadAgainSilent.current = loadAgainSilent.current && silent;
+      return;
+    }
+    loadRunning.current = true;
+    try {
+      let nextSilent = silent;
+      do {
+        loadAgain.current = false;
+        loadAgainSilent.current = true;
+        await loadOnce(nextSilent);
+        nextSilent = loadAgainSilent.current;
+      } while (loadAgain.current);
+    } finally {
+      loadRunning.current = false;
+    }
+  };
+
+  const loadOnce = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const { data: sid } = await supabase.rpc('get_my_station_id');
       if (!sid) return;
@@ -117,7 +152,7 @@ export default function ChefGareDashboard() {
         .eq('id', sid)
         .maybeSingle();
 
-      if (stationError) { toast.error('Erreur chargement gare'); return; }
+      if (stationError) { if (!silent) toast.error('Erreur chargement gare'); return; }
       if (!stationData) return;
 
       const stationInfo: StationInfo = {
@@ -154,7 +189,7 @@ export default function ChefGareDashboard() {
 
     let summaryQuery = supabase
       .from('schedule_receipt_summary')
-      .select('counter_id, counter_number, bus_id, seats_sold, seats_remaining, total_ticket_amount, total_charges, solde_ticket')
+      .select('counter_id, counter_number, bus_id, seats_sold, seats_remaining, total_ticket_amount, total_charges, solde_ticket, total_baggage')
       .eq('station_id', stationId)
       .eq('departure_date', today);
     if (restrictManagerId) {
@@ -166,7 +201,13 @@ export default function ChefGareDashboard() {
       }
       summaryQuery = summaryQuery.in('counter_id', visibleIds);
     }
-    const { data: summaryRows } = await summaryQuery;
+    const { data: summaryRows, error: summaryError } = await summaryQuery;
+    if (summaryError) {
+      console.error('Chiffres du jour non chargés :', summaryError);
+      setStatsError(true);
+      return;
+    }
+    setStatsError(false);
 
     const counterMap: Record<string, CounterRow> = {};
 
@@ -190,7 +231,8 @@ export default function ChefGareDashboard() {
         counterMap[key].tickets += r.seats_sold || 0;
         counterMap[key].revenue += r.total_ticket_amount || 0;
         counterMap[key].charges += r.total_charges || 0;
-        counterMap[key].solde += r.solde_ticket || 0;
+        // Net balance with the baggage, as at the guichet closing and in the daily report (audit G9)
+        counterMap[key].solde += (r.solde_ticket || 0) + (r.total_baggage || 0);
 
         if (!seenBusPerCounter[key]) seenBusPerCounter[key] = new Set();
         const busId = r.bus_id;
@@ -224,7 +266,7 @@ export default function ChefGareDashboard() {
     const { data, error } = await supabase
       .from('schedules')
       .select(`
-        id, route_name, departure_datetime, status, seats_reserved,
+        id, route_name, departure_datetime, status, seats_reserved, source, created_at,
         bus:bus_id(registration_number),
         driver:driver_id(full_name),
         arrival_station:arrival_station_id(name)
@@ -250,7 +292,8 @@ export default function ChefGareDashboard() {
     }
 
     setTodaySchedules(
-      (data || []).map((s: any) => ({
+      // Saved at the guichet without a time: its time of creation, marked « auto » (chef de gare only)
+      (data || []).map((s: any) => withCreationTime({
         id: s.id,
         route_name: s.route_name || '',
         departure_datetime: s.departure_datetime,
@@ -260,7 +303,8 @@ export default function ChefGareDashboard() {
         driver_name: s.driver?.full_name,
         arrival_station_name: s.arrival_station?.name,
         counter_number: depSeqMap[s.id] ?? null,
-      }))
+      }, s.source === 'guichet' ? s.created_at : null))
+        .sort((a: TodaySchedule, b: TodaySchedule) => a.departure_datetime.localeCompare(b.departure_datetime))
     );
   };
 
@@ -371,13 +415,28 @@ export default function ChefGareDashboard() {
         </div>
       </div>
 
+      {statsError && (
+        <div className="flex items-center gap-3 rounded-2xl border px-5 py-4 flex-wrap"
+          style={{ backgroundColor: '#FEF2F2', borderColor: '#FECACA', color: '#B91C1C' }}>
+          <AlertTriangle className="w-5 h-5 flex-shrink-0" />
+          <p className="flex-1 text-sm font-medium">
+            Chiffres du jour indisponibles : le serveur n'a pas répondu. Les départs, billets et recettes ne sont pas à zéro, ils n'ont pas pu être chargés.
+          </p>
+          <button onClick={() => loadAll()}
+            className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold text-white"
+            style={{ backgroundColor: '#DC2626' }}>
+            <RefreshCw className="w-4 h-4" /> Réessayer
+          </button>
+        </div>
+      )}
+
       {/* KPI row */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         {[
-          { label: "Départs aujourd'hui", value: totalDepartures, icon: <Calendar className="w-5 h-5" />, color: 'var(--primary)', bg: 'var(--primary-light)' },
-          { label: 'Billets vendus', value: totalTickets, icon: <TicketCheck className="w-5 h-5" />, color: '#0369A1', bg: '#E0F2FE' },
-          { label: 'Recettes (FCFA)', value: totalRevenue.toLocaleString(), icon: <Banknote className="w-5 h-5" />, color: '#16A34A', bg: '#DCFCE7' },
-          { label: 'Solde net (FCFA)', value: totalSolde.toLocaleString(), icon: <TrendingUp className="w-5 h-5" />, color: totalSolde >= 0 ? '#16A34A' : '#DC2626', bg: totalSolde >= 0 ? '#DCFCE7' : '#FEE2E2' },
+          { label: "Départs aujourd'hui", value: statsError ? '—' : totalDepartures, icon: <Calendar className="w-5 h-5" />, color: 'var(--primary)', bg: 'var(--primary-light)' },
+          { label: 'Billets vendus', value: statsError ? '—' : totalTickets, icon: <TicketCheck className="w-5 h-5" />, color: '#0369A1', bg: '#E0F2FE' },
+          { label: 'Recettes (FCFA)', value: statsError ? '—' : totalRevenue.toLocaleString(), icon: <Banknote className="w-5 h-5" />, color: '#16A34A', bg: '#DCFCE7' },
+          { label: 'Solde net (FCFA)', value: statsError ? '—' : totalSolde.toLocaleString(), icon: <TrendingUp className="w-5 h-5" />, color: totalSolde >= 0 ? '#16A34A' : '#DC2626', bg: totalSolde >= 0 ? '#DCFCE7' : '#FEE2E2' },
         ].map((kpi, i) => (
           <div key={i} className="rounded-2xl p-5 border shadow-sm"
             style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}>
@@ -415,7 +474,12 @@ export default function ChefGareDashboard() {
           </Link>
         </div>
 
-        {counterRows.length === 0 ? (
+        {statsError ? (
+          <div className="text-center py-12" style={{ color: '#B91C1C' }}>
+            <AlertTriangle className="w-10 h-10 mx-auto mb-2 opacity-60" />
+            <p>Chiffres des guichets indisponibles pour le moment</p>
+          </div>
+        ) : counterRows.length === 0 ? (
           <div className="text-center py-12" style={{ color: 'var(--text-muted)' }}>
             <Monitor className="w-10 h-10 mx-auto mb-2 opacity-40" />
             <p>Aucun guichet configuré pour cette gare</p>
@@ -620,6 +684,9 @@ export default function ChefGareDashboard() {
                     <p className="text-xl font-black tabular-nums" style={{ color: 'var(--text-primary)' }}>
                       {format(new Date(sched.departure_datetime), 'HH:mm')}
                     </p>
+                    {sched.auto_time && (
+                      <p className="text-[10px] font-semibold" style={{ color: 'var(--text-muted)' }}>heure auto</p>
+                    )}
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="font-semibold truncate" style={{ color: 'var(--text-primary)' }}>

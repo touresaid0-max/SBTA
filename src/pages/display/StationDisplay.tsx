@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom';
 import { supabase } from '../../services/supabase';
 import { createRefreshScheduler } from '../../utils/realtimeRefresh';
 import { format, addMinutes, differenceInMinutes } from 'date-fns';
+import { hasUnknownTime } from '../../utils/departureTime';
 import { fr } from 'date-fns/locale';
 import {
   Clock, Wifi, WifiOff, Bus, User, Navigation, AlertTriangle,
@@ -74,6 +75,21 @@ const REFRESH_MS = 30_000;
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
 
+/** Departure time as shown: « --:-- » for a departure whose time is unknown. */
+function depTime(iso: string): string {
+  return hasUnknownTime(iso) ? '--:--' : format(new Date(iso), 'HH:mm');
+}
+
+/** Departure time in a sentence (alert, print): « heure à confirmer » when unknown. */
+function depTimeText(iso: string): string {
+  return hasUnknownTime(iso) ? 'Heure à confirmer' : format(new Date(iso), 'HH:mm');
+}
+
+/** Arrival time: unknown when the departure time is (it was counted from 00:00). */
+function arrTime(dep: string, arr: string): string {
+  return hasUnknownTime(dep) ? '--:--' : format(new Date(arr), 'HH:mm');
+}
+
 function computeEffectiveStatus(row: ScheduleRow, now: Date): StatusKey {
   const dep = new Date(row.departure_datetime);
   const minsUntil = differenceInMinutes(dep, now);
@@ -83,6 +99,12 @@ function computeEffectiveStatus(row: ScheduleRow, now: Date): StatusKey {
   if (row.status === 'annule') return 'annule';
   if (row.status === 'termine') return 'termine';
   if (row.status === 'retard') return 'retard';
+
+  // Time unknown (00:00): the status recorded, never « Parti » deduced from the time
+  if (hasUnknownTime(row.departure_datetime)) {
+    if (capacity > 0 && row.seats_available === 0) return 'complet';
+    return row.status === 'en_cours' ? 'en_cours' : 'planifie';
+  }
 
   // Bus full
   if (capacity > 0 && row.seats_available === 0 && minsUntil > 0) return 'complet';
@@ -128,7 +150,7 @@ function DetailModal({ row, now, theme, onClose }: {
           <div>
             <p className="text-xs font-black uppercase tracking-widest mb-1" style={{ color: theme.text3 }}>DÉTAIL DU VOYAGE</p>
             <h2 className="text-2xl font-black" style={{ color: theme.text }}>
-              {format(new Date(row.departure_datetime), 'HH:mm')} &rarr; {row.arrival_station_name}
+              {depTimeText(row.departure_datetime)} &rarr; {row.arrival_station_name}
             </h2>
             <p className="text-sm mt-0.5 font-medium" style={{ color: theme.text2 }}>{row.route_name}</p>
           </div>
@@ -151,14 +173,17 @@ function DetailModal({ row, now, theme, onClose }: {
             <div className="rounded-xl p-4" style={{ backgroundColor: theme.surface2, border: `1px solid ${theme.border}` }}>
               <p className="text-xs font-black uppercase tracking-wider mb-1" style={{ color: theme.text3 }}>DÉPART</p>
               <p className="text-3xl font-black tabular-nums" style={{ color: theme.green }}>
-                {format(new Date(row.departure_datetime), 'HH:mm')}
+                {depTime(row.departure_datetime)}
               </p>
+              {hasUnknownTime(row.departure_datetime) && (
+                <p className="text-xs font-bold uppercase" style={{ color: theme.text3 }}>Heure à confirmer</p>
+              )}
               <p className="text-sm font-medium mt-0.5" style={{ color: theme.text2 }}>{row.departure_station_name}</p>
             </div>
             <div className="rounded-xl p-4" style={{ backgroundColor: theme.surface2, border: `1px solid ${theme.border}` }}>
               <p className="text-xs font-black uppercase tracking-wider mb-1" style={{ color: theme.text3 }}>ARRIVÉE PRÉVUE</p>
               <p className="text-3xl font-black tabular-nums" style={{ color: theme.text }}>
-                {format(new Date(row.arrival_datetime), 'HH:mm')}
+                {arrTime(row.departure_datetime, row.arrival_datetime)}
               </p>
               <p className="text-sm font-medium mt-0.5" style={{ color: theme.text2 }}>
                 {row.arrival_station_name} &bull; {formatDuration(row.departure_datetime, row.arrival_datetime)}
@@ -228,7 +253,7 @@ function DetailModal({ row, now, theme, onClose }: {
                     <MapPin className="w-3.5 h-3.5 flex-shrink-0" style={{ color: theme.text3 }} />
                     <span className="text-sm font-semibold" style={{ color: theme.text }}>{t.station_name}</span>
                     <span className="text-sm font-black tabular-nums" style={{ color: theme.green }}>
-                      {format(addMinutes(new Date(row.departure_datetime), t.arrival_offset_minutes), 'HH:mm')}
+                      {hasUnknownTime(row.departure_datetime) ? '--:--' : format(addMinutes(new Date(row.departure_datetime), t.arrival_offset_minutes), 'HH:mm')}
                     </span>
                   </div>
                 ))}
@@ -278,7 +303,7 @@ function printDepartures(rows: ScheduleRow[], stationName: string, now: Date) {
           const st = computeEffectiveStatus(r, now);
           const cfg = STATUS_CFG[st];
           return `<tr>
-            <td><strong>${format(new Date(r.departure_datetime), 'HH:mm')}</strong></td>
+            <td><strong>${depTimeText(r.departure_datetime)}</strong></td>
             <td>${r.arrival_station_name}</td>
             <td>${r.route_name}</td>
             <td>${r.departure_station_name}</td>
@@ -432,6 +457,10 @@ export default function StationDisplay({ stationId: propId }: { stationId?: stri
 
   // ── Derived ──
   const sortedDepartures = [...departures].sort((a, b) => {
+    // Departures whose time is unknown (00:00) after those with a time
+    const unknownA = hasUnknownTime(a.departure_datetime);
+    const unknownB = hasUnknownTime(b.departure_datetime);
+    if (unknownA !== unknownB) return unknownA ? 1 : -1;
     const timeA = new Date(a.departure_datetime).getTime();
     const timeB = new Date(b.departure_datetime).getTime();
     if (timeA !== timeB) return timeA - timeB;
@@ -522,7 +551,7 @@ export default function StationDisplay({ stationId: propId }: { stationId?: stri
                   </p>
                   <p className="text-sm font-bold mt-0.5" style={{ color: alertCfg.color }}>
                     {boardingNow.map(b =>
-                      `${format(new Date(b.departure_datetime), 'HH:mm')} → ${b.arrival_station_name}`
+                      `${depTimeText(b.departure_datetime)} → ${b.arrival_station_name}`
                     ).join('  ·  ')}
                   </p>
                 </div>
@@ -580,13 +609,13 @@ export default function StationDisplay({ stationId: propId }: { stationId?: stri
         const st = computeEffectiveStatus(nextDep, currentTime);
         const cfg = STATUS_CFG[st];
         return (
-          <div className="px-6 xl:px-10 pt-4 pb-2">
+          <div className="px-3 md:px-6 xl:px-10 pt-4 pb-2">
             <div
-              className="rounded-2xl p-4 xl:p-5 flex items-center gap-5 border-2"
+              className="rounded-2xl p-4 xl:p-5 flex flex-wrap md:flex-nowrap items-center gap-3 md:gap-5 border-2"
               style={{ backgroundColor: `${T.green}12`, borderColor: T.green }}
             >
               <div
-                className="w-14 h-14 rounded-xl flex items-center justify-center flex-shrink-0"
+                className="w-14 h-14 rounded-xl hidden md:flex items-center justify-center flex-shrink-0"
                 style={{ backgroundColor: T.green }}
               >
                 <Navigation className="w-7 h-7 text-white" />
@@ -598,10 +627,13 @@ export default function StationDisplay({ stationId: propId }: { stationId?: stri
                    st === 'retard' ? 'DEPART EN RETARD' : 'PROCHAIN DEPART'}
                 </p>
                 <div className="flex items-baseline gap-3 flex-wrap">
-                  <p className="text-4xl xl:text-5xl font-black tabular-nums" style={{ color: T.text }}>
-                    {format(new Date(nextDep.departure_datetime), 'HH:mm')}
+                  <p className="text-3xl md:text-4xl xl:text-5xl font-black tabular-nums whitespace-nowrap" style={{ color: T.text }}>
+                    {depTime(nextDep.departure_datetime)}
                   </p>
-                  <p className="text-2xl xl:text-3xl font-black" style={{ color: T.text }}>
+                  {hasUnknownTime(nextDep.departure_datetime) && (
+                    <p className="text-base font-bold uppercase" style={{ color: T.text2 }}>Heure à confirmer</p>
+                  )}
+                  <p className="text-xl md:text-2xl xl:text-3xl font-black" style={{ color: T.text }}>
                     &rarr; {nextDep.arrival_station_name}
                   </p>
                   <p className="text-base font-semibold" style={{ color: T.text2 }}>
@@ -623,9 +655,9 @@ export default function StationDisplay({ stationId: propId }: { stationId?: stri
                   </div>
                 )}
               </div>
-              <div className="flex-shrink-0 text-right space-y-2">
+              <div className="w-full md:w-auto flex-shrink-0 flex flex-wrap md:flex-col items-center md:items-end justify-between gap-2">
                 <div
-                  className={`px-4 py-2.5 rounded-xl font-black text-base inline-flex items-center gap-2 ${cfg.pulse ? 'animate-pulse' : ''}`}
+                  className={`px-3 md:px-4 py-2 md:py-2.5 rounded-xl font-black text-sm md:text-base inline-flex items-center gap-2 ${cfg.pulse ? 'animate-pulse' : ''}`}
                   style={{ backgroundColor: cfg.bg, color: cfg.color }}
                 >
                   {cfg.icon}{cfg.label}
@@ -644,7 +676,7 @@ export default function StationDisplay({ stationId: propId }: { stationId?: stri
       })()}
 
       {/* ── TABLE ─────────────────────────────────────────────────── */}
-      <div className="px-6 xl:px-10 pt-3 pb-4 flex-1">
+      <div className="px-3 md:px-6 xl:px-10 pt-3 pb-4 flex-1">
         {loading ? (
           <div className="flex flex-col items-center justify-center py-24">
             <div className="w-14 h-14 rounded-full animate-spin mb-4"
@@ -661,18 +693,124 @@ export default function StationDisplay({ stationId: propId }: { stationId?: stri
             </p>
           </div>
         ) : (
-          <div className="rounded-xl overflow-hidden" style={{ border: `1px solid ${T.border}` }}>
+          <>
+          {/* ── Phone: one card per departure, all of them (audit G4) ── */}
+          <div className="md:hidden space-y-3">
+            {sortedDepartures.map(row => {
+              const departNumber = departNumberByRow.get(row.id) || 1;
+              const status = computeEffectiveStatus(row, currentTime);
+              const cfg = STATUS_CFG[status] || STATUS_CFG.planifie;
+              const isPast = status === 'termine';
+              const isAnnule = status === 'annule';
+              const isRetard = status === 'retard';
+              const isImminent = status === 'imminent';
+              const isEmbarquement = status === 'embarquement';
+              const isActive = isImminent || isEmbarquement;
+              const unknownTime = hasUnknownTime(row.departure_datetime);
+              const fillPct = row.bus_capacity > 0 ? Math.round((row.seats_reserved / row.bus_capacity) * 100) : 0;
+              const accentColor = isImminent ? '#EAB308'
+                : isEmbarquement || isRetard ? '#F97316'
+                : isAnnule ? '#EF4444'
+                : isPast ? '#9CA3AF'
+                : 'transparent';
+              const cardBg = isImminent ? 'rgba(234,179,8,0.12)'
+                : isEmbarquement ? 'rgba(234,88,12,0.08)'
+                : isRetard ? 'rgba(249,115,22,0.07)'
+                : isAnnule ? 'rgba(239,68,68,0.05)'
+                : isPast ? T.surface2 : T.surface;
+              const timeColor = isImminent ? '#A16207' : isEmbarquement || isRetard ? '#C2410C' : isPast ? '#9CA3AF' : T.text;
+              const duration = formatDuration(row.departure_datetime, row.arrival_datetime);
+              const free = row.seats_available;
+              return (
+                <div key={row.id} onClick={() => setSelectedRow(row)}
+                  className="rounded-xl overflow-hidden cursor-pointer"
+                  style={{ backgroundColor: cardBg, border: `1px solid ${T.border}`, borderLeft: `4px solid ${accentColor}`,
+                    opacity: isPast || isAnnule ? 0.65 : 1 }}>
+                  <div className="p-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-baseline gap-3 min-w-0">
+                        <div>
+                          <p className="text-[10px] font-black uppercase tracking-widest" style={{ color: T.text3 }}>Départ</p>
+                          <p className="text-2xl font-black leading-none tabular-nums" style={{ color: isActive ? cfg.color : T.green }}>{departNumber}</p>
+                        </div>
+                        <div>
+                          <p className="text-2xl font-black tabular-nums leading-none" style={{ color: timeColor }}>{depTime(row.departure_datetime)}</p>
+                          {unknownTime && <p className="text-xs font-bold mt-0.5" style={{ color: T.text3 }}>à confirmer</p>}
+                          {isActive && !unknownTime && (
+                            <p className={`text-xs font-black mt-0.5 ${isImminent ? 'animate-pulse' : ''}`} style={{ color: timeColor }}>
+                              dans {differenceInMinutes(new Date(row.departure_datetime), currentTime)} min
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                      <span className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg font-black text-[11px] whitespace-nowrap flex-shrink-0 ${cfg.pulse ? 'animate-pulse' : ''}`}
+                        style={{ backgroundColor: cfg.bg, color: cfg.color }}>
+                        <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: cfg.dot }} />
+                        {cfg.label}
+                      </span>
+                    </div>
+                    <p className="text-xl font-black mt-2 leading-tight break-words" style={{ color: T.text }}>&rarr; {row.arrival_station_name}</p>
+                    <p className="text-sm font-semibold" style={{ color: T.text2 }}>
+                      {row.route_name}
+                      {duration !== '—' && <> &middot; {duration}</>}
+                      {!unknownTime && <> &middot; arrivée {arrTime(row.departure_datetime, row.arrival_datetime)}</>}
+                    </p>
+                    {row.transit_stops.length > 0 && (
+                      <p className="text-xs mt-0.5 truncate" style={{ color: T.text3 }}>
+                        Via {row.transit_stops.map(t => t.station_name).join(', ')}
+                      </p>
+                    )}
+                    <div className="flex items-center justify-between gap-2 mt-2">
+                      <span className="inline-flex items-center gap-1.5 text-sm font-black min-w-0" style={{ color: T.text }}>
+                        <Bus className="w-4 h-4 flex-shrink-0" style={{ color: T.text3 }} />
+                        <span className="truncate">{row.bus_registration}</span>
+                      </span>
+                      <span className="text-sm whitespace-nowrap" style={{ color: T.text2 }}>
+                        <b className="text-lg font-black" style={{ color: free === 0 ? '#EF4444' : fillPct >= 80 ? '#F59E0B' : T.green }}>
+                          {free}
+                        </b> {free > 1 ? 'places libres' : 'place libre'} / {row.bus_capacity}
+                      </span>
+                    </div>
+                    <div className="w-full h-1.5 rounded-full mt-1 overflow-hidden" style={{ backgroundColor: T.border }}>
+                      <div className="h-full rounded-full" style={{
+                        width: `${Math.min(fillPct, 100)}%`,
+                        backgroundColor: fillPct >= 90 ? '#EF4444' : fillPct >= 70 ? '#F59E0B' : T.green,
+                      }} />
+                    </div>
+                  </div>
+                  {isActive && (
+                    <p className="py-1.5 text-center font-black text-[10px] tracking-widest uppercase"
+                      style={{ backgroundColor: isImminent ? '#EAB308' : T.green, color: isImminent ? '#422006' : 'white' }}>
+                      {isImminent ? 'Départ imminent — présentez-vous au quai' : 'Embarquement en cours — montez à bord'}
+                    </p>
+                  )}
+                  {isRetard && (
+                    <p className="py-1.5 text-center font-black text-[10px] tracking-widest uppercase"
+                      style={{ backgroundColor: 'rgba(249,115,22,0.15)', color: '#C2410C', borderTop: '1px solid #F97316' }}>
+                      Départ retardé — veuillez patienter
+                    </p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* ── Larger screens: the table ── */}
+          <div className="hidden md:block rounded-xl overflow-hidden" style={{ border: `1px solid ${T.border}` }}>
             <table className="w-full table-fixed border-collapse">
+              {/* Under 1280 px (chef de gare view with its menu, small computers) the « Gare départ »
+                  (the station of this screen) and « Gare arrivée » (the destination) columns are
+                  hidden, and the headers may wrap: they overlapped (audit G5) */}
               <colgroup>
                 <col style={{ width: '9%' }} />   {/* N° Départ */}
-                <col style={{ width: '7%' }} />   {/* Heure */}
+                <col style={{ width: '8%' }} />   {/* Heure */}
                 <col style={{ width: '14%' }} />  {/* Destination */}
-                <col style={{ width: '12%' }} />  {/* Ligne */}
-                <col style={{ width: '12%' }} />  {/* Gare départ */}
-                <col style={{ width: '12%' }} />  {/* Gare arrivée */}
-                <col style={{ width: '10%' }} />  {/* Plaque */}
+                <col style={{ width: '11%' }} />  {/* Ligne */}
+                <col className="hidden xl:table-column" style={{ width: '11%' }} />  {/* Gare départ */}
+                <col className="hidden xl:table-column" style={{ width: '11%' }} />  {/* Gare arrivée */}
+                <col style={{ width: '15%' }} />  {/* Plaque */}
                 <col style={{ width: '9%' }} />   {/* Places */}
-                <col style={{ width: '15%' }} />  {/* Statut */}
+                <col style={{ width: '13%' }} />  {/* Statut */}
               </colgroup>
               <thead>
                 <tr style={{ backgroundColor: T.green, color: 'white' }}>
@@ -681,14 +819,14 @@ export default function StationDisplay({ stationId: propId }: { stationId?: stri
                     { icon: <Clock className="w-3.5 h-3.5" />, label: 'HEURE' },
                     { icon: <Navigation className="w-3.5 h-3.5" />, label: 'DESTINATION' },
                     { icon: null, label: 'LIGNE' },
-                    { icon: <MapPin className="w-3.5 h-3.5" />, label: 'GARE DÉPART' },
-                    { icon: <MapPin className="w-3.5 h-3.5" />, label: 'GARE ARRIVÉE' },
+                    { icon: <MapPin className="w-3.5 h-3.5" />, label: 'GARE DÉPART', wide: true },
+                    { icon: <MapPin className="w-3.5 h-3.5" />, label: 'GARE ARRIVÉE', wide: true },
                     { icon: <Bus className="w-3.5 h-3.5" />, label: 'PLAQUE' },
                     { icon: <Users className="w-3.5 h-3.5" />, label: 'PLACES' },
                     { icon: null, label: 'STATUT', center: true },
-                  ].map(({ icon, label, center }) => (
+                  ].map(({ icon, label, center, wide }) => (
                     <th key={label}
-                      className={`px-3 py-3 text-xs font-black tracking-widest uppercase whitespace-nowrap ${center ? 'text-center' : 'text-left'}`}>
+                      className={`px-3 py-3 text-xs font-black tracking-wide leading-tight uppercase ${wide ? 'hidden xl:table-cell' : ''} ${center ? 'text-center' : 'text-left'}`}>
                       <span className="inline-flex items-center gap-1">
                         {icon}{label}
                       </span>
@@ -757,9 +895,12 @@ export default function StationDisplay({ stationId: propId }: { stationId?: stri
                             className="text-xl xl:text-2xl font-black tabular-nums leading-none block"
                             style={{ color: isImminent ? '#A16207' : isEmbarquement ? '#C2410C' : isRetard ? '#C2410C' : isPast ? '#9CA3AF' : T.text }}
                           >
-                            {format(new Date(row.departure_datetime), 'HH:mm')}
+                            {depTime(row.departure_datetime)}
                           </span>
-                          {(isImminent || isEmbarquement) && (() => {
+                          {hasUnknownTime(row.departure_datetime) && (
+                            <span className="text-xs font-bold mt-0.5 block" style={{ color: T.text3 }}>à confirmer</span>
+                          )}
+                          {(isImminent || isEmbarquement) && !hasUnknownTime(row.departure_datetime) && (() => {
                             const m = differenceInMinutes(new Date(row.departure_datetime), currentTime);
                             return (
                               <span className={`text-xs font-black mt-0.5 block ${isImminent ? 'animate-pulse' : ''}`}
@@ -796,7 +937,7 @@ export default function StationDisplay({ stationId: propId }: { stationId?: stri
                         </td>
 
                         {/* ── Gare départ ── */}
-                        <td className="px-3 py-4 align-middle">
+                        <td className="hidden xl:table-cell px-3 py-4 align-middle">
                           <p className="text-sm font-semibold leading-snug" style={{ color: T.text2,
                             overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>
                             {row.departure_station_name}
@@ -804,7 +945,7 @@ export default function StationDisplay({ stationId: propId }: { stationId?: stri
                         </td>
 
                         {/* ── Gare arrivée ── */}
-                        <td className="px-3 py-4 align-middle">
+                        <td className="hidden xl:table-cell px-3 py-4 align-middle">
                           <p className="text-sm font-semibold leading-snug" style={{ color: T.text2,
                             overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>
                             {row.arrival_station_name}
@@ -815,7 +956,8 @@ export default function StationDisplay({ stationId: propId }: { stationId?: stri
                         <td className="px-3 py-4 align-middle">
                           <div className="flex items-center gap-1.5">
                             <Bus className="w-4 h-4 flex-shrink-0" style={{ color: T.text3 }} />
-                            <span className="text-base font-black" style={{ color: T.text, wordBreak: 'break-all' }}>
+                            {/* A plate wraps only at a dash or a space, never inside (audit G5) */}
+                            <span className="text-base font-black" style={{ color: T.text, overflowWrap: 'anywhere', wordBreak: 'normal' }}>
                               {row.bus_registration}
                             </span>
                           </div>
@@ -879,6 +1021,7 @@ export default function StationDisplay({ stationId: propId }: { stationId?: stri
               </tbody>
             </table>
           </div>
+          </>
         )}
       </div>
 

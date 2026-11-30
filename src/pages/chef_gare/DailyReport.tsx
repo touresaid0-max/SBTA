@@ -32,6 +32,7 @@ interface DailyReportData {
   totalCharges: number;
   totalSolde: number;
   totalRamassage: number;
+  totalBaggage: number;
   counters: CounterSummary[];
 }
 
@@ -45,7 +46,8 @@ export default function ChefGareDailyReport() {
   // Realtime: auto-refresh when a guichet makes a sale or modifies charges
   useEffect(() => {
     // Every sale of every guichet triggers an event: one reload every 10 s at most
-    const refresh = createRefreshScheduler(() => load());
+    // Silent: the report stays on screen during the reload (it was hidden every 10 s)
+    const refresh = createRefreshScheduler(() => load(true));
     const channel = supabase
       .channel('chef-gare-daily-report-rt')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'reservations' }, refresh.schedule)
@@ -61,8 +63,9 @@ export default function ChefGareDailyReport() {
     };
   }, [dateFilter]);
 
-  const load = async () => {
-    setLoading(true);
+  /** `silent`: automatic refresh, the report shown stays until the new figures arrive. */
+  const load = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const { data: stationId } = await supabase.rpc('get_my_station_id');
       if (!stationId) { toast.error('Impossible de récupérer votre gare'); return; }
@@ -104,7 +107,9 @@ export default function ChefGareDailyReport() {
         c.carburant += r.total_carburant || 0;
         c.peages += r.total_peages || 0;
         c.autres += r.total_autres || 0;
-        c.solde += r.solde_ticket || 0;
+        // Net balance = tickets + baggage − expenses, as at the guichet closing (audit G9: the
+        // baggage was shown on the card but left out of the balance, solde_ticket excludes it)
+        c.solde += (r.solde_ticket || 0) + (r.total_baggage || 0);
         c.ramassage += r.ramassage_amount || 0;
         const route = `${r.origin_city} → ${r.destination_city}`;
         if (!c.routes.includes(route)) c.routes.push(route);
@@ -125,10 +130,12 @@ export default function ChefGareDailyReport() {
         totalCharges: counters.reduce((s, c) => s + c.charges, 0),
         totalSolde: counters.reduce((s, c) => s + c.solde, 0),
         totalRamassage: counters.reduce((s, c) => s + c.ramassage, 0),
+        totalBaggage: counters.reduce((s, c) => s + c.baggage, 0),
         counters,
       });
     } catch (err: any) {
-      toast.error('Erreur de chargement du rapport');
+      // An automatic refresh that fails keeps the report shown, without a message every 10 s
+      if (!silent) toast.error('Erreur de chargement du rapport');
     } finally {
       setLoading(false);
     }
@@ -160,7 +167,7 @@ export default function ChefGareDailyReport() {
             onChange={(e) => setDateFilter(e.target.value)}
             className="px-3 py-2 border rounded-xl text-sm"
             style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--text-primary)' }} />
-          <button onClick={load}
+          <button onClick={() => load()}
             className="flex items-center gap-2 px-4 py-2 rounded-xl border text-sm font-medium"
             style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}>
             <RefreshCw className="w-4 h-4" />
@@ -200,6 +207,7 @@ export default function ChefGareDailyReport() {
                   { label: 'Billets', value: reportData.totalTickets, color: '#0369A1' },
                   { label: 'Recettes (FCFA)', value: reportData.totalRevenue.toLocaleString(), color: '#16A34A' },
                   ...(reportData.totalRamassage > 0 ? [{ label: 'Ramassage (FCFA)', value: reportData.totalRamassage.toLocaleString(), color: '#EA580C' }] : []),
+                  ...(reportData.totalBaggage > 0 ? [{ label: 'Bagages (FCFA)', value: reportData.totalBaggage.toLocaleString(), color: '#7C3AED' }] : []),
                   { label: 'Solde net (FCFA)', value: reportData.totalSolde.toLocaleString(), color: reportData.totalSolde >= 0 ? '#16A34A' : '#DC2626' },
                 ].map((k, i) => (
                   <div key={i} className="text-center">
@@ -268,6 +276,7 @@ export default function ChefGareDailyReport() {
                 { label: 'Total billets vendus', value: reportData.totalTickets },
                 { label: 'Total recettes (FCFA)', value: reportData.totalRevenue.toLocaleString() },
                 ...(reportData.totalRamassage > 0 ? [{ label: 'Total ramassage (FCFA)', value: reportData.totalRamassage.toLocaleString() }] : []),
+                ...(reportData.totalBaggage > 0 ? [{ label: 'Total bagages (FCFA)', value: reportData.totalBaggage.toLocaleString() }] : []),
                 { label: 'Solde net (FCFA)', value: reportData.totalSolde.toLocaleString() },
               ].map((col, i) => (
                 <div key={i}>

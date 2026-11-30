@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { supabase } from '../../services/supabase';
+import { fetchStationRouteIds, stationRoutesFirst } from '../../services/stationRoutes.service';
 import { createRefreshScheduler, runAtMostEvery } from '../../utils/realtimeRefresh';
 import { useAuthStore } from '../../store/authStore';
 import { format, addMinutes, isAfter, isBefore, isWithinInterval } from 'date-fns';
+import { hasUnknownTime, departureTimeLabel, timeFromDepartureLabel, departureArrival, withCreationTime } from '../../utils/departureTime';
 import { fr } from 'date-fns/locale';
 import { Link } from 'react-router-dom';
 import {
@@ -53,6 +55,8 @@ interface ScheduleRow {
   source: string;
   schedule_counter_id: string | null;
   schedule_departure_number: number | null;
+  /** Time not typed at the guichet: the time of creation is shown, marked « auto » */
+  auto_time?: boolean;
 }
 
 interface CounterOption {
@@ -244,8 +248,8 @@ export default function DailyPlanning() {
     const { data, error } = await supabase
       .from('schedules')
       .select(`
-        id, route_name, departure_datetime, arrival_datetime, is_anticipated,
-        status, seats_available, seats_reserved, fill_rate, notes, transit_stops,
+        id, route_name, departure_datetime, arrival_datetime, estimated_duration_minutes, is_anticipated,
+        created_at, status, seats_available, seats_reserved, fill_rate, notes, transit_stops,
         admin_reactivated_at, source, counter_id, departure_number,
         bus:bus_id(registration_number, model, capacity),
         driver:driver_id(full_name, phone),
@@ -291,11 +295,12 @@ export default function DailyPlanning() {
       });
     }
 
-    const rows: ScheduleRow[] = (data || []).map((s: any) => ({
+    const rows: ScheduleRow[] = (data || []).map((s: any) => withCreationTime({
       id: s.id,
       route_name: s.route_name || '—',
       departure_datetime: s.departure_datetime,
-      arrival_datetime: s.arrival_datetime,
+      // Arrival from the line's duration for a guichet departure saved with + 8 h (audit G3)
+      arrival_datetime: departureArrival(s.departure_datetime, s.arrival_datetime, s.estimated_duration_minutes),
       status: s.status || 'planifie',
       seats_available: s.seats_available,
       seats_reserved: s.seats_reserved ?? 0,
@@ -319,7 +324,8 @@ export default function DailyPlanning() {
       source: s.source || 'chef_gare',
       schedule_counter_id: s.counter_id ?? null,
       schedule_departure_number: s.departure_number ?? null,
-    }));
+    // Saved at the guichet without a time: its time of creation, marked « auto » (chef de gare only)
+    }, s.source === 'guichet' ? s.created_at : null, s.estimated_duration_minutes));
 
     rows.sort((a, b) => {
       const timeA = new Date(a.departure_datetime).getTime();
@@ -367,13 +373,17 @@ export default function DailyPlanning() {
       .maybeSingle();
     if (!stationData) return;
 
+    // Lines that can be given to a guichet: the lines of its city and those of the station (its
+    // guichets' and those starting from it, audit B3), the station's lines first
+    const stationRouteIds = await fetchStationRouteIds(stationId);
     const { data: routes } = await supabase
       .from('routes')
       .select('id, name')
-      .eq('origin_city_id', stationData.city_id)
       .eq('is_active', true)
+      .or([`origin_city_id.eq.${stationData.city_id}`, `origin_station_id.eq.${stationId}`,
+        ...(stationRouteIds.length > 0 ? [`id.in.(${stationRouteIds.join(',')})`] : [])].join(','))
       .order('name');
-    setAvailableRoutes(routes || []);
+    setAvailableRoutes(stationRoutesFirst(routes || [], stationRouteIds));
   };
 
   const loadCounterRoutes = async (stationId: string) => {
@@ -480,7 +490,7 @@ export default function DailyPlanning() {
         departure_number: summary.departure_number || 0,
         route_name: summary.route_name || sched.route_name,
         departure_date: format(depDate, 'dd/MM/yyyy'),
-        departure_time: format(depDate, 'HH:mm'),
+        departure_time: departureTimeLabel(depDate),
         registration_number: summary.registration_number || sched.bus_registration,
         driver_name: summary.driver_name || sched.driver_name,
         total_seats: summary.capacity || sched.bus_capacity || 0,
@@ -530,7 +540,7 @@ export default function DailyPlanning() {
     const { data } = await supabase
       .from('schedules')
       .select(`
-        id, route_name, departure_datetime, arrival_datetime, status,
+        id, route_name, departure_datetime, arrival_datetime, estimated_duration_minutes, status,
         seats_available, seats_reserved, is_ramassage,
         bus:bus_id(registration_number, capacity, total_seats),
         driver:driver_id(full_name),
@@ -561,6 +571,7 @@ export default function DailyPlanning() {
 
     const enriched = data.map((s: any) => ({
       ...s,
+      arrival_datetime: departureArrival(s.departure_datetime, s.arrival_datetime, s.estimated_duration_minutes),
       bus_registration: s.bus?.registration_number || '--',
       bus_capacity: s.bus?.capacity ?? s.bus?.total_seats ?? 0,
       driver_name: s.driver?.full_name || '--',
@@ -862,8 +873,15 @@ export default function DailyPlanning() {
     totalPassengers: schedules.reduce((sum, s) => sum + s.seats_reserved, 0),
   };
 
+  // Next departure (audit G2): the first one still to come with a time; otherwise a departure whose
+  // time is unknown (00:00), shown « heure à confirmer »; never a time already past
   const getNextSchedule = () => {
-    return schedules.find(s => s.status === 'planifie' || s.status === 'en_cours');
+    const open = schedules.filter(s => s.status === 'planifie' || s.status === 'en_cours');
+    const now = currentTime.getTime();
+    const upcoming = open
+      .filter(s => !hasUnknownTime(s.departure_datetime) && new Date(s.departure_datetime).getTime() >= now)
+      .sort((a, b) => new Date(a.departure_datetime).getTime() - new Date(b.departure_datetime).getTime());
+    return upcoming[0] ?? open.find(s => hasUnknownTime(s.departure_datetime));
   };
 
   const nextSched = getNextSchedule();
@@ -888,14 +906,14 @@ export default function DailyPlanning() {
   }
 
   return (
-    <div className="p-6 space-y-6">
-      {/* Header */}
-      <div className="flex items-start justify-between gap-4">
+    <div className="p-4 md:p-6 space-y-6">
+      {/* Header: on a phone the buttons go under the title and wrap (audit G6: they ran off the screen) */}
+      <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold" style={{ color: 'var(--text-primary)' }}>
+          <h1 className="text-2xl md:text-3xl font-bold" style={{ color: 'var(--text-primary)' }}>
             {selectedDate === format(new Date(), 'yyyy-MM-dd') ? 'Planning du jour' : 'Planning'}
           </h1>
-          <div className="flex items-center gap-3 mt-1 flex-wrap">
+          <div className="flex items-center gap-x-3 gap-y-1 mt-1 flex-wrap">
             <span className="flex items-center gap-1 text-sm font-medium" style={{ color: 'var(--primary)' }}>
               <MapPin className="w-4 h-4" />
               {station.name}
@@ -912,12 +930,12 @@ export default function DailyPlanning() {
               type="date"
               value={selectedDate}
               onChange={(e) => setSelectedDate(e.target.value)}
-              className="ml-2 px-3 py-1.5 rounded-lg border text-sm font-medium cursor-pointer focus:outline-none focus:ring-2 focus:ring-offset-1"
+              className="md:ml-2 px-3 py-1.5 rounded-lg border text-sm font-medium cursor-pointer focus:outline-none focus:ring-2 focus:ring-offset-1"
               style={{ borderColor: 'var(--primary)', color: 'var(--primary)', backgroundColor: 'var(--surface)', focusRingColor: 'var(--primary)' }}
             />
           </div>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 lg:gap-3">
           <button
             onClick={handleRefresh}
             disabled={refreshing}
@@ -959,7 +977,7 @@ export default function DailyPlanning() {
             className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold border"
             style={{ borderColor: 'var(--primary)', color: 'var(--primary)' }}>
             <Layers className="w-4 h-4" />
-            Planning groupe
+            Planning groupé
           </Link>
           <Link to="/chef-gare/schedules/new"
             className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-white"
@@ -1014,18 +1032,22 @@ export default function DailyPlanning() {
 
       {/* Next departure highlight */}
       {nextSched && (
-        <div className="rounded-2xl p-5 border-2 flex items-center gap-6"
+        // Phone (audit G6): no icon, the text on the whole width, status and passengers below
+        <div className="rounded-2xl p-4 md:p-5 border-2 flex flex-wrap md:flex-nowrap items-center gap-3 md:gap-6"
           style={{ backgroundColor: 'var(--primary-light)', borderColor: 'var(--primary)' }}>
-          <div className="w-12 h-12 rounded-xl flex items-center justify-center flex-shrink-0"
+          <div className="w-12 h-12 rounded-xl hidden md:flex items-center justify-center flex-shrink-0"
             style={{ backgroundColor: 'var(--primary)' }}>
             <Navigation className="w-6 h-6 text-white" />
           </div>
-          <div className="flex-1">
+          <div className="flex-1 min-w-0">
             <p className="text-xs font-bold uppercase tracking-wider mb-0.5" style={{ color: 'var(--primary)' }}>
               Prochain départ
             </p>
-            <p className="text-2xl font-black" style={{ color: 'var(--text-primary)' }}>
-              {format(new Date(nextSched.departure_datetime), 'HH:mm')}
+            <p className="text-xl md:text-2xl font-black" style={{ color: 'var(--text-primary)' }}>
+              {departureTimeLabel(nextSched.departure_datetime, 'Heure à confirmer')}
+              {nextSched.auto_time && (
+                <span className="text-xs font-semibold ml-1.5 align-middle" style={{ color: 'var(--text-muted)' }}>(auto)</span>
+              )}
               <span className="text-lg font-semibold ml-2" style={{ color: 'var(--text-secondary)' }}>
                 → {nextSched.arrival_station_name}
               </span>
@@ -1034,8 +1056,8 @@ export default function DailyPlanning() {
               {nextSched.route_name} · Bus {nextSched.bus_registration} · {nextSched.driver_name}
             </p>
           </div>
-          <div className="text-right flex-shrink-0">
-            <div className="flex items-center gap-2 px-4 py-2 rounded-xl font-semibold text-sm"
+          <div className="w-full md:w-auto flex-shrink-0 flex md:block items-center justify-between gap-2 md:text-right">
+            <div className="inline-flex items-center gap-2 px-3 md:px-4 py-1.5 md:py-2 rounded-xl font-semibold text-sm"
               style={{
                 backgroundColor: STATUS_CONFIG[nextSched.status]?.bg,
                 color: STATUS_CONFIG[nextSched.status]?.color,
@@ -1044,7 +1066,7 @@ export default function DailyPlanning() {
               <span className="w-2 h-2 rounded-full" style={{ backgroundColor: STATUS_CONFIG[nextSched.status]?.dot }} />
               {STATUS_CONFIG[nextSched.status]?.label}
             </div>
-            <p className="text-xs mt-1.5" style={{ color: 'var(--text-muted)' }}>
+            <p className="text-xs md:mt-1.5" style={{ color: 'var(--text-muted)' }}>
               {nextSched.reservations_count} passager{nextSched.reservations_count !== 1 ? 's' : ''}
             </p>
           </div>
@@ -1148,9 +1170,11 @@ export default function DailyPlanning() {
                     ) : (
                       <>
                         <p className="text-2xl font-black tabular-nums" style={{ color: isActive ? 'var(--primary)' : 'var(--text-primary)' }}>
-                          {format(depDate, 'HH:mm')}
+                          {departureTimeLabel(depDate)}
                         </p>
-                        <p className="text-xs" style={{ color: 'var(--text-muted)' }}>départ</p>
+                        <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                          {sched.auto_time ? 'heure auto' : 'départ'}
+                        </p>
                       </>
                     )}
                   </div>
@@ -1178,7 +1202,7 @@ export default function DailyPlanning() {
                             {i > 0 && <span className="mx-0.5">·</span>}
                             {t.station_name}
                             <span className="ml-1 font-medium">
-                              {format(addMinutes(depDate, t.arrival_offset_minutes), 'HH:mm')}
+                              {timeFromDepartureLabel(depDate, addMinutes(depDate, t.arrival_offset_minutes))}
                             </span>
                           </span>
                         ))}
@@ -1318,7 +1342,7 @@ export default function DailyPlanning() {
                             <div>
                               <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Départ :</span>
                               <span className="ml-1.5 font-bold" style={{ color: 'var(--text-primary)' }}>
-                                {format(depDate, 'HH:mm')}
+                                {departureTimeLabel(depDate)}
                               </span>
                             </div>
                           </div>
@@ -1327,7 +1351,7 @@ export default function DailyPlanning() {
                             <div>
                               <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Arrivée :</span>
                               <span className="ml-1.5 font-semibold" style={{ color: 'var(--text-secondary)' }}>
-                                {format(arrDate, 'HH:mm')}
+                                {timeFromDepartureLabel(depDate, arrDate)}
                               </span>
                             </div>
                           </div>
@@ -1480,7 +1504,7 @@ export default function DailyPlanning() {
                               {station.name}
                             </p>
                             <p className="text-xs font-mono font-semibold mt-0.5" style={{ color: 'var(--text-primary)' }}>
-                              {format(depDate, 'HH:mm')}
+                              {departureTimeLabel(depDate)}
                             </p>
                             <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Départ</p>
                           </div>
@@ -1496,7 +1520,7 @@ export default function DailyPlanning() {
                                   {stop.station_name}
                                 </p>
                                 <p className="text-xs font-mono" style={{ color: 'var(--text-secondary)' }}>
-                                  {format(addMinutes(depDate, stop.arrival_offset_minutes), 'HH:mm')}
+                                  {timeFromDepartureLabel(depDate, addMinutes(depDate, stop.arrival_offset_minutes))}
                                 </p>
                                 {stop.price > 0 && (
                                   <p className="text-xs font-semibold" style={{ color: 'var(--primary)' }}>
@@ -1518,7 +1542,7 @@ export default function DailyPlanning() {
                               {sched.arrival_station_name}
                             </p>
                             <p className="text-xs font-mono font-semibold mt-0.5" style={{ color: 'var(--text-primary)' }}>
-                              {format(arrDate, 'HH:mm')}
+                              {timeFromDepartureLabel(depDate, arrDate)}
                             </p>
                             <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Arrivée</p>
                           </div>
@@ -1772,7 +1796,7 @@ export default function DailyPlanning() {
                 <div className="flex items-center gap-4 px-5 py-4">
                   <div className="w-20 flex-shrink-0 text-center">
                     <p className="text-2xl font-black tabular-nums" style={{ color: '#EA580C' }}>
-                      {format(depDate, 'HH:mm')}
+                      {departureTimeLabel(depDate)}
                     </p>
                     <p className="text-xs" style={{ color: 'var(--text-muted)' }}>départ</p>
                   </div>
@@ -1874,7 +1898,7 @@ export default function DailyPlanning() {
                     {ramassageModalSched.ramassage_collection ? 'Modifier le montant' : 'Montant ramassage'}
                   </p>
                   <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                    {format(new Date(ramassageModalSched.departure_datetime), 'HH:mm')} — {ramassageModalSched.route_name}
+                    {departureTimeLabel(ramassageModalSched.departure_datetime)} — {ramassageModalSched.route_name}
                   </p>
                 </div>
               </div>
@@ -1994,7 +2018,7 @@ export default function DailyPlanning() {
                     Enregistrer un convoi
                   </p>
                   <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                    {format(new Date(convoySchedule.departure_datetime), 'HH:mm')} — {convoySchedule.route_name}
+                    {departureTimeLabel(convoySchedule.departure_datetime)} — {convoySchedule.route_name}
                   </p>
                 </div>
               </div>
@@ -2134,7 +2158,7 @@ export default function DailyPlanning() {
                     Signaler une panne
                   </p>
                   <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                    {format(new Date(breakdownSchedule.departure_datetime), 'HH:mm')} — {breakdownSchedule.route_name}
+                    {departureTimeLabel(breakdownSchedule.departure_datetime)} — {breakdownSchedule.route_name}
                   </p>
                 </div>
               </div>
@@ -2250,7 +2274,7 @@ export default function DailyPlanning() {
                     {assignModalSchedule.counter_number != null ? 'Modifier l\'assignation' : 'Assigner à un guichet'}
                   </p>
                   <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                    {format(new Date(assignModalSchedule.departure_datetime), 'HH:mm')} → {assignModalSchedule.arrival_station_name}
+                    {departureTimeLabel(assignModalSchedule.departure_datetime)} → {assignModalSchedule.arrival_station_name}
                   </p>
                 </div>
               </div>
