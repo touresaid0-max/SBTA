@@ -564,6 +564,7 @@ function App() {
             <Route path="logistique/dashboard"         element={<ProtectedRoute roles={['responsable_logistique', 'admin']}><LogistiqueDashboard /></ProtectedRoute>} />
             <Route path="logistique/vehicles"          element={<ProtectedRoute roles={['responsable_logistique', 'logistique', 'admin']}><LogistiqueVehiclesList /></ProtectedRoute>} />
             <Route path="logistique/flotte-lignes"     element={<ProtectedRoute roles={['responsable_logistique', 'logistique', 'admin', 'dg']}><FleetLines /></ProtectedRoute>} />
+            <Route path="rh/flotte-lignes"             element={<ProtectedRoute roles={['rh', 'admin']}><FleetLines /></ProtectedRoute>} />
             <Route path="logistique/vehicles/:id"      element={<ProtectedRoute roles={['responsable_logistique', 'logistique', 'admin']}><LogistiqueVehicleDetail /></ProtectedRoute>} />
             <Route path="logistique/drivers"          element={<ProtectedRoute roles={['responsable_logistique', 'admin']}><LogistiqueDriversPage /></ProtectedRoute>} />
             <Route path="logistique/documents"         element={<ProtectedRoute roles={['responsable_logistique', 'admin']}><LogistiqueDocumentsList /></ProtectedRoute>} />
