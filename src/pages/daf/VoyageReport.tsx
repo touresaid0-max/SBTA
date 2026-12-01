@@ -53,6 +53,10 @@ interface Depart {
   status: string;
   routeId: string | null;
   route: string;
+  /** The line as shown in the detail: « Ramassage direct — SAN PEDRO » for a ramassage */
+  routeDetail: string;
+  /** A ramassage without departure (01/12/2026): its own row, neither a departure nor a trip */
+  direct: boolean;
   stationId: string | null;
   station: string;
   arrival: string;
@@ -81,9 +85,17 @@ interface Depart {
 
 const STATUS_LABELS: Record<string, string> = {
   planifie: 'Planifié', en_cours: 'En cours', termine: 'Terminé', annule: 'Annulé', convoi: 'Convoi', retard: 'Retard',
+  ramassage: 'Ramassage',
 };
 
+// The ramassages without departure have no line: one « Ramassage direct » line gathers them (by
+// line, and in the lines to tick). They were counted nowhere before 01/12/2026: the report read
+// only the ramassages of a departure (74 ramassages, 2 580 501 F in November).
+const DIRECT_ROUTE_ID = 'ramassage-direct';
+const DIRECT_ROUTE = 'Ramassage direct';
+
 function toDepart(r: Record<string, unknown>): Depart {
+  const direct = r.share_role === 'ramassage';
   const tickets = num(r.tickets_amount);
   const baggage = num(r.baggage_amount);
   const ramassage = num(r.ramassage_amount);
@@ -98,8 +110,10 @@ function toDepart(r: Record<string, unknown>): Depart {
     datetime: String(r.departure_datetime ?? ''),
     number: r.departure_number == null ? null : num(r.departure_number),
     status,
-    routeId: (r.route_id as string) ?? null,
-    route: String(r.route_name ?? '') || 'Ligne inconnue',
+    routeId: direct ? DIRECT_ROUTE_ID : (r.route_id as string) ?? null,
+    route: direct ? DIRECT_ROUTE : String(r.route_name ?? '') || 'Ligne inconnue',
+    routeDetail: String(r.route_name ?? '') || (direct ? DIRECT_ROUTE : 'Ligne inconnue'),
+    direct,
     stationId: (r.station_id as string) ?? null,
     station: String(r.station_name ?? '') || 'Gare inconnue',
     arrival: String(r.arrival_station_name ?? ''),
@@ -117,7 +131,7 @@ function toDepart(r: Record<string, unknown>): Depart {
     expenses,
     caisse,
     solde: caisse - expenses,
-    voyage: status !== 'annule' && (seats > 0 || tickets > 0 || status === 'convoi'),
+    voyage: !direct && status !== 'annule' && (seats > 0 || tickets > 0 || status === 'convoi'),
     share: r.share_role === 'principale' || r.share_role === 'partenaire'
       ? { role: r.share_role, from: num(r.seat_from), to: num(r.seat_to) } : null,
     key: `${String(r.schedule_id)}:${String(r.station_id ?? '')}`,
@@ -137,6 +151,8 @@ interface Totals {
   tickets: number;
   baggage: number;
   ramassage: number;
+  /** Of which the ramassages without departure */
+  ramassageDirect: number;
   expenses: number;
   caisse: number;
   solde: number;
@@ -145,11 +161,12 @@ interface Totals {
   counted?: Set<string>;
   trips?: Set<string>;
 }
-const emptyTotals = (): Totals => ({ departs: 0, voyages: 0, annules: 0, sold: 0, seats: 0, capacity: 0, tickets: 0, baggage: 0, ramassage: 0, expenses: 0, caisse: 0, solde: 0 });
+const emptyTotals = (): Totals => ({ departs: 0, voyages: 0, annules: 0, sold: 0, seats: 0, capacity: 0, tickets: 0, baggage: 0, ramassage: 0, ramassageDirect: 0, expenses: 0, caisse: 0, solde: 0 });
 function addTo(t: Totals, d: Depart) {
   const counted = (t.counted ??= new Set());
   const trips = (t.trips ??= new Set());
-  if (!counted.has(d.id)) {
+  if (d.direct) t.ramassageDirect += d.ramassage;
+  else if (!counted.has(d.id)) {
     counted.add(d.id);
     t.departs += 1;
     if (d.status === 'annule') t.annules += 1;
@@ -226,8 +243,8 @@ const departCells = (d: Depart): string[] => {
   const dt = d.datetime ? new Date(d.datetime) : null;
   return [
     dt ? format(dt, 'dd/MM/yyyy') : '—', dt ? format(dt, 'HH:mm') : '—', d.number != null ? String(d.number) : '—',
-    d.route, d.share ? `${d.station} (${d.share.from > 0 ? `sièges ${d.share.from}-${d.share.to}` : 'départ partagé'})` : d.station, d.counter, d.bus, d.company, STATUS_LABELS[d.status] ?? d.status,
-    fmtN(d.capacity), fmtN(d.seats), d.capacity > 0 ? pct((d.seats / d.capacity) * 100) : '—',
+    d.routeDetail, d.share ? `${d.station} (${d.share.from > 0 ? `sièges ${d.share.from}-${d.share.to}` : 'départ partagé'})` : d.station, d.counter, d.bus, d.company, STATUS_LABELS[d.status] ?? d.status,
+    d.direct ? '—' : fmtN(d.capacity), d.direct ? '—' : fmtN(d.seats), d.capacity > 0 ? pct((d.seats / d.capacity) * 100) : '—',
     fmtF(d.tickets), fmtF(d.baggage), fmtF(d.ramassage), fmtF(d.caisse), fmtF(d.expenses), fmtF(d.solde),
   ];
 };
@@ -431,7 +448,7 @@ export default function DAFVoyageReport({ scope = 'daf' }: { scope?: VoyageRepor
       const dt = d.datetime ? new Date(d.datetime) : null;
       return {
         'Date': dt ? format(dt, 'dd/MM/yyyy') : '', 'Heure': dt ? format(dt, 'HH:mm') : '', 'N° départ': d.number ?? '',
-        'Ligne': d.route, 'Gare': d.station,
+        'Ligne': d.routeDetail, 'Gare': d.station,
         'Départ partagé': d.share ? `${d.share.role === 'principale' ? 'Gare principale' : 'Gare partenaire'}${d.share.from > 0 ? `, sièges ${d.share.from}-${d.share.to}` : ''}` : '',
         'Arrivée': d.arrival, 'Guichet': d.counter, 'Car': d.bus, 'Société': d.company,
         'Statut': STATUS_LABELS[d.status] ?? d.status, 'Voyage effectué': d.voyage ? 'Oui' : 'Non',
@@ -539,7 +556,11 @@ export default function DAFVoyageReport({ scope = 'daf' }: { scope?: VoyageRepor
             {page.pageItems.map(g => {
               const cells = groupCells(g);
               return (
-                <tr key={g.key} className="border-t" style={{ borderColor: 'var(--border)', opacity: g.departs === 0 ? 0.55 : 1 }}>
+                <tr key={g.key} className="border-t" style={{
+                  borderColor: 'var(--border)',
+                  opacity: g.departs === 0 && g.ramassageDirect === 0 ? 0.55 : 1,
+                  backgroundColor: g.key === DIRECT_ROUTE_ID ? 'var(--info-light)' : undefined,
+                }}>
                   <td className="px-3 py-2 font-medium" style={{ color: 'var(--text-primary)' }}>{g.label}</td>
                   {cells.map((c, i) => (
                     <td key={i} className="px-3 py-2 text-right whitespace-nowrap"
@@ -583,7 +604,7 @@ export default function DAFVoyageReport({ scope = 'daf' }: { scope?: VoyageRepor
     { label: 'Taux de remplissage moyen', value: pct(fillRate(totals)), color: '#0EA5E9' },
     { label: 'Montant tickets', value: fmtF(totals.tickets), color: '#1a2a22' },
     { label: 'Bagages (à part)', value: fmtF(totals.baggage), color: '#7C3AED', sub: 'non compris dans la caisse' },
-    { label: 'Ramassage', value: fmtF(totals.ramassage), color: '#1a2a22' },
+    { label: 'Ramassage', value: fmtF(totals.ramassage), color: '#1a2a22', sub: totals.ramassageDirect ? `dont ${fmtF(totals.ramassageDirect)} sans départ` : undefined },
     { label: 'Caisse voyage', value: fmtF(totals.caisse), color: '#0B7439', sub: 'tickets + ramassage' },
     { label: 'Total dépenses', value: fmtF(totals.expenses), color: '#EA580C' },
     { label: 'Solde', value: fmtF(totals.solde), color: totals.solde >= 0 ? '#15803D' : '#DC2626', sub: 'caisse − dépenses' },
@@ -738,14 +759,20 @@ export default function DAFVoyageReport({ scope = 'daf' }: { scope?: VoyageRepor
                     </thead>
                     <tbody>
                       {pDeparts.pageItems.map(d => (
-                        <tr key={d.key} className="border-t" style={{ borderColor: 'var(--border)', opacity: d.status === 'annule' ? 0.55 : 1 }}>
+                        <tr key={d.key} className="border-t" style={{
+                          borderColor: 'var(--border)',
+                          opacity: d.status === 'annule' ? 0.55 : 1,
+                          backgroundColor: d.direct ? 'var(--info-light)' : undefined,
+                        }}>
                           {departCells(d).map((c, i) => (
                             <td key={i} className={`px-3 py-2 whitespace-nowrap ${i >= 9 ? 'text-right' : ''}`}
                               style={{
-                                color: i === 17 ? (d.solde >= 0 ? '#15803D' : '#DC2626') : i === 6 || i === 15 ? 'var(--text-primary)' : 'var(--text-secondary)',
-                                fontWeight: i === 6 || i === 15 || i === 17 ? 700 : 400,
+                                color: i === 17 ? (d.solde >= 0 ? '#15803D' : '#DC2626') : i === 6 || i === 15 || (d.direct && (i === 3 || i === 14)) ? 'var(--text-primary)' : 'var(--text-secondary)',
+                                fontWeight: i === 6 || i === 15 || i === 17 || (d.direct && (i === 3 || i === 14)) ? 700 : 400,
                               }}>
-                              {c}
+                              {d.direct && i === 8
+                                ? <span className="inline-block px-2 py-0.5 rounded-lg text-xs font-semibold" style={{ backgroundColor: 'var(--surface)', color: 'var(--info)' }}>{c}</span>
+                                : c}
                             </td>
                           ))}
                         </tr>
