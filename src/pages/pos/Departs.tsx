@@ -478,7 +478,9 @@ export default function POSDeparts() {
       // « Aujourd'hui » after midnight: a late departure of yesterday still on sale (27/11/2026)
       (period === 'today' && !d.cloture && d.departure_date < todayStr && !isDepartSaleOver(d)),
     );
-    return list.filter(d => !d.cancelled);
+    // A convoy is shown in the Convoi screen only, with its amount, charges and balance: here it was
+    // a departure without number at 0 FCFA (01/12/2026)
+    return list.filter(d => !d.cancelled && d.status !== 'convoi');
   }, [departs, range.from, range.to, period, todayStr]);
 
   // Line names compared without the extra spaces: « Adjame - Sikensi » and « Adjame - Sikensi␣ »
