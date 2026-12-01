@@ -2,7 +2,7 @@ import type { Table } from 'dexie';
 import { db, type SyncQueueItem } from './db';
 import { MIN_ABANDON_REASON, NOT_SENT_STATUSES, RefusedByServer, byQueueOrder, isPermanentError, isWaitingToSend, nextRetryAt, retryDelayMs } from '@/services/offline/queueRules';
 import { supabase } from '@/services/supabase';
-import { trustedNowIso } from '@/services/offline/deviceClock';
+import { trustedNow, trustedNowIso } from '@/services/offline/deviceClock';
 import { storedPhoneOrEmpty } from '@/utils/phoneCI';
 import { uuidV4 } from '@/utils/uuid';
 
@@ -628,20 +628,34 @@ async function executeInsert(
     throw new RefusedByServer(await departRefusalReason(record));
   }
   if (error && !isAlreadyReceived(error)) {
-    // Baggage number collision: another guichet generated the same number.
-    // Regenerate a unique number and retry.
-    if (store === 'bagages' && error.message.includes('baggage_number')) {
-      const newNumber = await generateUniqueBagageNumber();
-      payload.baggage_number = newNumber;
-      const { error: retryError } = await supabase.from(table).insert(payload);
-      if (retryError && !isAlreadyReceived(retryError)) throw retryError;
-      // Update local record with the new number
-      const localId = record.id as string;
-      const existing = await (db.bagages as any).get(localId);
-      if (existing) {
-        await (db.bagages as any).put({ ...existing, bagage_number: newNumber, synced: true });
+    // Baggage number taken: another guichet made the same number (each guichet counted its own
+    // baggage of the day, so its first baggage had the number of every other guichet's first).
+    // The second number was taken after the highest number the guichetier could read on the
+    // server, his own baggage only: it was taken too, and the baggage stayed on the device,
+    // refused again and again (01/12/2026: 11 guichets, hundreds of refusals). A number that
+    // cannot exist now, tried up to three times.
+    if (store === 'bagages' && isBaggageNumberTaken(error)) {
+      let lastError: typeof error = error;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const newNumber = uniqueBagageNumber();
+        payload.baggage_number = newNumber;
+        const { error: retryError } = await supabase.from(table).insert(payload);
+        if (!retryError || isAlreadyReceived(retryError)) {
+          // Already on the server (sent before under another number): its number is kept
+          let kept = newNumber;
+          if (retryError) {
+            const { data } = await supabase.from(table).select('baggage_number').eq('id', payload.id as string).maybeSingle();
+            kept = (data?.baggage_number as string | undefined) ?? newNumber;
+          }
+          const localId = record.id as string;
+          const existing = await (db.bagages as any).get(localId);
+          if (existing) await (db.bagages as any).put({ ...existing, bagage_number: kept, synced: true });
+          return;
+        }
+        if (!isBaggageNumberTaken(retryError)) throw retryError;
+        lastError = retryError;
       }
-      return;
+      throw lastError;
     }
     throw error;
   }
@@ -658,35 +672,17 @@ async function departRefusalReason(record: Record<string, unknown>): Promise<str
     : `Départ refusé par le serveur (règle d'accès) : il est enregistré pour la gare « ${departStation} »${mine ? `, alors que ce guichet est à la gare « ${mine} »` : ''}. Le compte n'a pas le droit de créer un départ pour cette gare`;
 }
 
-async function generateUniqueBagageNumber(): Promise<string> {
-  const now = new Date();
-  const dd = String(now.getDate()).padStart(2, '0');
-  const mm = String(now.getMonth() + 1).padStart(2, '0');
-  const yyyy = now.getFullYear();
-  const datePart = `${dd}${mm}${yyyy}`;
-  // Query server for the max existing number with today's prefix to avoid collision
-  try {
-    const { data, error: qErr } = await supabase
-      .from('baggage_tickets')
-      .select('baggage_number')
-      .like('baggage_number', `${datePart}%`)
-      .order('baggage_number', { ascending: false })
-      .limit(1);
-    if (!qErr && data && data.length > 0) {
-      const lastNum = data[0].baggage_number as string;
-      const match = lastNum.match(new RegExp(`^${datePart}(\\d{5})-1\\/\\d+$`));
-      if (match) {
-        const nextSeq = parseInt(match[1], 10) + 1;
-        const seqStr = String(nextSeq).padStart(5, '0');
-        return `${datePart}${seqStr}-1/${nextSeq}`;
-      }
-    }
-  } catch {
-    // fall through to timestamp-based unique
-  }
-  // Fallback: use timestamp to guarantee uniqueness
-  const ts = Date.now().toString().slice(-6);
-  return `${datePart}${ts}-1/1`;
+/** The server refused the baggage because its number exists (not because the baggage itself does) */
+function isBaggageNumberTaken(error: { code?: string; message?: string } | null): boolean {
+  return !!error && error.code === '23505' && /baggage_number/.test(error.message ?? '');
+}
+
+/** Day, then the time to the millisecond and a random part: no other guichet can have it */
+function uniqueBagageNumber(): string {
+  const now = trustedNow();
+  const day = `${String(now.getDate()).padStart(2, '0')}${String(now.getMonth() + 1).padStart(2, '0')}${now.getFullYear()}`;
+  const rand = Math.floor(Math.random() * 46656).toString(36).toUpperCase().padStart(3, '0');
+  return `${day}-${Date.now().toString(36).toUpperCase()}${rand}`;
 }
 
 /**
@@ -900,6 +896,21 @@ let flushing = false;
  * kept in the queue as refused, they never reached the destination station. Sent again with
  * the insert, which the server accepts.
  */
+/**
+ * Baggage refused because its number was taken by another guichet (until 01/12/2026 the second
+ * number was often taken too): sent again, now with a number no other guichet can have.
+ */
+async function retryRefusedBaggageNumbers(): Promise<void> {
+  try {
+    const refused = await db.sync_queue.where('entity').equals('bagages')
+      .filter(i => i.op === 'insert' && i.status === 'failed' && /baggage_number/i.test(i.last_error ?? ''))
+      .primaryKeys();
+    for (const id of refused) {
+      await db.sync_queue.update(id, { status: 'pending', tries: 0, last_error: undefined });
+    }
+  } catch { /* sent again at the next flush */ }
+}
+
 async function retryRefusedRamassages(): Promise<void> {
   try {
     const refused = await db.sync_queue.where('entity').equals('ramassages')
@@ -1022,6 +1033,7 @@ export async function flushSyncQueue(): Promise<FlushResult> {
 
   try {
     await retryRefusedRamassages();
+    await retryRefusedBaggageNumbers();
     await retryRefusedReinserts();
     await requeueMissingDeparts();
     const serverUserId = await serverSessionUserId();

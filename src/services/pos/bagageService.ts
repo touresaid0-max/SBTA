@@ -11,16 +11,28 @@ export async function getBagagesForDepart(departId: string): Promise<BagageRecor
   return all.filter(b => b.depart_id === departId);
 }
 
-export async function generateBagageNumber(): Promise<string> {
+/**
+ * Code of the guichet in the baggage number: 4 characters taken from its id, the same every day.
+ * Each guichet counted its own baggage of the day, so its first baggage had the number of every
+ * other guichet's first one, refused by the server (unique number, 01/12/2026).
+ */
+export function counterCode(counterId: string | undefined | null): string {
+  const hex = (counterId ?? '').replace(/[^0-9a-f]/gi, '');
+  if (hex.length < 8) return Math.floor(Math.random() * 1679616).toString(36).toUpperCase().padStart(4, '0');
+  return (parseInt(hex.slice(0, 8), 16) % 1679616).toString(36).toUpperCase().padStart(4, '0');
+}
+
+/** « 01122026-K7Q2-00012 »: the day, the code of the guichet, the rank of the baggage that day */
+export async function generateBagageNumber(counterId?: string | null): Promise<string> {
   const now = trustedNow();
   const dd = String(now.getDate()).padStart(2, '0');
   const mm = String(now.getMonth() + 1).padStart(2, '0');
   const yyyy = now.getFullYear();
   const datePart = `${dd}${mm}${yyyy}`;
   const all = await getAll<BagageRecord>('bagages');
-  const seq = all.length + 1;
-  const seqStr = String(seq).padStart(5, '0');
-  return `${datePart}${seqStr}-1/${seq}`;
+  const seq = all.filter(b => (b.bagage_number ?? '').startsWith(datePart)).length + 1;
+  const counter = counterId ?? (await db.session.toArray())[0]?.counter_id;
+  return `${datePart}-${counterCode(counter)}-${String(seq).padStart(5, '0')}`;
 }
 
 export interface RegisterBagageParams {
@@ -50,7 +62,7 @@ export async function registerBagage(params: RegisterBagageParams): Promise<Baga
     linkedTicket = tickets.find(t => t.ticket_number === params.ticketNumber);
   }
 
-  const bagageNumber = await generateBagageNumber();
+  const bagageNumber = await generateBagageNumber(depart.counter_id);
   // Seller kept on the device: the Recette bagage screen shows it even before it is sent
   const soldBy = (await db.session.toArray())[0]?.user_id;
 
