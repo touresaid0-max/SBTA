@@ -4,7 +4,10 @@ import { supabase } from '../../services/supabase';
 import { fetchStationRouteIds } from '../../services/stationRoutes.service';
 import { useAuthStore } from '../../store/authStore';
 import toast from 'react-hot-toast';
-import { Truck, Plus, Search, X, AlertTriangle, User, Banknote, CreditCard as Edit3, ChevronRight, RotateCcw, Receipt, FileText } from 'lucide-react';
+import { Truck, Plus, Search, X, AlertTriangle, User, Banknote, CreditCard as Edit3, ChevronRight, RotateCcw, Receipt, FileText, Loader2 } from 'lucide-react';
+import { uuidV4 } from '@/utils/uuid';
+import { cleanMultiline, TEXT_LIMITS } from '@/utils/textInput';
+import { checkAmounts, AMOUNT_RULES } from '@/utils/amountLimits';
 import { format, startOfMonth, endOfMonth, startOfWeek, endOfWeek, parseISO } from 'date-fns';
 import { formatCurrency, formatNumber } from '../../utils/formatCurrency';
 import ExportButton from '../../components/shared/ExportButton';
@@ -12,11 +15,14 @@ import { useLatestRequest } from '@/hooks/useLatestRequest';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface RouteOption {
-  id: string; name: string; base_price: number;
+  id: string; name: string; base_price: number; estimated_duration_minutes?: number | null;
   origin_city: { id: string; name: string } | null;
   destination_city: { id: string; name: string } | null;
   origin_city_id: string; destination_city_id: string;
+  destination_station_id?: string | null;
 }
+/** A destination city of the form, on the line that goes there (as at the guichet) */
+interface CityOption { id: string; name: string; route_id: string; origin_name: string; city_id: string }
 interface BusOption {
   id: string; registration_number: string; model: string | null; capacity: number;
   company: { id: string; name: string } | null; company_id: string | null;
@@ -93,10 +99,14 @@ interface AutocompleteProps<T> {
   getSub?: (item: T) => string;
   placeholder: string;
   renderExtra?: (item: T) => React.ReactNode;
+  /** Shown when nothing matches what was typed: adds it (« Ajouter la ville … ») */
+  onCreate?: (text: string) => Promise<void>;
+  createLabel?: (text: string) => string;
 }
 function Autocomplete<T extends { id: string }>({
-  items, value, onChange, getLabel, getSub, placeholder, renderExtra,
+  items, value, onChange, getLabel, getSub, placeholder, renderExtra, onCreate, createLabel,
 }: AutocompleteProps<T>) {
+  const [creating, setCreating] = useState(false);
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -169,6 +179,27 @@ function Autocomplete<T extends { id: string }>({
           style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)', color: 'var(--text-muted)' }}
         >
           Aucun résultat
+          {onCreate && query.trim().length >= 2 && (
+            <button
+              type="button"
+              disabled={creating}
+              onClick={async () => {
+                setCreating(true);
+                try {
+                  await onCreate(query.trim());
+                  setOpen(false);
+                  setQuery('');
+                } finally {
+                  setCreating(false);
+                }
+              }}
+              className="mt-2 w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-bold text-white disabled:opacity-60"
+              style={{ backgroundColor: 'var(--primary)' }}
+            >
+              {creating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
+              {createLabel ? createLabel(query.trim()) : `Ajouter « ${query.trim()} »`}
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -182,7 +213,8 @@ export default function Convoys() {
   // Master data
   const [station, setStation] = useState<any>(null);
   const [routes, setRoutes] = useState<RouteOption[]>([]);
-  const [allRoutes, setAllRoutes] = useState<RouteOption[]>([]);
+  // Every active line: the destination cities of the form, as at the guichet (01/12/2026)
+  const [systemRoutes, setSystemRoutes] = useState<RouteOption[]>([]);
   const [buses, setBuses] = useState<BusOption[]>([]);
   const [drivers, setDrivers] = useState<DriverOption[]>([]);
   const [loading, setLoading] = useState(true);
@@ -229,10 +261,15 @@ export default function Convoys() {
           .from('routes')
           .select('id, name, base_price, estimated_duration_minutes, origin_city_id, destination_city_id, origin_city:origin_city_id(id,name), destination_city:destination_city_id(id,name)')
           .eq('is_active', true);
-        const [routesRes, busesRes, driversRes, companiesRes] = await Promise.all([
+        const [routesRes, systemRoutesRes, busesRes, driversRes, companiesRes] = await Promise.all([
           (stationRouteIds.length > 0
             ? routesQuery.in('id', stationRouteIds)
             : routesQuery.or(`origin_station_id.eq.${stData.id},and(origin_station_id.is.null,origin_city_id.eq.${stData.city_id})`))
+            .order('name'),
+          supabase
+            .from('routes')
+            .select('id, name, base_price, estimated_duration_minutes, origin_city_id, destination_city_id, destination_station_id, origin_city:origin_city_id(id,name), destination_city:destination_city_id(id,name)')
+            .eq('is_active', true)
             .order('name'),
           supabase
             .from('buses')
@@ -246,7 +283,7 @@ export default function Convoys() {
         ]);
 
         setRoutes((routesRes.data || []) as unknown as RouteOption[]);
-        setAllRoutes((routesRes.data || []) as unknown as RouteOption[]);
+        setSystemRoutes((systemRoutesRes.data || []) as unknown as RouteOption[]);
         setBuses((busesRes.data || []) as unknown as BusOption[]);
         setDrivers((driversRes.data || []) as unknown as DriverOption[]);
         setCompanies((companiesRes.data || []) as unknown as { id: string; name: string }[]);
@@ -348,7 +385,66 @@ export default function Convoys() {
   useEffect(() => { loadConvoys(); }, [loadConvoys]);
 
   // ─── Derived ────────────────────────────────────────────────────────────────
-  const selectedRoute = routes.find(r => r.id === form.route_id) || null;
+  const selectedRoute = systemRoutes.find(r => r.id === form.route_id) || routes.find(r => r.id === form.route_id) || null;
+
+  // The same choice as at the guichet (01/12/2026): a destination city, on the line that starts
+  // from the given city (the station's for the outward trip, the city reached for the return),
+  // preferably the line arriving at this station itself. The chef de gare chose a « Ligne » among
+  // those of his guichets.
+  const stationId: string = station?.id ?? '';
+  const stationCityId: string = station?.city_id ?? '';
+  const citiesFrom = (originCityId: string): CityOption[] => {
+    const rank = (route: RouteOption) => (route.origin_city_id === originCityId ? 2 : 0)
+      + (stationId && route.destination_station_id === stationId ? 1 : 0);
+    const byCity = new Map<string, RouteOption>();
+    for (const route of systemRoutes) {
+      const city = route.destination_city;
+      if (!city) continue;
+      const kept = byCity.get(city.id);
+      if (!kept || rank(route) > rank(kept)) byCity.set(city.id, route);
+    }
+    return [...byCity.values()].map(route => ({
+      id: route.id, name: route.destination_city!.name, route_id: route.id, origin_name: route.origin_city?.name || '—',
+      city_id: route.destination_city!.id,
+    }));
+  };
+  const cityOptions = useMemo<CityOption[]>(() => {
+    const list = citiesFrom(stationCityId);
+    // A convoy being changed keeps its line even when another one now stands for its city
+    const current = form.route_id && !list.some(c => c.route_id === form.route_id)
+      ? (systemRoutes.find(r => r.id === form.route_id) ?? routes.find(r => r.id === form.route_id))
+      : undefined;
+    return current?.destination_city
+      ? [...list, { id: current.id, name: current.destination_city.name, route_id: current.id, origin_name: current.origin_city?.name || '—', city_id: current.destination_city.id }]
+      : list;
+  }, [systemRoutes, routes, stationCityId, form.route_id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The return starts from the city the convoy went to
+  const allerDestinationCityId = (systemRoutes.find(r => r.id === form.route_id) ?? routes.find(r => r.id === form.route_id))?.destination_city_id ?? '';
+  const returnCityOptions = useMemo<CityOption[]>(() => citiesFrom(allerDestinationCityId), [systemRoutes, allerDestinationCityId]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The return proposed comes back to this station's city, from the city the convoy went to
+  const getMatchingReturnRouteId = (routeId: string) => {
+    const wentTo = systemRoutes.find(r => r.id === routeId)?.destination_city_id;
+    if (!wentTo || !stationCityId || wentTo === stationCityId) return '';
+    return citiesFrom(wentTo).find(city => city.city_id === stationCityId)?.route_id || '';
+  };
+  // A destination city not in the list: added by the database (city, and the line from this
+  // station's city to it), then chosen at once, as at the guichet
+  const addConvoyCity = async (cityName: string) => {
+    if (!stationId) return;
+    const { data, error } = await supabase.rpc('pos_add_convoy_city', { p_city_name: cityName, p_station_id: stationId });
+    if (error || !data) {
+      toast.error(error?.message || "La ville n'a pas pu être ajoutée");
+      return;
+    }
+    const route = data as RouteOption;
+    setSystemRoutes(prev => (prev.some(r => r.id === route.id) ? prev : [...prev, route]));
+    setForm(p => ({
+      ...p,
+      route_id: route.id,
+      ...(p.trip_type === 'aller_retour' ? { retour_route_id: '' } : {}),
+    }));
+    toast.success(`Ville « ${route.destination_city?.name ?? cityName} » ajoutée`);
+  };
   const selectedBus = buses.find(b => b.id === form.bus_id) || null;
   const busCapacity = selectedBus?.capacity ?? 0;
   const passengers = parseInt(form.passengers_count) || 0;
@@ -433,12 +529,24 @@ export default function Convoys() {
     }));
   }, [form.route_id]); // eslint-disable-line
 
+  // As at the guichet: a round trip needs its return city and date (a new one only)
   const canSubmit = form.route_id && form.bus_id && form.driver_id
-    && form.departure_datetime && Number(form.amount) > 0;
+    && form.departure_datetime && Number(form.amount) > 0
+    && (!!editConvoy || form.trip_type === 'aller_simple' || (form.retour_route_id && form.retour_departure_datetime));
 
   const handleSubmit = async () => {
     if (!canSubmit) { toast.error('Veuillez renseigner les champs obligatoires'); return; }
+    // The same limits as at the guichet
+    const amountCheck = checkAmounts([
+      { value: Number(form.amount) || 0, rule: AMOUNT_RULES.convoyAmount },
+      { value: Number(form.ratio_amount) || 0, rule: AMOUNT_RULES.convoyCharge, detail: 'ratio' },
+      { value: Number(form.carburant_amount) || 0, rule: AMOUNT_RULES.convoyCharge, detail: 'carburant' },
+      { value: Number(form.peage_amount) || 0, rule: AMOUNT_RULES.convoyCharge, detail: 'péage' },
+      { value: Number(form.autres_amount) || 0, rule: AMOUNT_RULES.convoyCharge, detail: 'autres' },
+    ]);
+    if (!amountCheck.ok) { if (amountCheck.error) toast.error(amountCheck.error); return; }
     if (isOverload && !window.confirm(`Risque de surcharge : ${passengers} passagers pour ${busCapacity} places. Continuer ?`)) return;
+    const observation = cleanMultiline(form.observation, TEXT_LIMITS.note) || null;
 
     setSubmitting(true);
     try {
@@ -456,14 +564,13 @@ export default function Convoys() {
         const { error: cErr } = await supabase.from('convoys').update({
           amount,
           passengers_count: passengersCount,
-          observation: form.observation.trim() || null,
+          observation,
           ...charges,
         }).eq('id', editConvoy.id);
         if (cErr) throw cErr;
 
         const depDate = form.departure_datetime.includes('T') ? form.departure_datetime : `${form.departure_datetime}:00`;
-        const selectedRouteObj = routes.find(r => r.id === form.route_id);
-        const durationMin = (selectedRouteObj as any)?.estimated_duration_minutes || 60;
+        const durationMin = selectedRoute?.estimated_duration_minutes || 60;
         const arrDate = new Date(new Date(depDate).getTime() + durationMin * 60 * 1000).toISOString();
 
         const { error: sErr } = await supabase.from('schedules').update({
@@ -481,10 +588,16 @@ export default function Convoys() {
         // Create new schedule(s) + convoy(s)
         const depDate = form.departure_datetime.includes('T') ? form.departure_datetime : `${form.departure_datetime}:00`;
         // arrival must be strictly after departure — use route duration if available, else +1h
-        const selectedRouteObj = routes.find(r => r.id === form.route_id);
-        const durationMin = (selectedRouteObj as any)?.estimated_duration_minutes || 60;
+        const durationMin = selectedRoute?.estimated_duration_minutes || 60;
         const arrDate = new Date(new Date(depDate).getTime() + durationMin * 60 * 1000).toISOString();
+        // Ids made here, as at the guichet: the outward convoy points to its return from the start
+        const hasRetour = form.trip_type === 'aller_retour' && !!form.retour_route_id;
+        const allerScheduleId = uuidV4();
+        const allerConvoyId = uuidV4();
+        const retourScheduleId = hasRetour ? uuidV4() : null;
+        const retourConvoyId = hasRetour ? uuidV4() : null;
         const baseSchedule: Record<string, any> = {
+          id: allerScheduleId,
           route_id: form.route_id,
           departure_station_id: station.id,
           // The destination stations receive nothing of the convoys
@@ -501,52 +614,41 @@ export default function Convoys() {
           is_ramassage: false,
         };
 
-        const { data: newSched, error: sErr } = await supabase
-          .from('schedules').insert([baseSchedule]).select('id').single();
-        if (sErr) throw sErr;
-
-        const { error: cErr } = await supabase.from('convoys').insert({
-          schedule_id: newSched.id,
-          amount,
-          trip_type: form.trip_type,
-          passengers_count: passengersCount,
-          observation: form.observation.trim() || null,
-          created_by: user?.id,
-          ...charges,
-        });
-        if (cErr) throw cErr;
-
-        // Round-trip: create return schedule + convoy, link them
-        if (form.trip_type === 'aller_retour' && form.retour_route_id) {
+        const schedulesToInsert: Record<string, any>[] = [baseSchedule];
+        if (hasRetour) {
           const retDep = form.retour_departure_datetime.includes('T')
             ? form.retour_departure_datetime : `${form.retour_departure_datetime}:00`;
           const retArr = new Date(new Date(retDep).getTime() + durationMin * 60 * 1000).toISOString();
           // The return trip belongs to this station too (its convoy), not to a station of the city
-          const { data: retSched, error: rsErr } = await supabase
-            .from('schedules').insert([{
-              ...baseSchedule,
-              route_id: form.retour_route_id,
-              departure_station_id: station.id,
-              arrival_station_id: null,
-              departure_datetime: retDep,
-              arrival_datetime: retArr,
-            }]).select('id').single();
-          if (rsErr) throw rsErr;
-
-          const { data: retConvoy, error: rcErr } = await supabase.from('convoys').insert({
-            schedule_id: retSched.id,
-            amount,
-            trip_type: 'aller_retour',
-            passengers_count: passengersCount,
-            observation: form.observation.trim() || null,
-            created_by: user?.id,
-            ...charges,
-          }).select('id').single();
-          if (rcErr) throw rcErr;
-
-          // Link aller -> retour
-          await supabase.from('convoys').update({ return_convoy_id: retConvoy.id }).eq('id', newSched.id);
+          schedulesToInsert.push({
+            ...baseSchedule,
+            id: retourScheduleId,
+            route_id: form.retour_route_id,
+            departure_station_id: station.id,
+            arrival_station_id: null,
+            departure_datetime: retDep,
+            arrival_datetime: retArr,
+          });
         }
+        const { error: sErr } = await supabase.from('schedules').insert(schedulesToInsert);
+        if (sErr) throw sErr;
+
+        // The outward convoy points to its return. The link was looked up with the departure's id
+        // instead of the convoy's: it was never written, a round trip showed as two convoys.
+        const convoyBase = { amount, passengers_count: passengersCount, observation, created_by: user?.id, ...charges };
+        const convoysToInsert: Record<string, any>[] = [{
+          ...convoyBase,
+          id: allerConvoyId,
+          schedule_id: allerScheduleId,
+          trip_type: form.trip_type,
+          return_convoy_id: retourConvoyId,
+        }];
+        if (hasRetour) {
+          convoysToInsert.push({ ...convoyBase, id: retourConvoyId, schedule_id: retourScheduleId, trip_type: 'aller_retour' });
+        }
+        // The return first: the outward convoy points to it
+        const { error: cErr } = await supabase.from('convoys').insert(convoysToInsert.slice().reverse());
+        if (cErr) throw cErr;
 
         toast.success('Convoi créé avec succès');
       }
@@ -834,7 +936,13 @@ export default function Convoys() {
                 <label className="block mb-2 text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Type de trajet</label>
                 <div className="grid grid-cols-2 gap-3">
                   {([['aller_simple', 'Aller simple'], ['aller_retour', 'Aller – Retour']] as const).map(([val, label]) => (
-                    <button key={val} type="button" onClick={() => setForm(p => ({ ...p, trip_type: val }))}
+                    <button key={val} type="button" onClick={() => setForm(p => ({
+                      ...p,
+                      trip_type: val,
+                      ...(val === 'aller_retour' && p.route_id && !p.retour_route_id
+                        ? { retour_route_id: getMatchingReturnRouteId(p.route_id) }
+                        : {}),
+                    }))}
                       className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border-2 text-sm font-semibold transition-all"
                       style={{
                         borderColor: form.trip_type === val ? 'var(--primary)' : 'var(--border)',
@@ -851,23 +959,59 @@ export default function Convoys() {
               {/* Route + datetime */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block mb-1.5 text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Ligne *</label>
-                  <Autocomplete<RouteOption>
-                    items={routes} value={form.route_id}
-                    onChange={id => setForm(p => ({ ...p, route_id: id }))}
-                    getLabel={r => r.name}
-                    getSub={r => `${r.origin_city?.name || '—'} → ${r.destination_city?.name || '—'}`}
-                    placeholder="Rechercher une ligne…"
+                  <label className="block mb-1.5 text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Ville d'arrivée *</label>
+                  <Autocomplete<CityOption>
+                    items={cityOptions} value={form.route_id}
+                    onChange={id => setForm(p => ({
+                      ...p,
+                      route_id: id,
+                      ...(p.trip_type === 'aller_retour' ? { retour_route_id: getMatchingReturnRouteId(id) } : {}),
+                    }))}
+                    getLabel={city => city.name}
+                    placeholder="Rechercher une ville…"
+                    onCreate={editConvoy ? undefined : addConvoyCity}
+                    createLabel={text => `Ajouter la ville « ${text} »`}
                   />
                 </div>
                 <div>
-                  <label className="block mb-1.5 text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Date & heure *</label>
+                  <label className="block mb-1.5 text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Date d’aller *</label>
                   <input type="datetime-local" value={form.departure_datetime}
                     onChange={e => setForm(p => ({ ...p, departure_datetime: e.target.value }))}
                     className="w-full px-3 py-2.5 border rounded-lg text-sm"
                     style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--text-primary)' }} />
                 </div>
               </div>
+
+              {/* Retour (aller_retour only, a new convoy), right after the outward trip as at the guichet */}
+              {form.trip_type === 'aller_retour' && !editConvoy && (
+                <div className="rounded-xl border-2 border-dashed p-4" style={{ borderColor: '#4338CA', backgroundColor: '#EEF2FF' }}>
+                  <div className="flex items-center gap-2 mb-3">
+                    <RotateCcw className="w-4 h-4" style={{ color: '#4338CA' }} />
+                    <h3 className="text-sm font-bold" style={{ color: '#4338CA' }}>Trajet retour</h3>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block mb-1.5 text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Ville de retour *</label>
+                      <Autocomplete<CityOption>
+                        items={returnCityOptions} value={form.retour_route_id}
+                        onChange={id => setForm(p => ({ ...p, retour_route_id: id }))}
+                        getLabel={city => city.name}
+                        placeholder="Rechercher une ville…"
+                      />
+                    </div>
+                    <div>
+                      <label className="block mb-1.5 text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Date de retour *</label>
+                      <input type="datetime-local" value={form.retour_departure_datetime}
+                        onChange={e => setForm(p => ({ ...p, retour_departure_datetime: e.target.value }))}
+                        className="w-full px-3 py-2.5 border rounded-lg text-sm"
+                        style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--text-primary)' }} />
+                    </div>
+                  </div>
+                  <p className="mt-2 text-xs" style={{ color: 'var(--text-muted)' }}>
+                    Le retour utilise le même bus, chauffeur, passagers et charges que l'aller.
+                  </p>
+                </div>
+              )}
 
               {/* Bus + Driver */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -961,38 +1105,6 @@ export default function Convoys() {
                   <span className="font-bold" style={{ color: solde >= 0 ? '#16A34A' : '#DC2626' }}>{formatCurrency(solde)}</span>
                 </div>
               </div>
-
-              {/* Retour (aller_retour only) */}
-              {form.trip_type === 'aller_retour' && (
-                <div className="rounded-xl border-2 border-dashed p-4" style={{ borderColor: '#4338CA', backgroundColor: '#EEF2FF' }}>
-                  <div className="flex items-center gap-2 mb-3">
-                    <RotateCcw className="w-4 h-4" style={{ color: '#4338CA' }} />
-                    <h3 className="text-sm font-bold" style={{ color: '#4338CA' }}>Trajet retour</h3>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block mb-1.5 text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Ligne retour</label>
-                      <Autocomplete<RouteOption>
-                        items={allRoutes} value={form.retour_route_id}
-                        onChange={id => setForm(p => ({ ...p, retour_route_id: id }))}
-                        getLabel={r => r.name}
-                        getSub={r => `${r.origin_city?.name || '—'} → ${r.destination_city?.name || '—'}`}
-                        placeholder="Ligne de retour…"
-                      />
-                    </div>
-                    <div>
-                      <label className="block mb-1.5 text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Date & heure retour</label>
-                      <input type="datetime-local" value={form.retour_departure_datetime}
-                        onChange={e => setForm(p => ({ ...p, retour_departure_datetime: e.target.value }))}
-                        className="w-full px-3 py-2.5 border rounded-lg text-sm"
-                        style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--text-primary)' }} />
-                    </div>
-                  </div>
-                  <p className="mt-2 text-xs" style={{ color: 'var(--text-muted)' }}>
-                    Le retour utilise le même bus, chauffeur, passagers et charges que l'aller.
-                  </p>
-                </div>
-              )}
 
               {/* Observation */}
               <div>
