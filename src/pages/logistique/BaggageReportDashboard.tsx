@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useLatestRequest } from '@/hooks/useLatestRequest';
+import { drawBaggageReportPdf } from './baggageReportPdf';
 
 type PeriodType = 'jour' | 'mois' | 'semestre' | 'annee' | 'custom';
 
@@ -265,88 +266,20 @@ export default function BaggageReportDashboard() {
     try {
       const { jsPDF } = await import('jspdf');
       const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-      let y = 15;
-
-      doc.setFontSize(16);
-      doc.setFont('helvetica', 'bold');
-      doc.text('SBTA — Rapport Bagage', 105, y, { align: 'center' });
-      y += 6;
-      doc.setFontSize(10);
-      doc.setFont('helvetica', 'normal');
-      doc.text(`Période: ${format(dateRange.start, 'dd/MM/yyyy')} — ${format(dateRange.end, 'dd/MM/yyyy')}`, 105, y, { align: 'center' });
-      y += 10;
-
-      // Summary
-      doc.setFontSize(12);
-      doc.setFont('helvetica', 'bold');
-      doc.text('Synthèse', 14, y);
-      y += 6;
-      doc.setFontSize(9);
-      doc.setFont('helvetica', 'normal');
-      doc.text(`Total recettes: ${formatCurrency(totals.revenue)}`, 14, y);
-      doc.text(`Total dépenses: ${formatCurrency(totals.expenses)}`, 80, y);
-      doc.text(`Solde: ${formatCurrency(totals.balance)}`, 146, y);
-      y += 5;
-      doc.text(`Nombre de bagages: ${totals.count}`, 14, y);
-      doc.text(`Nombre de rapports: ${reports.length}`, 80, y);
-      y += 10;
-
-      // Table header
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8);
-      doc.text('Gare', 14, y);
-      doc.text('Date', 70, y);
-      doc.text('Recettes', 95, y, { align: 'right' });
-      doc.text('Dépenses', 125, y, { align: 'right' });
-      doc.text('Solde', 155, y, { align: 'right' });
-      doc.text('Statut', 185, y);
-      y += 2;
-      doc.setDrawColor(200);
-      doc.line(14, y, 196, y);
-      y += 4;
-
-      doc.setFont('helvetica', 'normal');
-      reports.forEach(r => {
-        if (y > 280) { doc.addPage(); y = 15; }
-        doc.text(r.station_name.substring(0, 25), 14, y);
-        doc.text(format(new Date(r.report_date), 'dd/MM/yy'), 70, y);
-        doc.text(formatCurrency(r.baggage_revenue), 95, y, { align: 'right' });
-        doc.text(formatCurrency(r.total_expenses), 125, y, { align: 'right' });
-        doc.text(formatCurrency(r.balance), 155, y, { align: 'right' });
-        doc.text(r.validated ? 'Validé' : 'Attente', 185, y);
-        y += 5;
-      });
-
-      // Totals row
-      y += 2;
-      doc.setDrawColor(100);
-      doc.line(14, y, 196, y);
-      y += 5;
-      doc.setFont('helvetica', 'bold');
-      doc.text('TOTAL', 14, y);
-      doc.text(formatCurrency(totals.revenue), 95, y, { align: 'right' });
-      doc.text(formatCurrency(totals.expenses), 125, y, { align: 'right' });
-      doc.text(formatCurrency(totals.balance), 155, y, { align: 'right' });
-
-      // Category breakdown on new page
-      if (y > 250) { doc.addPage(); y = 15; } else { y += 15; }
-      doc.setFontSize(12);
-      doc.setFont('helvetica', 'bold');
-      doc.text('Dépenses par catégorie', 14, y);
-      y += 8;
-      doc.setFontSize(9);
-      doc.setFont('helvetica', 'normal');
-      Object.entries(categoryBreakdown).forEach(([cat, info]) => {
-        if (y > 280) { doc.addPage(); y = 15; }
-        doc.text(`${CATEGORY_LABELS[cat] || cat}: ${formatCurrency(info.amount)}`, 14, y);
-        y += 5;
-        if (cat === 'autre' && info.details.length > 0) {
-          info.details.forEach(d => {
-            if (y > 280) { doc.addPage(); y = 15; }
-            doc.text(`  • ${d.station} — ${d.detail}: ${formatCurrency(d.amount)}`, 14, y);
-            y += 4;
-          });
-        }
+      drawBaggageReportPdf(doc, {
+        periodLabel: `${format(dateRange.start, 'dd/MM/yyyy')} au ${format(dateRange.end, 'dd/MM/yyyy')}`,
+        stationLabel: stationFilter === 'all' ? 'Toutes les gares' : (stations.find(s => s.id === stationFilter)?.name ?? 'Gare'),
+        rows: reports.map(r => ({
+          station: r.station_name, date: r.report_date, count: r.baggage_count, revenue: r.baggage_revenue,
+          expenses: r.total_expenses, balance: r.balance, validated: r.validated,
+        })),
+        totals,
+        categories: Object.entries(categoryBreakdown).map(([cat, info]) => ({
+          label: CATEGORY_LABELS[cat] || cat,
+          amount: info.amount,
+          details: cat === 'autre' ? info.details : [],
+        })),
+        generatedAt: format(new Date(), 'dd/MM/yyyy à HH:mm'),
       });
 
       doc.save(`rapport_bagage_${format(new Date(), 'yyyyMMdd_HHmm')}.pdf`);
