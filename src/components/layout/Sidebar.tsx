@@ -380,6 +380,7 @@ const SIDEBAR_MENUS: Record<UserRole, NavEntry[]> = {
   responsable_logistique: [
     { label: 'Tableau de bord', path: '/logistique/dashboard', icon: <LayoutDashboard className="w-5 h-5" /> },
     { label: 'Parc véhicules',  path: '/logistique/vehicles',  icon: <Bus className="w-5 h-5" /> },
+    { label: 'Flotte & lignes', path: '/logistique/flotte-lignes', icon: <Route className="w-5 h-5" /> },
     { label: 'Gestion chauffeurs', path: '/logistique/drivers',   icon: <Users className="w-5 h-5" /> },
     { label: 'Documents',       path: '/logistique/documents', icon: <FileText className="w-5 h-5" /> },
     { label: 'Prestataires',    path: '/logistique/providers', icon: <Building2 className="w-5 h-5" /> },
@@ -395,6 +396,7 @@ const SIDEBAR_MENUS: Record<UserRole, NavEntry[]> = {
   ],
   logistique: [
     { label: 'Parc véhicules',  path: '/logistique/vehicles',  icon: <Bus className="w-5 h-5" /> },
+    { label: 'Flotte & lignes', path: '/logistique/flotte-lignes', icon: <Route className="w-5 h-5" /> },
     { label: 'Synthèse bus',   path: '/logistique/bus-synthesis', icon: <BarChart2 className="w-5 h-5" /> },
     { label: 'Rapport conducteur', path: '/logistique/driver-report', icon: <FileText className="w-5 h-5" /> },
     { label: 'Rapport Courrier', path: '/logistique/courrier-report', icon: <Package className="w-5 h-5" /> },

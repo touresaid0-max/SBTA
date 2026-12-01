@@ -46,6 +46,23 @@ export default function FleetLines() {
   const load = async () => {
     setLoading(true); setError(null);
     try {
+      // The server function (logistique, admin, DG): cars, companies, departures and drivers in one
+      // read, whatever the reading rights of the role on each table
+      const rpc = await supabase.rpc('get_fleet_overview', { p_days: DAYS });
+      if (!rpc.error && Array.isArray(rpc.data)) {
+        const rows = rpc.data as Record<string, unknown>[];
+        setBuses(rows.filter(r => r.kind === 'bus').map(b => ({
+          id: String(b.bus_id), plate: String(b.plate ?? ''), brand: String(b.brand ?? ''), seats: Number(b.seats ?? 0),
+          status: String(b.status ?? ''), archived: Boolean(b.archived), companyId: (b.company_id as string) ?? null,
+          company: String(b.company ?? '') || '—',
+        })).sort((x, y) => x.plate.localeCompare(y.plate)));
+        setTrips(rows.filter(r => r.kind === 'trip').map(t => ({
+          busId: String(t.bus_id), routeId: (t.route_id as string) ?? null, route: String(t.route ?? '') || 'Ligne inconnue',
+          driver: String(t.driver ?? '') || '—', station: String(t.station ?? '') || '—', at: String(t.at),
+        })).sort((x, y) => y.at.localeCompare(x.at)));
+        return;
+      }
+      // Server function not installed yet: read the tables directly
       const since = new Date(Date.now() - DAYS * 86400_000).toISOString();
       const [busRes, schedRes] = await Promise.all([
         supabase.from('buses').select('id, registration_number, brand, total_seats, status, archived_at, company_id').order('registration_number'),
