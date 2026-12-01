@@ -7,7 +7,7 @@ import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import {
   Calendar, Plus, Trash2, Lock, FileText, Printer, AlertCircle,
-  TrendingUp, TrendingDown, Scale, Package, CheckCircle2, Info
+  TrendingUp, TrendingDown, Scale, Package, CheckCircle2, Info, Building2
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useLatestRequest } from '@/hooks/useLatestRequest';
@@ -73,22 +73,49 @@ export default function DailyBaggageReport() {
 
   const isLocked = report?.validated === true;
 
+  // Every station of the chef (01/12/2026): only the first one was shown, the baggage of his other
+  // stations was seen by no chef (YOP-DALOA, YOP-SAN PEDRO, YOP-BONDOUKOU, YOP-BOUAKE). The first
+  // one stays chosen on opening; a choice « Gare » appears when he has several.
+  const [myStations, setMyStations] = useState<{ id: string; name: string }[]>([]);
   const loadStation = useCallback(async () => {
     if (!user?.id) return;
-    const scope = await loadChefGareScope(user.id);
-    if (!scope.stationId) {
+    const { data: { session } } = await supabase.auth.getSession();
+    const managerId = session?.user?.id ?? user.id;
+    const { data: links } = await supabase
+      .from('station_managers')
+      .select('station_id, is_primary, created_at, station:station_id(name)')
+      .eq('manager_id', managerId)
+      .order('is_primary', { ascending: false })
+      .order('created_at', { ascending: true });
+    let list = ((links ?? []) as unknown as { station_id: string; station: { name: string } | null }[])
+      .map(l => ({ id: l.station_id, name: l.station?.name ?? 'Gare' }));
+    if (list.length === 0) {
+      // A chef named on the station itself (stations.station_manager_id), without a link
+      const scope = await loadChefGareScope(user.id);
+      if (scope.stationId) {
+        const { data: st } = await supabase.from('stations').select('name').eq('id', scope.stationId).maybeSingle();
+        list = [{ id: scope.stationId, name: st?.name ?? 'Gare' }];
+      }
+    }
+    if (list.length === 0) {
       toast.error('Aucune gare assignée à votre profil');
       setLoading(false);
       return;
     }
-    setStationId(scope.stationId);
-    const { data: st } = await supabase
-      .from('stations')
-      .select('name')
-      .eq('id', scope.stationId)
-      .maybeSingle();
-    setStationName(st?.name ?? '');
+    setMyStations(list);
+    setStationId(list[0].id);
+    setStationName(list[0].name);
   }, [user?.id]);
+
+  const chooseStation = (id: string) => {
+    const st = myStations.find(s => s.id === id);
+    if (!st || st.id === stationId) return;
+    setReport(null);
+    setBaggageRows([]);
+    setExpenses([]);
+    setStationId(st.id);
+    setStationName(st.name);
+  };
 
   // Only the answer to the last request is shown (a slower, older period no longer replaces it)
   const beginRequest = useLatestRequest();
@@ -401,7 +428,23 @@ export default function DailyBaggageReport() {
             {stationName} — Recettes et dépenses bagages
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 flex-wrap">
+          {myStations.length > 1 && (
+            <label className="flex items-center gap-2 px-3 py-1.5 rounded-lg border-2 text-sm"
+              style={{ borderColor: 'var(--success, #16a34a)', backgroundColor: 'var(--surface)' }}>
+              <Building2 className="w-4 h-4" style={{ color: 'var(--text-muted)' }} />
+              <span style={{ color: 'var(--text-secondary)' }}>Gare :</span>
+              <select
+                value={stationId ?? ''}
+                onChange={e => chooseStation(e.target.value)}
+                aria-label="Gare"
+                className="font-bold outline-none bg-transparent"
+                style={{ color: 'var(--text-primary)' }}
+              >
+                {myStations.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </select>
+            </label>
+          )}
           <div className="flex items-center gap-2">
             <Calendar className="w-5 h-5" style={{ color: 'var(--text-muted)' }} />
             <input
