@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { format, isSameDay, parseISO } from 'date-fns';
 import { fr } from 'date-fns/locale';
-import { AlertTriangle, CalendarDays, ChevronLeft, ChevronRight, Clock, Loader2, LogIn, LogOut, MapPin, X } from 'lucide-react';
+import { AlertTriangle, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Clock, Download, Loader2, LogIn, LogOut, MapPin, X } from 'lucide-react';
+import * as XLSX from 'xlsx';
 import { supabase } from '../../services/supabase';
 
 /**
@@ -71,6 +72,8 @@ export default function SessionHistoryPanel({ user, onClose }: { user: PanelUser
   const [stations, setStations] = useState<Map<string, string>>(new Map());
   const [error, setError] = useState<string | null>(null);
   const [month, setMonth] = useState(() => format(new Date(), 'yyyy-MM'));
+  // Detail of every connection of the month, under the day-by-day summary (01/12/2026)
+  const [showDetail, setShowDetail] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -129,6 +132,33 @@ export default function SessionHistoryPanel({ user, onClose }: { user: PanelUser
     }
     return [...m.entries()].map(([day, list]) => ({ day, list: [...list].sort((a, b) => a.start.getTime() - b.start.getTime()) }));
   }, [inMonth]);
+
+  // Day by day: first login, last logout, total of the day (the summary of the month)
+  const daySummary = useMemo(() => days.map(({ day, list }) => {
+    const first = list[0].start;
+    const last = list[list.length - 1];
+    const lastOut = last.kind === 'ongoing' ? 'en cours' : last.end ? format(last.end, 'HH:mm') : '—';
+    const counted = list.filter(x => x.kind !== 'unrecorded');
+    return { day, first: format(first, 'HH:mm'), lastOut, minutes: sum(counted), n: list.length, allUnrecorded: counted.length === 0 };
+  }), [days]);
+
+  const exportMonth = () => {
+    const wb = XLSX.utils.book_new();
+    const resume = daySummary.map(d => ({
+      'Jour': format(parseISO(d.day), 'EEEE dd/MM/yyyy', { locale: fr }), '1re connexion': d.first, 'Dernière déconnexion': d.lastOut,
+      'Connexions': d.n, 'Total': d.allUnrecorded ? '—' : formatMinutes(d.minutes), 'Total (minutes)': Math.round(d.minutes),
+    }));
+    resume.push({ 'Jour': 'TOTAL DU MOIS', '1re connexion': '', 'Dernière déconnexion': '', 'Connexions': inMonth.length,
+      'Total': formatMinutes(sum(inMonth)), 'Total (minutes)': Math.round(sum(inMonth)) });
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(resume), 'Résumé du mois');
+    const detail = days.flatMap(({ list }) => list.map(s => ({
+      'Jour': format(s.start, 'dd/MM/yyyy'), 'Connexion': format(s.start, 'HH:mm'),
+      'Déconnexion': s.kind === 'ongoing' ? 'en cours' : s.kind === 'unrecorded' ? 'non enregistrée' : s.end ? format(s.end, 'HH:mm') : '—',
+      'Durée': s.kind === 'unrecorded' ? '—' : formatMinutes(s.minutes), 'Gare': s.station,
+    })));
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(detail), 'Détail');
+    XLSX.writeFile(wb, `connexions_${user.full_name.replace(/[^\p{L}\p{N}]+/gu, '_')}_${month}.xlsx`);
+  };
 
   const monthDate = parseISO(`${month}-01`);
   const shiftMonth = (delta: number) => {
@@ -195,10 +225,53 @@ export default function SessionHistoryPanel({ user, onClose }: { user: PanelUser
                 <button onClick={() => shiftMonth(1)} disabled={isCurrentMonth} aria-label="Mois suivant" className="rounded-md p-1 text-gray-500 hover:bg-gray-100 disabled:opacity-30"><ChevronRight className="h-4 w-4" /></button>
               </div>
 
-              {/* Days */}
+              {/* Summary of the month, day by day */}
               {days.length === 0 ? (
                 <p className="py-6 text-center text-sm text-gray-400">Aucune connexion ce mois-ci.</p>
-              ) : days.map(({ day, list }) => (
+              ) : (
+                <div className="overflow-hidden rounded-xl border border-emerald-100">
+                  <div className="flex items-center justify-between gap-2 bg-emerald-50 px-3 py-2.5">
+                    <div>
+                      <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-800">Total du mois</p>
+                      <p className="text-lg font-bold text-emerald-700">{formatMinutes(sum(inMonth))}
+                        <span className="ml-1.5 text-xs font-medium text-emerald-800">· {days.length} jour{days.length > 1 ? 's' : ''} · {inMonth.length} connexion{inMonth.length > 1 ? 's' : ''}</span></p>
+                    </div>
+                    <button onClick={exportMonth} className="flex items-center gap-1 rounded-lg border border-emerald-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100">
+                      <Download className="h-3.5 w-3.5" /> Excel
+                    </button>
+                  </div>
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="bg-gray-50 text-gray-500">
+                        <th className="px-3 py-1.5 text-left font-semibold">Jour</th>
+                        <th className="px-2 py-1.5 text-left font-semibold">1re conn.</th>
+                        <th className="px-2 py-1.5 text-left font-semibold">Dern. déco.</th>
+                        <th className="px-3 py-1.5 text-right font-semibold">Total</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-50">
+                      {daySummary.map(d => (
+                        <tr key={d.day}>
+                          <td className="px-3 py-1.5 capitalize text-gray-700">{format(parseISO(d.day), 'EEE dd/MM', { locale: fr })}</td>
+                          <td className="px-2 py-1.5 text-gray-700">{d.first}</td>
+                          <td className={`px-2 py-1.5 ${d.lastOut === 'en cours' ? 'font-medium text-emerald-600' : 'text-gray-700'}`}>{d.lastOut}</td>
+                          <td className="px-3 py-1.5 text-right font-bold text-emerald-700">{d.allUnrecorded ? '—' : formatMinutes(d.minutes)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              {/* Detail of every connection */}
+              {days.length > 0 && (
+                <button onClick={() => setShowDetail(v => !v)} aria-expanded={showDetail}
+                  className="flex w-full items-center justify-between rounded-lg border border-gray-100 px-3 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50">
+                  <span>Détail des connexions ({inMonth.length})</span>
+                  <ChevronDown className={`h-4 w-4 transition-transform ${showDetail ? 'rotate-180' : ''}`} />
+                </button>
+              )}
+              {showDetail && days.map(({ day, list }) => (
                 <div key={day} className="overflow-hidden rounded-xl border border-gray-100">
                   <div className="flex items-center justify-between bg-gray-50 px-3 py-2">
                     <span className="text-xs font-semibold capitalize text-gray-700">{format(parseISO(day), 'EEEE dd/MM/yyyy', { locale: fr })}</span>
