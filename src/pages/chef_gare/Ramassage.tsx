@@ -7,6 +7,7 @@ import {
   AlertCircle, Package, ArrowDownToLine, Calendar, User, Banknote,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import PeriodChoice, { usePeriodChoice } from '@/components/shared/PeriodChoice';
 
 type RamassageNotif = {
   id: string;
@@ -132,15 +133,28 @@ export default function ChefGareRamassage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stationId]);
 
+  // ── Period (01/12/2026): by the day of the departure; the cards, tabs and list follow it ──
+  const periodChoice = usePeriodChoice('day');
+  const { range } = periodChoice;
+  const dayOf = (n: RamassageNotif) => new Date(n.departure_datetime ?? n.created_at);
+  const isPending = (n: RamassageNotif) => n.status === 'pending' || n.status === 'consulted';
+  const periodNotifs = useMemo(
+    () => notifs.filter(n => { const d = dayOf(n); return d >= range.from && d <= range.to; }),
+    [notifs, range],
+  );
+  // Still waiting from before the period: not hidden by the choice of a period
+  const pendingBefore = useMemo(() => notifs.filter(n => isPending(n) && dayOf(n) < range.from).length, [notifs, range]);
+
   // ── Filtered list ──
   const filteredNotifs = useMemo(() => {
-    if (filter === 'pending') return notifs.filter(n => n.status === 'pending' || n.status === 'consulted');
-    if (filter === 'done') return notifs.filter(n => n.status === 'done');
-    return notifs;
-  }, [notifs, filter]);
+    if (filter === 'pending') return periodNotifs.filter(isPending);
+    if (filter === 'done') return periodNotifs.filter(n => n.status === 'done');
+    return periodNotifs;
+  }, [periodNotifs, filter]);
 
-  const pendingCount = notifs.filter(n => n.status === 'pending' || n.status === 'consulted').length;
-  const doneCount = notifs.filter(n => n.status === 'done').length;
+  const pendingCount = periodNotifs.filter(isPending).length;
+  const doneCount = periodNotifs.filter(n => n.status === 'done').length;
+  const doneAmount = periodNotifs.filter(n => n.status === 'done').reduce((s, n) => s + (Number(n.collected_amount) || 0), 0);
 
   const suggestions = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -259,6 +273,8 @@ export default function ChefGareRamassage() {
         </div>
       </div>
 
+      <PeriodChoice choice={periodChoice} title="Période (date du départ)" />
+
       {/* ── KPI cards ── */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="rounded-2xl p-4 border-2 flex items-center gap-4"
@@ -269,6 +285,11 @@ export default function ChefGareRamassage() {
           <div>
             <div className="text-xs font-medium" style={{ color: '#92400E' }}>En attente</div>
             <div className="text-2xl font-bold" style={{ color: '#78350F' }}>{pendingCount}</div>
+            {pendingBefore > 0 && (
+              <div className="text-xs font-semibold" style={{ color: '#92400E' }}>
+                + {pendingBefore} en attente avant cette période
+              </div>
+            )}
           </div>
         </div>
         <div className="rounded-2xl p-4 border-2 flex items-center gap-4"
@@ -279,6 +300,11 @@ export default function ChefGareRamassage() {
           <div>
             <div className="text-xs font-medium" style={{ color: '#166534' }}>Validés</div>
             <div className="text-2xl font-bold" style={{ color: '#14532D' }}>{doneCount}</div>
+            {doneAmount > 0 && (
+              <div className="text-xs font-semibold" style={{ color: '#166534' }}>
+                {doneAmount.toLocaleString('fr-FR').replace(/ /g, ' ')} FCFA encaissés
+              </div>
+            )}
           </div>
         </div>
         <div className="rounded-2xl p-4 border-2 flex items-center gap-4"
@@ -288,7 +314,7 @@ export default function ChefGareRamassage() {
           </div>
           <div>
             <div className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Total</div>
-            <div className="text-2xl font-bold" style={{ color: 'var(--text-primary)' }}>{notifs.length}</div>
+            <div className="text-2xl font-bold" style={{ color: 'var(--text-primary)' }}>{periodNotifs.length}</div>
           </div>
         </div>
       </div>
@@ -346,7 +372,7 @@ export default function ChefGareRamassage() {
             {([
               { key: 'pending' as const, label: 'En attente', count: pendingCount },
               { key: 'done' as const, label: 'Validés', count: doneCount },
-              { key: 'all' as const, label: 'Tous', count: notifs.length },
+              { key: 'all' as const, label: 'Tous', count: periodNotifs.length },
             ]).map(tab => (
               <button
                 key={tab.key}
@@ -368,7 +394,7 @@ export default function ChefGareRamassage() {
           <div className="rounded-2xl border-2 overflow-hidden" style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}>
             {filteredNotifs.length === 0 ? (
               <div className="p-8 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
-                Aucun ramassage dans cette catégorie.
+                Aucun ramassage dans cette catégorie pour cette période.
               </div>
             ) : filteredNotifs.map(n => (
               <button

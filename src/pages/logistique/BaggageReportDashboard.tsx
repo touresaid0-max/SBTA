@@ -9,11 +9,15 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useLatestRequest } from '@/hooks/useLatestRequest';
+import { drawBaggageReportPdf } from './baggageReportPdf';
 
 type PeriodType = 'jour' | 'mois' | 'semestre' | 'annee' | 'custom';
 
 interface ReportRow {
+  /** One row per station and day: « station:date » */
   id: string;
+  /** The day opened by the chef de gare (its expenses, its validation); null if never opened */
+  report_id: string | null;
   station_id: string;
   station_name: string;
   report_date: string;
@@ -87,55 +91,55 @@ export default function BaggageReportDashboard() {
       if (!isCurrent()) return;
       setStations(stationsData ?? []);
 
-      // Load validated reports in date range
-      let query = supabase
-        .from('station_daily_reports')
-        .select(`
-          id, station_id, report_date, baggage_revenue, baggage_count,
-          total_expenses, balance, validated, validated_at
-        `)
-        .eq('validated', true)
-        .gte('report_date', format(dateRange.start, 'yyyy-MM-dd'))
-        .lte('report_date', format(dateRange.end, 'yyyy-MM-dd'))
-        .order('report_date', { ascending: false });
-
-      if (stationFilter !== 'all') {
-        query = query.eq('station_id', stationFilter);
-      }
-
-      const { data: reportData, error } = await query;
+      // The baggage sold in each station and day, validated by the chef de gare or not (01/12/2026).
+      // Only the validated days were read: none had ever been validated, the page stayed empty
+      // with 3 551 baggages paid in November.
+      const { data: reportData, error } = await supabase.rpc('get_logistique_baggage_report', {
+        p_from: format(dateRange.start, 'yyyy-MM-dd'),
+        p_to: format(dateRange.end, 'yyyy-MM-dd'),
+        p_station_id: stationFilter !== 'all' ? stationFilter : null,
+      });
       if (!isCurrent()) return;
       if (error) throw error;
+      const days = (reportData ?? []) as {
+        station_id: string; station_name: string | null; report_date: string; baggage_count: number;
+        baggage_revenue: number; report_id: string | null; validated: boolean; validated_at: string | null;
+        total_expenses: number;
+      }[];
 
-      // Load station names for each report
-      const stationIds = [...new Set((reportData ?? []).map(r => r.station_id))];
-      const { data: stData } = await supabase
-        .from('stations')
-        .select('id, name')
-        .in('id', stationIds);
-      if (!isCurrent()) return;
-      const stationMap: Record<string, string> = {};
-      (stData ?? []).forEach(s => { stationMap[s.id] = s.name; });
-
-      // Load expenses for each report
-      const reportIds = (reportData ?? []).map(r => r.id);
-      const { data: expData } = await supabase
-        .from('station_daily_expenses')
-        .select('id, report_id, category, detail, amount')
-        .in('report_id', reportIds);
-      if (!isCurrent()) return;
-
+      // The expenses entered by the chef de gare in the days he opened
+      const reportIds = days.map(d => d.report_id).filter((id): id is string => !!id);
       const expByReport: Record<string, ExpenseDetail[]> = {};
-      (expData ?? []).forEach(e => {
-        if (!expByReport[e.report_id]) expByReport[e.report_id] = [];
-        expByReport[e.report_id].push(e);
-      });
+      if (reportIds.length > 0) {
+        const { data: expData } = await supabase
+          .from('station_daily_expenses')
+          .select('id, report_id, category, detail, amount')
+          .in('report_id', reportIds);
+        if (!isCurrent()) return;
+        (expData ?? []).forEach(e => {
+          if (!expByReport[e.report_id]) expByReport[e.report_id] = [];
+          expByReport[e.report_id].push(e);
+        });
+      }
 
-      const rows: ReportRow[] = (reportData ?? []).map(r => ({
-        ...r,
-        station_name: stationMap[r.station_id] || 'Gare inconnue',
-        expenses: expByReport[r.id] ?? [],
-      }));
+      const rows: ReportRow[] = days.map(d => {
+        const revenue = Number(d.baggage_revenue) || 0;
+        const expenses = Number(d.total_expenses) || 0;
+        return {
+          id: `${d.station_id}:${d.report_date}`,
+          report_id: d.report_id,
+          station_id: d.station_id,
+          station_name: d.station_name || 'Gare inconnue',
+          report_date: d.report_date,
+          baggage_revenue: revenue,
+          baggage_count: Number(d.baggage_count) || 0,
+          total_expenses: expenses,
+          balance: revenue - expenses,
+          validated: d.validated === true,
+          validated_at: d.validated_at,
+          expenses: d.report_id ? expByReport[d.report_id] ?? [] : [],
+        };
+      });
       setReports(rows);
       setBaggageDetails({});
     } catch (err: any) {
@@ -148,18 +152,14 @@ export default function BaggageReportDashboard() {
 
   useEffect(() => { loadData(); }, [loadData]);
 
+  // Through the server: the responsable logistique cannot read the baggage tickets themselves
   const loadBaggageDetails = async (report: ReportRow) => {
-    const dayStart = new Date(`${report.report_date}T00:00:00`);
-    const dayEnd = new Date(`${report.report_date}T23:59:59`);
-    const { data } = await supabase
-      .from('baggage_tickets')
-      .select('id, baggage_number, destination, price, owner_name, has_ticket, payment_status')
-      .eq('station_id', report.station_id)
-      .eq('payment_status', 'paye')
-      .gte('created_at', dayStart.toISOString())
-      .lte('created_at', dayEnd.toISOString())
-      .order('created_at', { ascending: false });
-    setBaggageDetails(prev => ({ ...prev, [report.id]: data ?? [] }));
+    const { data, error } = await supabase.rpc('get_logistique_baggage_tickets', {
+      p_station_id: report.station_id,
+      p_date: report.report_date,
+    });
+    if (error) toast.error(error.message || 'Détail des bagages indisponible');
+    setBaggageDetails(prev => ({ ...prev, [report.id]: (data ?? []) as BaggageDetail[] }));
   };
 
   const toggleExpand = (reportId: string) => {
@@ -266,88 +266,20 @@ export default function BaggageReportDashboard() {
     try {
       const { jsPDF } = await import('jspdf');
       const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-      let y = 15;
-
-      doc.setFontSize(16);
-      doc.setFont('helvetica', 'bold');
-      doc.text('SBTA — Rapport Bagage', 105, y, { align: 'center' });
-      y += 6;
-      doc.setFontSize(10);
-      doc.setFont('helvetica', 'normal');
-      doc.text(`Période: ${format(dateRange.start, 'dd/MM/yyyy')} — ${format(dateRange.end, 'dd/MM/yyyy')}`, 105, y, { align: 'center' });
-      y += 10;
-
-      // Summary
-      doc.setFontSize(12);
-      doc.setFont('helvetica', 'bold');
-      doc.text('Synthèse', 14, y);
-      y += 6;
-      doc.setFontSize(9);
-      doc.setFont('helvetica', 'normal');
-      doc.text(`Total recettes: ${formatCurrency(totals.revenue)}`, 14, y);
-      doc.text(`Total dépenses: ${formatCurrency(totals.expenses)}`, 80, y);
-      doc.text(`Solde: ${formatCurrency(totals.balance)}`, 146, y);
-      y += 5;
-      doc.text(`Nombre de bagages: ${totals.count}`, 14, y);
-      doc.text(`Nombre de rapports: ${reports.length}`, 80, y);
-      y += 10;
-
-      // Table header
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8);
-      doc.text('Gare', 14, y);
-      doc.text('Date', 70, y);
-      doc.text('Recettes', 95, y, { align: 'right' });
-      doc.text('Dépenses', 125, y, { align: 'right' });
-      doc.text('Solde', 155, y, { align: 'right' });
-      doc.text('Statut', 185, y);
-      y += 2;
-      doc.setDrawColor(200);
-      doc.line(14, y, 196, y);
-      y += 4;
-
-      doc.setFont('helvetica', 'normal');
-      reports.forEach(r => {
-        if (y > 280) { doc.addPage(); y = 15; }
-        doc.text(r.station_name.substring(0, 25), 14, y);
-        doc.text(format(new Date(r.report_date), 'dd/MM/yy'), 70, y);
-        doc.text(formatCurrency(r.baggage_revenue), 95, y, { align: 'right' });
-        doc.text(formatCurrency(r.total_expenses), 125, y, { align: 'right' });
-        doc.text(formatCurrency(r.balance), 155, y, { align: 'right' });
-        doc.text(r.validated ? 'Validé' : 'Attente', 185, y);
-        y += 5;
-      });
-
-      // Totals row
-      y += 2;
-      doc.setDrawColor(100);
-      doc.line(14, y, 196, y);
-      y += 5;
-      doc.setFont('helvetica', 'bold');
-      doc.text('TOTAL', 14, y);
-      doc.text(formatCurrency(totals.revenue), 95, y, { align: 'right' });
-      doc.text(formatCurrency(totals.expenses), 125, y, { align: 'right' });
-      doc.text(formatCurrency(totals.balance), 155, y, { align: 'right' });
-
-      // Category breakdown on new page
-      if (y > 250) { doc.addPage(); y = 15; } else { y += 15; }
-      doc.setFontSize(12);
-      doc.setFont('helvetica', 'bold');
-      doc.text('Dépenses par catégorie', 14, y);
-      y += 8;
-      doc.setFontSize(9);
-      doc.setFont('helvetica', 'normal');
-      Object.entries(categoryBreakdown).forEach(([cat, info]) => {
-        if (y > 280) { doc.addPage(); y = 15; }
-        doc.text(`${CATEGORY_LABELS[cat] || cat}: ${formatCurrency(info.amount)}`, 14, y);
-        y += 5;
-        if (cat === 'autre' && info.details.length > 0) {
-          info.details.forEach(d => {
-            if (y > 280) { doc.addPage(); y = 15; }
-            doc.text(`  • ${d.station} — ${d.detail}: ${formatCurrency(d.amount)}`, 14, y);
-            y += 4;
-          });
-        }
+      drawBaggageReportPdf(doc, {
+        periodLabel: `${format(dateRange.start, 'dd/MM/yyyy')} au ${format(dateRange.end, 'dd/MM/yyyy')}`,
+        stationLabel: stationFilter === 'all' ? 'Toutes les gares' : (stations.find(s => s.id === stationFilter)?.name ?? 'Gare'),
+        rows: reports.map(r => ({
+          station: r.station_name, date: r.report_date, count: r.baggage_count, revenue: r.baggage_revenue,
+          expenses: r.total_expenses, balance: r.balance, validated: r.validated,
+        })),
+        totals,
+        categories: Object.entries(categoryBreakdown).map(([cat, info]) => ({
+          label: CATEGORY_LABELS[cat] || cat,
+          amount: info.amount,
+          details: cat === 'autre' ? info.details : [],
+        })),
+        generatedAt: format(new Date(), 'dd/MM/yyyy à HH:mm'),
       });
 
       doc.save(`rapport_bagage_${format(new Date(), 'yyyyMMdd_HHmm')}.pdf`);
@@ -446,7 +378,7 @@ export default function BaggageReportDashboard() {
           Rapport Bagage
         </h1>
         <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-          Tableau de bord consolidé — données des journées validées par les Chefs de Gare
+          Tableau de bord consolidé — bagages vendus dans chaque gare, journée validée ou non par le Chef de Gare
         </p>
       </div>
 
@@ -562,8 +494,9 @@ export default function BaggageReportDashboard() {
             <FileText className="w-5 h-5 text-white" />
           </div>
           <div>
-            <p className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>Rapports validés</p>
-            <p className="text-xl font-bold" style={{ color: 'var(--text-primary)' }}>{reports.length}</p>
+            <p className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>Journées validées</p>
+            <p className="text-xl font-bold" style={{ color: 'var(--text-primary)' }}>{reports.filter(r => r.validated).length} / {reports.length}</p>
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>par les chefs de gare</p>
           </div>
         </div>
       </div>
@@ -590,7 +523,7 @@ export default function BaggageReportDashboard() {
                 </td></tr>
               ) : reports.length === 0 ? (
                 <tr><td colSpan={7} className="px-4 py-12 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
-                  Aucun rapport validé pour cette période
+                  Aucun bagage vendu pour cette période
                 </td></tr>
               ) : (
                 reports.map(r => (
@@ -608,9 +541,15 @@ export default function BaggageReportDashboard() {
                       <td className="px-4 py-3 text-sm font-bold text-right" style={{ color: 'var(--danger, #ef4444)' }}>{formatCurrency(r.total_expenses)}</td>
                       <td className="px-4 py-3 text-sm font-bold text-right" style={{ color: r.balance >= 0 ? 'var(--success, #16a34a)' : 'var(--danger, #ef4444)' }}>{formatCurrency(r.balance)}</td>
                       <td className="px-4 py-3 text-center">
-                        <span className="px-2 py-0.5 rounded-full text-xs font-bold" style={{ backgroundColor: 'var(--success-light, #dcfce7)', color: 'var(--success, #16a34a)' }}>
-                          Validé
-                        </span>
+                        {r.validated ? (
+                          <span className="px-2 py-0.5 rounded-full text-xs font-bold" style={{ backgroundColor: 'var(--success-light, #dcfce7)', color: 'var(--success, #16a34a)' }}>
+                            Validé
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-full text-xs font-bold" style={{ backgroundColor: 'var(--warning-light, #FEF3C7)', color: 'var(--warning, #B45309)' }}>
+                            En attente
+                          </span>
+                        )}
                       </td>
                     </tr>
                     {expandedRow === r.id && (
@@ -630,7 +569,7 @@ export default function BaggageReportDashboard() {
                                   {(baggageDetails[r.id] || []).map(b => (
                                     <tr key={b.id}><td className="text-xs px-2 py-1 font-mono" style={{ color: 'var(--text-primary)' }}>{b.baggage_number}</td><td className="text-xs px-2 py-1" style={{ color: 'var(--text-secondary)' }}>{b.destination}</td><td className="text-xs px-2 py-1 text-right font-bold" style={{ color: 'var(--text-primary)' }}>{formatCurrency(b.price)}</td></tr>
                                   ))}
-                                  {(baggageDetails[r.id] || []).length === 0 && <tr><td colSpan={3} className="text-xs px-2 py-2 text-center" style={{ color: 'var(--text-muted)' }}>Chargement...</td></tr>}
+                                  {(baggageDetails[r.id] || []).length === 0 && <tr><td colSpan={3} className="text-xs px-2 py-2 text-center" style={{ color: 'var(--text-muted)' }}>{baggageDetails[r.id] ? 'Aucun bagage' : 'Chargement...'}</td></tr>}
                                 </tbody>
                               </table>
                             </div>
