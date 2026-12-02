@@ -1,3 +1,4 @@
+import { directRamassageCity, ramassageRouteLabel } from '@/utils/ramassageDirect';
 import { db, type PrintSettings, type TicketRecord, type BagageRecord, type DepartRecord } from './db';
 import { ticketRouteLine, isFullRouteTicketLine, baggageOriginLabel, buildESCPOS, buildTicketESCPOS, buildBagageESCPOS, buildTpeBagageESCPOS, buildRecettesESCPOS, buildBordereauDepartESCPOS, buildBordereauCourrierESCPOS, buildRamassageReportESCPOS, concat, type PrintRamassageReportData, type PrintTicketData, type PrintBagageData, type PrintRecettesData, type PrintBordereauDepartData, type RasterImage } from './escpos';
 import { getPrintCustomization, type PrintCustomization } from '../printCustomization';
@@ -947,8 +948,15 @@ export interface PrintRamassageData {
     departure_datetime?: string | null;
     collected_places?: number | null;
     collected_amount?: number | null;
+    is_direct?: boolean | null;
   };
   stationName?: string;
+}
+
+// A direct ramassage is entered by the station the bus arrives at (destination_station); the town
+// it comes from is in its name (« Ramassage direct — BOUAKE »), also for those entered before 02/12/2026
+function ramassageOrigin(notif: PrintRamassageData['notif']): string | null {
+  return directRamassageCity(notif.route_name) ?? notif.origin_station_name ?? null;
 }
 
 function buildHTMLRamassageBordereau(data: PrintRamassageData, settings: PrintSettings): string {
@@ -994,14 +1002,14 @@ function buildHTMLRamassageBordereau(data: PrintRamassageData, settings: PrintSe
     <div class="title">BORDEREAU RAMASSAGE</div>
     <div class="section">
       <div class="row"><span class="lbl">N° Départ</span><span class="val val-strong">${escapeHtml(String(notif.departure_number ?? '—'))}</span></div>
-      <div class="row"><span class="lbl">Ligne</span><span class="val">${escapeHtml(notif.route_name ?? '—')}</span></div>
+      <div class="row"><span class="lbl">Ligne</span><span class="val">${escapeHtml(ramassageRouteLabel(notif.route_name))}</span></div>
     </div>
     <div class="section">
       <div class="row"><span class="lbl">Immatriculation</span><span class="val">${escapeHtml(notif.bus_registration ?? '—')}</span></div>
       <div class="row"><span class="lbl">Chauffeur</span><span class="val">${escapeHtml(notif.driver_name ?? '—')}</span></div>
     </div>
     <div class="section">
-      <div class="row"><span class="lbl">Gare de départ</span><span class="val">${escapeHtml(notif.origin_station_name ?? '—')}</span></div>
+      <div class="row"><span class="lbl">Gare de départ</span><span class="val">${escapeHtml(ramassageOrigin(notif) ?? '—')}</span></div>
       <div class="row"><span class="lbl">Gare de destination</span><span class="val">${escapeHtml(notif.destination_station_name ?? '—')}</span></div>
     </div>
     <div class="section">

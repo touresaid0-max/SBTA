@@ -1,3 +1,4 @@
+import { ramassageRouteLabel } from '@/utils/ramassageDirect';
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { supabase } from '../../services/supabase';
 import { Download, FileText, Bus, Route as RouteIcon, MapPin, Building2, ListOrdered, RotateCcw, RefreshCw, AlertTriangle } from 'lucide-react';
@@ -112,7 +113,7 @@ function toDepart(r: Record<string, unknown>): Depart {
     status,
     routeId: direct ? DIRECT_ROUTE_ID : (r.route_id as string) ?? null,
     route: direct ? DIRECT_ROUTE : String(r.route_name ?? '') || 'Ligne inconnue',
-    routeDetail: String(r.route_name ?? '') || (direct ? DIRECT_ROUTE : 'Ligne inconnue'),
+    routeDetail: direct ? (r.route_name ? ramassageRouteLabel(String(r.route_name)) : DIRECT_ROUTE) : (String(r.route_name ?? '') || 'Ligne inconnue'),
     direct,
     stationId: (r.station_id as string) ?? null,
     station: String(r.station_name ?? '') || 'Gare inconnue',

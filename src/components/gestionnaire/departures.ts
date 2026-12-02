@@ -73,7 +73,8 @@ export function toDepart(r: Record<string, unknown>, i: number): Depart {
     route: r.is_departure === false && !r.route_id ? 'Ramassage direct' : (String(r.route_name ?? '') || 'Ligne inconnue'),
     // « Ramassage direct — MAN » → « MAN » (a database not updated yet sends no name: none)
     destination: r.is_departure === false && String(r.route_name ?? '').includes('\u2014')
-      ? (String(r.route_name).split('\u2014').pop() ?? '').trim().toUpperCase() || null
+      // The town the bus comes from (02/12/2026): \u00ab de MAN \u00bb
+      ? ((city: string) => (city ? `de ${city}` : null))((String(r.route_name).split('\u2014').pop() ?? '').trim().toUpperCase())
       // Convoy: « Convoi (its line) », or « Convoi (sans ligne) » (25/11/2026)
       : isConvoy ? (r.route_id && String(r.route_name ?? '').trim() && String(r.route_name) !== 'Ligne inconnue'
         ? `Convoi (${String(r.route_name).trim()})` : 'Convoi (sans ligne)')

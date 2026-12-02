@@ -1,3 +1,4 @@
+import { ramassageRouteLabel } from '@/utils/ramassageDirect';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '@/services/supabase';
 import { Download, Printer, Bus, RefreshCw, Filter } from 'lucide-react';
@@ -118,7 +119,7 @@ export default function RamassageHistorique() {
     const sheetRows = rows.map(r => ({
       'Date':              format(new Date(r.created_at), 'dd/MM/yyyy HH:mm'),
       'N° Départ':         r.departure_number ?? '—',
-      'Ligne':             r.route_name ?? '—',
+      'Ligne':             ramassageRouteLabel(r.route_name),
       'Immatriculation':   r.bus_registration ?? '—',
       'Gare de départ':    r.origin_station_name ?? '—',
       'Gare de destination': r.destination_station_name ?? '—',
@@ -317,7 +318,7 @@ export default function RamassageHistorique() {
                       <td className="px-3 py-2.5 text-sm font-bold" style={{ color: 'var(--text-primary)' }}>
                         {r.departure_number ?? '—'}
                       </td>
-                      <td className="px-3 py-2.5 text-sm" style={{ color: 'var(--text-primary)' }}>{r.route_name ?? '—'}</td>
+                      <td className="px-3 py-2.5 text-sm" style={{ color: 'var(--text-primary)' }}>{ramassageRouteLabel(r.route_name)}</td>
                       <td className="px-3 py-2.5 text-sm font-bold" style={{ color: 'var(--text-primary)' }}>{r.bus_registration ?? '—'}</td>
                       <td className="px-3 py-2.5 text-sm" style={{ color: 'var(--text-secondary)' }}>{r.origin_station_name ?? '—'}</td>
                       <td className="px-3 py-2.5 text-sm" style={{ color: 'var(--text-secondary)' }}>{r.destination_station_name ?? '—'}</td>
