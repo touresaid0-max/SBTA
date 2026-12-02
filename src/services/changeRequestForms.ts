@@ -82,7 +82,8 @@ const EDIT_FIELDS: Record<string, EditField[]> = {
   ],
 };
 
-const SAME_TABLE: Record<string, string> = { bagages: 'bagage_tickets', depenses: 'counter_charges' };
+// baggage_tickets: the bagagiste's sale, copied from the server (same fields as the guichet's)
+const SAME_TABLE: Record<string, string> = { bagages: 'bagage_tickets', baggage_tickets: 'bagage_tickets', depenses: 'counter_charges' };
 
 /**
  * Fields the admin may correct for this operation. Only those found in the request's copy: a copy

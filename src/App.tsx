@@ -510,7 +510,7 @@ function App() {
             <Route path="chef-gare/daily-report" element={<ProtectedRoute roles={['chef_gare']}><ChefGareDailyReport /></ProtectedRoute>} />
             <Route path="chef-gare/breakdowns" element={<ProtectedRoute roles={['chef_gare']}><ChefGareBreakdowns /></ProtectedRoute>} />
             <Route path="chef-gare/display" element={<ProtectedRoute roles={['chef_gare']}><ChefGareStationDisplay /></ProtectedRoute>} />
-            <Route path="chef-gare/my-requests" element={<ProtectedRoute roles={['chef_gare','guichetier','agent_colis']}><ChangeRequestsPage mode="my_requests" /></ProtectedRoute>} />
+            <Route path="chef-gare/my-requests" element={<ProtectedRoute roles={['chef_gare','guichetier','agent_colis','bagagiste']}><ChangeRequestsPage mode="my_requests" /></ProtectedRoute>} />
             <Route path="dg/change-requests" element={<ProtectedRoute roles={['dg','admin']}><ChangeRequestsPage mode="approval" /></ProtectedRoute>} />
             <Route path="dg/audit" element={<ProtectedRoute roles={['dg','admin']}><ChangeRequestsPage mode="audit" /></ProtectedRoute>} />
             <Route path="admin/change-requests/execution" element={<ProtectedRoute roles={['admin','dg']}><ChangeRequestsPage mode="execution" /></ProtectedRoute>} />

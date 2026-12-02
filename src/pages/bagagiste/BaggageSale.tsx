@@ -18,6 +18,7 @@ import {
 import PhoneInputCI from '@/components/shared/PhoneInputCI';
 import { phoneCIError } from '@/utils/phoneCI';
 import BusPlateInput from '@/components/bagagiste/BusPlateInput';
+import ChangeRequestButton from '@/components/shared/ChangeRequestButton';
 
 interface StationOption {
   id: string;
@@ -48,8 +49,11 @@ interface RecentSale {
   price: number;
   owner_name: string;
   created_at: string;
+  station_id?: string | null;
   /** Kept on the device, not on the server yet */
   pending?: boolean;
+  /** The whole server row: the copy kept in a change request (02/12/2026) */
+  [column: string]: unknown;
 }
 
 type BaggageMode = 'none' | 'avec_ticket' | 'avec_ticket_reporte' | 'sans_ticket';
@@ -385,7 +389,8 @@ export default function BagagisteBaggageSale() {
     let server: RecentSale[] = [];
     const { data, error } = await supabase
       .from('baggage_tickets')
-      .select('id, baggage_number, destination, price, owner_name, created_at')
+      // Every column: a change request keeps the row as it is (fields the admin may correct)
+      .select('*')
       .eq('sold_by', user.id)
       .gte('created_at', dayStart.toISOString())
       .lt('created_at', dayEnd.toISOString())
@@ -849,9 +854,24 @@ export default function BagagisteBaggageSale() {
                         {s.pending && <span className="ml-1 font-semibold" style={{ color: 'var(--warning, #B45309)' }}>· sur le poste, pas encore envoyé</span>}
                       </p>
                     </div>
-                    <span className="text-sm font-semibold whitespace-nowrap" style={{ color: 'var(--primary)' }}>
-                      {s.price.toLocaleString('fr-FR')} F
-                    </span>
+                    <div className="flex items-center gap-3 shrink-0">
+                      <span className="text-sm font-semibold whitespace-nowrap" style={{ color: 'var(--primary)' }}>
+                        {s.price.toLocaleString('fr-FR')} F
+                      </span>
+                      {/* Same request as the guichet's; not for a baggage the server does not have yet */}
+                      {!s.pending && (
+                        <ChangeRequestButton
+                          compact
+                          operationType="baggage"
+                          operationId={s.id}
+                          operationTable="baggage_tickets"
+                          operationReference={`Bagage ${s.baggage_number}`}
+                          operationSnapshot={s as Record<string, unknown>}
+                          stationId={s.station_id ?? stationId}
+                          stationName={stations.find(st => st.id === (s.station_id ?? stationId))?.name ?? stationName}
+                        />
+                      )}
+                    </div>
                   </li>
                 ))}
               </ul>
