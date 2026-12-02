@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { X, Ban, XCircle, AlertTriangle, CheckCircle, Loader2, Printer } from 'lucide-react'
 import { supabase } from '../../services/supabase'
 import { fetchScheduleSeatMap, getSiblingScheduleIds } from '../../services/seatMap.service'
-import { fetchPendingReprints, authorizeReprint, revokeReprint, type TicketReprintAuthorization } from '../../services/ticketReprint.service'
+import { fetchPendingReprintsForSchedules, authorizeReprint, revokeReprint, type TicketReprintAuthorization } from '../../services/ticketReprint.service'
 import type { EnrichedSeat, EnrichedRow, ScheduleSeatMap } from '../../types/seatMap.types'
 import toast from 'react-hot-toast'
 
@@ -123,9 +123,12 @@ export default function AdminSeatManagement({ busId, busRegistration, onClose }:
 
   const loadSeatMap = async (schId: string) => {
     setLoading(true)
+    // The authorizations of every departure of the shared bus: one given on the ticket of another
+    // station (Abengourou's seats 7 and 8 while Daoukro's departure was shown, 02/12/2026) was not
+    // listed, and the admin thought nothing had been done
     const [map, reprints, tickets] = await Promise.all([
       fetchScheduleSeatMap(schId),
-      fetchPendingReprints(schId),
+      getSiblingScheduleIds(schId).then(ids => fetchPendingReprintsForSchedules(ids)).catch(() => [] as TicketReprintAuthorization[]),
       fetchSeatTickets(schId).catch(err => {
         console.warn('[AdminSeatManagement] tickets', err)
         return {} as Record<string, SeatTicket[]>
@@ -157,8 +160,14 @@ export default function AdminSeatManagement({ busId, busRegistration, onClose }:
     })
   }
 
-  const hasPendingReprint = (seat: EnrichedSeat) =>
-    pendingReprints.some(r => r.reservation_id === seat.reservation_id && r.seat_label === seat.label)
+  // A seat sold by several stations: authorized when one of its tickets is
+  const hasPendingReprint = (seat: EnrichedSeat) => {
+    const ids = new Set(ticketsForSeat(seat).map(t => t.id))
+    return pendingReprints.some(r => r.seat_label === seat.label && (ids.has(r.reservation_id) || r.reservation_id === seat.reservation_id))
+  }
+  /** The station of an authorization's ticket, for the list of pending reprints */
+  const reprintStation = (r: TicketReprintAuthorization) =>
+    (seatTickets[r.seat_label] ?? []).find(t => t.id === r.reservation_id)?.station_name ?? ''
 
   const handleRevokeReprint = async (authorizationId: string) => {
     setRevokingId(authorizationId)
@@ -184,11 +193,12 @@ export default function AdminSeatManagement({ busId, busRegistration, onClose }:
   const openAction = (type: ActionType) => {
     setActionType(type)
     setReason('')
-    if (type === 'cancel') {
-      // A seat with one ticket: ticked. A seat sold by several stations: the admin chooses.
+    if (type === 'cancel' || type === 'reprint') {
+      // A seat with one ticket: ticked. A seat sold by several stations: the admin chooses, for a
+      // reprint too (02/12/2026: the reprint went to the first ticket, of another station)
       const chosen = new Set<string>()
       for (const seat of selectedSeats) {
-        if (seat.status !== 'occupied' && seat.status !== 'online_reserved') continue
+        if (type === 'reprint' ? seat.status !== 'occupied' : (seat.status !== 'occupied' && seat.status !== 'online_reserved')) continue
         const tickets = ticketsForSeat(seat)
         if (tickets.length === 1) chosen.add(ticketKey(tickets[0]))
       }
@@ -227,14 +237,20 @@ export default function AdminSeatManagement({ busId, busRegistration, onClose }:
       }
     }
 
-    for (const seat of actionType === 'cancel' ? [] : selectedSeats) {
-      if (actionType === 'reprint') {
-        if (seat.status !== 'occupied' || !seat.reservation_id) continue
-        const ticket = ticketsForSeat(seat).find(t => t.id === seat.reservation_id)
-        const result = await authorizeReprint(ticket?.schedule_id ?? scheduleId, seat.reservation_id, seat.label, reason)
-        if (result.success) successCount++
-        else errors.push(`Siège ${seat.label} : ${result.error ?? 'refusé'}`)
-      } else {
+    if (actionType === 'reprint') {
+      // The tickets ticked, each on its own departure
+      for (const seat of reprintableSelected) {
+        for (const t of ticketsForSeat(seat)) {
+          if (!chosenTickets.has(ticketKey(t))) continue
+          const result = await authorizeReprint(t.schedule_id, t.id, t.seat, reason)
+          if (result.success) successCount++
+          else errors.push(`Siège ${t.seat}${t.station_name ? ` (${t.station_name})` : ''} : ${result.error ?? 'refusé'}`)
+        }
+      }
+    }
+
+    for (const seat of actionType === 'deactivate' ? selectedSeats : []) {
+      {
         const { data, error } = await supabase.rpc('admin_deactivate_seat', {
           p_schedule_id: scheduleId,
           p_bus_id: busId,
@@ -291,6 +307,8 @@ export default function AdminSeatManagement({ busId, busRegistration, onClose }:
   const occupiedSelected = selectedSeats.filter(s => s.status === 'occupied' || s.status === 'online_reserved')
   const chosenForCancel = occupiedSelected.flatMap(seat => ticketsForSeat(seat).filter(t => chosenTickets.has(ticketKey(t))))
   const chosenAmount = chosenForCancel.reduce((sum, t) => sum + t.price, 0)
+  const reprintableSelected = selectedSeats.filter(s => s.status === 'occupied' && (s.reservation_id || ticketsForSeat(s).length > 0))
+  const chosenForReprint = reprintableSelected.flatMap(seat => ticketsForSeat(seat).filter(t => chosenTickets.has(ticketKey(t))))
 
   const renderSeat = (seat: EnrichedSeat) => {
     const tickets = seatTickets[seat.id] ?? []
@@ -312,7 +330,6 @@ export default function AdminSeatManagement({ busId, busRegistration, onClose }:
       </button>
     )
   }
-  const reprintableSelected = selectedSeats.filter(s => s.status === 'occupied' && s.reservation_id)
   const canCancel = occupiedSelected.length > 0
   const canReprint = reprintableSelected.length > 0
   const canDeactivate = selectedSeats.length > 0
@@ -432,7 +449,7 @@ export default function AdminSeatManagement({ busId, busRegistration, onClose }:
                   <div className="flex flex-wrap gap-2">
                     {pendingReprints.map(r => (
                       <span key={r.id} className="inline-flex items-center gap-1.5 pl-2 pr-1 py-0.5 bg-white border border-blue-300 text-blue-900 rounded-md text-xs" title={r.reason ?? undefined}>
-                        Siège {r.seat_label}
+                        Siège {r.seat_label}{reprintStation(r) ? ` — ${reprintStation(r)}` : ''}
                         <button
                           onClick={() => handleRevokeReprint(r.id)}
                           disabled={revokingId === r.id}
@@ -530,7 +547,7 @@ export default function AdminSeatManagement({ busId, busRegistration, onClose }:
                 </h3>
                 <p className="text-sm text-gray-500">
                   {actionType === 'reprint'
-                    ? `Le guichet pourra réimprimer une fois ${reprintableSelected.length} ticket(s), marqué(s) DUPLICATA.`
+                    ? 'Le guichet de la gare de chaque ticket coché pourra le réimprimer une fois, marqué DUPLICATA.'
                     : actionType === 'cancel'
                       ? 'Les tickets cochés seront annulés et leur montant déduit des recettes de leur gare (guichet, admin, DAF).'
                       : `${selectedSeats.length} siège(s) seront marqués hors service et ne pourront plus être vendus.`
@@ -539,15 +556,48 @@ export default function AdminSeatManagement({ busId, busRegistration, onClose }:
               </div>
             </div>
 
-            {actionType === 'reprint' && (
+            {actionType === 'reprint' && reprintableSelected.length > 0 && (
               <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 mb-4">
-                <div className="text-sm font-medium text-blue-800 mb-1">Tickets à réimprimer :</div>
-                <div className="flex flex-wrap gap-1">
-                  {reprintableSelected.map(s => (
-                    <span key={s.id} className="px-2 py-0.5 bg-blue-200 text-blue-900 rounded text-xs font-medium">
-                      {s.label} {s.passenger_name ? `(${s.passenger_name})` : ''}
-                    </span>
-                  ))}
+                <div className="text-sm font-medium text-blue-800 mb-2">Tickets à réimprimer :</div>
+                <div className="space-y-3 max-h-64 overflow-y-auto">
+                  {reprintableSelected.map(seat => {
+                    const tickets = ticketsForSeat(seat)
+                    return (
+                      <div key={seat.id}>
+                        <div className="text-xs font-semibold text-blue-900 mb-1">
+                          Siège {seat.label}
+                          {tickets.length > 1 && <span className="font-normal"> — vendu {tickets.length} fois (bus partagé), cochez le ticket à réimprimer</span>}
+                        </div>
+                        {tickets.length === 0 && <div className="text-xs text-gray-500">Aucun ticket trouvé pour ce siège.</div>}
+                        <div className="space-y-1">
+                          {tickets.map(t => {
+                            const key = ticketKey(t)
+                            return (
+                              <label key={key} className="flex items-start gap-2 rounded-md bg-white border border-blue-200 px-2 py-1.5 cursor-pointer hover:border-blue-400">
+                                <input
+                                  type="checkbox"
+                                  checked={chosenTickets.has(key)}
+                                  onChange={() => toggleTicket(key)}
+                                  className="mt-0.5 accent-blue-600"
+                                />
+                                <span className="text-xs text-gray-800 leading-snug">
+                                  <span className="font-semibold">{t.station_name || 'Gare inconnue'}</span>
+                                  {t.route_name && <span className="text-gray-500"> · {t.route_name}</span>}
+                                  <br />
+                                  {t.reference && <span className="font-mono">{t.reference} · </span>}
+                                  {t.passenger_name && <span>{t.passenger_name} · </span>}
+                                  <span className="font-medium">{t.price.toLocaleString('fr-CI')} F</span>
+                                </span>
+                              </label>
+                            )
+                          })}
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+                <div className="text-sm font-bold text-blue-900 mt-3">
+                  {chosenForReprint.length} ticket(s) à réimprimer
                 </div>
               </div>
             )}
@@ -618,7 +668,9 @@ export default function AdminSeatManagement({ busId, busRegistration, onClose }:
               </button>
               <button
                 onClick={executeAction}
-                disabled={processing || !reason.trim() || (actionType === 'cancel' && chosenForCancel.length === 0)}
+                disabled={processing || !reason.trim()
+                  || (actionType === 'cancel' && chosenForCancel.length === 0)
+                  || (actionType === 'reprint' && chosenForReprint.length === 0)}
                 className={`flex-1 px-4 py-2 text-sm rounded-lg text-white flex items-center justify-center gap-2 ${
                   actionType === 'reprint'
                     ? 'bg-blue-600 hover:bg-blue-700 disabled:bg-blue-300'
