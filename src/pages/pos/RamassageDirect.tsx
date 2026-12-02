@@ -20,7 +20,9 @@ export default function POSRamassageDirect() {
   const [time, setTime] = useState('');
   const [busId, setBusId] = useState('');
   const [driverId, setDriverId] = useState('');
-  const [destinationCity, setDestinationCity] = useState('');
+  // Town the bus comes from: the direct ramassage is entered by the station it arrives at (this
+  // guichet's), which cashes the money and is the destination, filled automatically (02/12/2026)
+  const [originCity, setOriginCity] = useState('');
   const [amount, setAmount] = useState('');
   // Places sold by the ramassage (optional: left empty, 0)
   const [places, setPlaces] = useState('');
@@ -65,18 +67,20 @@ export default function POSRamassageDirect() {
   }, [busDeparts]);
   const selectedDepart = busDeparts.find(d => d.id === departId) ?? null;
 
-  const cityOptions = useMemo(() => Array.from(new Map(
-    gares.filter(gare => gare.city).map(gare => [gare.city_id || gare.city, gare]),
-  ).values()).map(gare => ({
+  // One station per town, without this guichet's own station
+  const originGares = useMemo(() => new Map(
+    gares.filter(gare => gare.city && gare.id !== session?.station_id).map(gare => [gare.city_id || gare.city, gare]),
+  ), [gares, session?.station_id]);
+  const cityOptions = useMemo(() => Array.from(originGares.values()).map(gare => ({
     id: gare.city_id || gare.city,
     label: gare.city,
     sublabel: gare.name,
     keywords: `${gare.city} ${gare.name} ${gare.agency_code}`,
-  })), [gares]);
+  })), [originGares]);
 
   const selectedBus = vehicules.find(bus => bus.id === busId);
   const selectedDriver = chauffeurs.find(driver => driver.id === driverId);
-  const selectedDestination = gares.find(gare => (gare.city_id || gare.city) === destinationCity);
+  const selectedOrigin = originGares.get(originCity);
   const numericAmount = Number(amount);
   const numericPlaces = places.trim() === '' ? 0 : Number(places);
   const missing = [
@@ -84,7 +88,7 @@ export default function POSRamassageDirect() {
     !time && 'Heure',
     !busId && 'Matricule du bus',
     !driverId && 'Chauffeur',
-    !destinationCity && 'Ville de destination',
+    !originCity && 'Ville de départ',
     !(numericAmount > 0) && 'Montant du ramassage',
   ].filter(Boolean) as string[];
 
@@ -138,7 +142,7 @@ export default function POSRamassageDirect() {
         local_depart_id: ramassageId,
         schedule_id: selectedDepart?.id ?? null,
         route_id: selectedDepart?.route_id ?? null,
-        route_name: `Ramassage direct — ${selectedDestination?.city ?? destinationCity}`,
+        route_name: `Ramassage direct — ${selectedOrigin?.city ?? originCity}`,
         departure_number: selectedDepart ? (selectedDepart.route_number ?? selectedDepart.departure_number ?? null) : null,
         bus_id: busId,
         bus_registration: selectedBus?.plate_number ?? '',
@@ -147,8 +151,8 @@ export default function POSRamassageDirect() {
         seats_total: 0,
         seats_sold: 0,
         company_id: selectedBus?.company_id ?? null,
-        origin_station_id: session.station_id,
-        origin_station_name: session.station_name ?? null,
+        origin_station_id: selectedOrigin?.id ?? null,
+        origin_station_name: selectedOrigin?.name ?? selectedOrigin?.city ?? null,
         destination_station_id: session.station_id,
         destination_station_name: session.station_name ?? null,
         status: 'done',
@@ -199,7 +203,11 @@ export default function POSRamassageDirect() {
             <label className="text-xs font-bold" style={{ color: 'var(--text-secondary)' }}>Heure *<input type="time" value={time} onChange={e => setTime(e.target.value)} className={`mt-1.5 ${inputClass}`} style={inputStyle} /></label>
             <label className="text-xs font-bold" style={{ color: 'var(--text-secondary)' }}>Matricule du bus *<div className="mt-1.5"><AutocompleteSelect options={vehicules.map(bus => ({ id: bus.id, label: bus.plate_number, sublabel: [bus.brand, bus.model, `${bus.capacity} places`].filter(Boolean).join(' · '), keywords: `${bus.plate_number} ${bus.brand ?? ''} ${bus.model ?? ''}` }))} value={busId} onChange={setBusId} placeholder="Rechercher par immatriculation..." required emptyText="Aucun véhicule trouvé" /></div></label>
             <label className="text-xs font-bold" style={{ color: 'var(--text-secondary)' }}>Chauffeur du bus *<div className="mt-1.5"><AutocompleteSelect options={chauffeurs.map(driver => ({ id: driver.id, label: driver.full_name, sublabel: [driver.employee_id, driver.phone].filter(Boolean).join(' · '), keywords: `${driver.full_name} ${driver.employee_id ?? ''} ${driver.phone ?? ''}` }))} value={driverId} onChange={setDriverId} placeholder="Rechercher un chauffeur..." required emptyText="Aucun chauffeur trouvé" /></div></label>
-            <label className="text-xs font-bold sm:col-span-2" style={{ color: 'var(--text-secondary)' }}>Ville de destination *<div className="mt-1.5"><AutocompleteSelect options={cityOptions} value={destinationCity} onChange={setDestinationCity} placeholder="Rechercher une ville..." required emptyText="Aucune ville trouvée" /></div></label>
+            <label className="text-xs font-bold" style={{ color: 'var(--text-secondary)' }}>Ville de départ *<div className="mt-1.5"><AutocompleteSelect options={cityOptions} value={originCity} onChange={setOriginCity} placeholder="D'où vient le car ?" required emptyText="Aucune ville trouvée" /></div></label>
+            <div className="text-xs font-bold" style={{ color: 'var(--text-secondary)' }}>Gare de destination
+              <div className={`mt-1.5 ${inputClass}`} style={{ ...inputStyle, backgroundColor: 'var(--bg-subtle)' }}>{session?.station_name ?? '—'}</div>
+              <span className="mt-1 block font-normal" style={{ color: 'var(--text-muted)' }}>Votre gare, remplie automatiquement</span>
+            </div>
             <label className="text-xs font-bold sm:col-span-2" style={{ color: 'var(--text-secondary)' }}>Départ concerné (facultatif)
               <select value={departId} onChange={e => setDepartId(e.target.value)} disabled={!busId} className={`mt-1.5 ${inputClass}`} style={inputStyle}>
                 <option value="">{busId ? (busDeparts.length > 0 ? 'Aucun : ramassage seul' : 'Aucun départ de ce car ce jour-là') : 'Choisissez d’abord le bus'}</option>

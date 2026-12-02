@@ -171,7 +171,8 @@ export default function RamassageReportView({ stationId, stationName, title = 'R
     const storedValue = row.route_name?.startsWith(prefix)
       ? row.route_name.slice(prefix.length).trim()
       : row.route_name?.trim() ?? '';
-    return `${prefix}${destinationCityNames[storedValue] ?? (storedValue || '—')}`;
+    // The town the bus comes from (02/12/2026: the direct ramassage is entered at its destination)
+    return `${prefix}de ${destinationCityNames[storedValue] ?? (storedValue || '—')}`;
   };
 
   const totals = rows.reduce((acc, r) => ({

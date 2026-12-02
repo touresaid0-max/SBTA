@@ -1,3 +1,4 @@
+import { directRamassageCity, ramassageRouteLabel } from '@/utils/ramassageDirect';
 import { db, type PrintSettings, type TicketRecord, type BagageRecord, type DepartRecord } from './db';
 import { ticketRouteLine, isFullRouteTicketLine, baggageOriginLabel, buildESCPOS, buildTicketESCPOS, buildBagageESCPOS, buildTpeBagageESCPOS, buildRecettesESCPOS, buildBordereauDepartESCPOS, buildBordereauCourrierESCPOS, buildRamassageReportESCPOS, concat, type PrintRamassageReportData, type PrintTicketData, type PrintBagageData, type PrintRecettesData, type PrintBordereauDepartData, type RasterImage } from './escpos';
 import { getPrintCustomization, type PrintCustomization } from '../printCustomization';
@@ -952,14 +953,10 @@ export interface PrintRamassageData {
   stationName?: string;
 }
 
-// A direct ramassage keeps the station that cashed it in destination_station (the reports read it
-// there); the town the guichetier chose is only in its name: « Ramassage direct — BOUAKE »
-const DIRECT_PREFIX = 'Ramassage direct — ';
-function ramassageDestination(notif: PrintRamassageData['notif']): string | null {
-  const name = notif.route_name ?? '';
-  if (name.startsWith(DIRECT_PREFIX)) return name.slice(DIRECT_PREFIX.length).trim() || null;
-  if (notif.is_direct) return null;
-  return notif.destination_station_name ?? null;
+// A direct ramassage is entered by the station the bus arrives at (destination_station); the town
+// it comes from is in its name (« Ramassage direct — BOUAKE »), also for those entered before 02/12/2026
+function ramassageOrigin(notif: PrintRamassageData['notif']): string | null {
+  return directRamassageCity(notif.route_name) ?? notif.origin_station_name ?? null;
 }
 
 function buildHTMLRamassageBordereau(data: PrintRamassageData, settings: PrintSettings): string {
@@ -1005,15 +1002,15 @@ function buildHTMLRamassageBordereau(data: PrintRamassageData, settings: PrintSe
     <div class="title">BORDEREAU RAMASSAGE</div>
     <div class="section">
       <div class="row"><span class="lbl">N° Départ</span><span class="val val-strong">${escapeHtml(String(notif.departure_number ?? '—'))}</span></div>
-      <div class="row"><span class="lbl">Ligne</span><span class="val">${escapeHtml(notif.route_name ?? '—')}</span></div>
+      <div class="row"><span class="lbl">Ligne</span><span class="val">${escapeHtml(ramassageRouteLabel(notif.route_name))}</span></div>
     </div>
     <div class="section">
       <div class="row"><span class="lbl">Immatriculation</span><span class="val">${escapeHtml(notif.bus_registration ?? '—')}</span></div>
       <div class="row"><span class="lbl">Chauffeur</span><span class="val">${escapeHtml(notif.driver_name ?? '—')}</span></div>
     </div>
     <div class="section">
-      <div class="row"><span class="lbl">Gare de départ</span><span class="val">${escapeHtml(notif.origin_station_name ?? '—')}</span></div>
-      <div class="row"><span class="lbl">Gare de destination</span><span class="val">${escapeHtml(ramassageDestination(notif) ?? '—')}</span></div>
+      <div class="row"><span class="lbl">Gare de départ</span><span class="val">${escapeHtml(ramassageOrigin(notif) ?? '—')}</span></div>
+      <div class="row"><span class="lbl">Gare de destination</span><span class="val">${escapeHtml(notif.destination_station_name ?? '—')}</span></div>
     </div>
     <div class="section">
       <div class="row"><span class="lbl">Places vendues</span><span class="val val-strong">${escapeHtml(String(notif.collected_places ?? 0))}</span></div>

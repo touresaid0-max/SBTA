@@ -1,3 +1,4 @@
+import { directRamassageCity, ramassageRouteLabel } from '@/utils/ramassageDirect';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import POSLayout from '@/components/pos/POSLayout';
@@ -319,7 +320,7 @@ export default function POSRamassage() {
                     </div>
                   </div>
                   <div className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-                    {n.route_name ?? '—'} · Départ N°{n.departure_number ?? '—'}
+                    {ramassageRouteLabel(n.route_name)} · Départ N°{n.departure_number ?? '—'}
                   </div>
                 </button>
               ))}
@@ -341,13 +342,13 @@ export default function POSRamassage() {
                 <CheckCircle className="w-5 h-5" style={{ color: '#16A34A' }} />
               ) : null}
             </div>
-            <InfoRow icon={<MapPin className="w-4 h-4" />} label="Ligne" value={selected.route_name ?? '—'} />
+            <InfoRow icon={<MapPin className="w-4 h-4" />} label="Ligne" value={ramassageRouteLabel(selected.route_name)} />
             <InfoRow icon={<Bus className="w-4 h-4" />} label="Immatriculation" value={selected.bus_registration ?? '—'} />
             <InfoRow icon={<MapPin className="w-4 h-4" />} label="Chauffeur" value={selected.driver_name ?? '—'} />
             <InfoRow icon={<Clock className="w-4 h-4" />} label="Date" value={fmtDate(selected.departure_datetime)} />
             <InfoRow icon={<Clock className="w-4 h-4" />} label="Heure" value={fmtTime(selected.departure_datetime)} />
             <InfoRow icon={<Hash className="w-4 h-4" />} label="Numéro de départ" value={selected.departure_number != null ? String(selected.departure_number) : '—'} />
-            <InfoRow icon={<MapPin className="w-4 h-4" />} label="Gare de départ" value={selected.origin_station_name ?? '—'} />
+            <InfoRow icon={<MapPin className="w-4 h-4" />} label="Gare de départ" value={directRamassageCity(selected.route_name) ?? selected.origin_station_name ?? '—'} />
             <InfoRow icon={<MapPin className="w-4 h-4" />} label="Gare de destination" value={selected.destination_station_name ?? '—'} />
             <div className="flex items-center justify-between gap-3 py-1 pt-2 border-t" style={{ borderColor: 'var(--border)' }}>
               <div className="flex items-center gap-2 text-sm" style={{ color: 'var(--text-secondary)' }}>
@@ -476,7 +477,7 @@ export default function POSRamassage() {
               <div>
                 <div className="font-bold" style={{ color: 'var(--text-primary)' }}>{n.bus_registration ?? '—'}</div>
                 <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                  {n.route_name ?? '—'} · N°{n.departure_number ?? '—'} · {n.origin_station_name ?? '—'}
+                  {ramassageRouteLabel(n.route_name)} · N°{n.departure_number ?? '—'} · {directRamassageCity(n.route_name) ?? n.origin_station_name ?? '—'}
                 </div>
               </div>
               <span className="text-xs px-2 py-0.5 rounded-full whitespace-nowrap"
