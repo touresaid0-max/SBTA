@@ -947,8 +947,19 @@ export interface PrintRamassageData {
     departure_datetime?: string | null;
     collected_places?: number | null;
     collected_amount?: number | null;
+    is_direct?: boolean | null;
   };
   stationName?: string;
+}
+
+// A direct ramassage keeps the station that cashed it in destination_station (the reports read it
+// there); the town the guichetier chose is only in its name: « Ramassage direct — BOUAKE »
+const DIRECT_PREFIX = 'Ramassage direct — ';
+function ramassageDestination(notif: PrintRamassageData['notif']): string | null {
+  const name = notif.route_name ?? '';
+  if (name.startsWith(DIRECT_PREFIX)) return name.slice(DIRECT_PREFIX.length).trim() || null;
+  if (notif.is_direct) return null;
+  return notif.destination_station_name ?? null;
 }
 
 function buildHTMLRamassageBordereau(data: PrintRamassageData, settings: PrintSettings): string {
@@ -1002,7 +1013,7 @@ function buildHTMLRamassageBordereau(data: PrintRamassageData, settings: PrintSe
     </div>
     <div class="section">
       <div class="row"><span class="lbl">Gare de départ</span><span class="val">${escapeHtml(notif.origin_station_name ?? '—')}</span></div>
-      <div class="row"><span class="lbl">Gare de destination</span><span class="val">${escapeHtml(notif.destination_station_name ?? '—')}</span></div>
+      <div class="row"><span class="lbl">Gare de destination</span><span class="val">${escapeHtml(ramassageDestination(notif) ?? '—')}</span></div>
     </div>
     <div class="section">
       <div class="row"><span class="lbl">Places vendues</span><span class="val val-strong">${escapeHtml(String(notif.collected_places ?? 0))}</span></div>

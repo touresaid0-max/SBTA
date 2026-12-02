@@ -22,6 +22,8 @@ export default function POSRamassageDirect() {
   const [driverId, setDriverId] = useState('');
   const [destinationCity, setDestinationCity] = useState('');
   const [amount, setAmount] = useState('');
+  // Places sold by the ramassage (optional: left empty, 0)
+  const [places, setPlaces] = useState('');
   // Departure the ramassage belongs to (optional): its amount then goes in that departure's
   // « Ramassage » column and balance, in the reports; without one, a « Ramassage direct » row
   const [departs, setDeparts] = useState<DepartRecord[]>([]);
@@ -76,6 +78,7 @@ export default function POSRamassageDirect() {
   const selectedDriver = chauffeurs.find(driver => driver.id === driverId);
   const selectedDestination = gares.find(gare => (gare.city_id || gare.city) === destinationCity);
   const numericAmount = Number(amount);
+  const numericPlaces = places.trim() === '' ? 0 : Number(places);
   const missing = [
     !date && 'Date',
     !time && 'Heure',
@@ -93,6 +96,14 @@ export default function POSRamassageDirect() {
     }
     if (missing.length > 0) {
       setError(`Veuillez renseigner : ${missing.join(', ')}.`);
+      return;
+    }
+    if (!Number.isInteger(numericPlaces) || numericPlaces < 0) {
+      setError('Le nombre de places doit être un nombre entier positif.');
+      return;
+    }
+    if (selectedBus?.capacity && numericPlaces > selectedBus.capacity) {
+      setError(`Le nombre de places dépasse la capacité du bus (${selectedBus.capacity} places).`);
       return;
     }
     // Typing slip on the amount (audit m5): refused above the maximum, confirmed when unusual
@@ -141,7 +152,7 @@ export default function POSRamassageDirect() {
         destination_station_id: session.station_id,
         destination_station_name: session.station_name ?? null,
         status: 'done',
-        collected_places: 0,
+        collected_places: numericPlaces,
         collected_amount: numericAmount,
         collected_by_name: session.full_name ?? null,
         collected_at: trustedNowIso(),
@@ -200,7 +211,8 @@ export default function POSRamassageDirect() {
                 {selectedDepart ? 'Le montant ira dans la colonne Ramassage de ce départ (solde du départ).' : 'Sans départ : une ligne « Ramassage direct » à part dans les rapports.'}
               </span>
             </label>
-            <label className="text-xs font-bold sm:col-span-2" style={{ color: 'var(--text-secondary)' }}>Montant du ramassage (FCFA) *<input type="number" min="1" step="500" inputMode="numeric" value={amount} onChange={e => setAmount(e.target.value)} placeholder="Ex : 25 000" className={`mt-1.5 ${inputClass}`} style={inputStyle} /></label>
+            <label className="text-xs font-bold" style={{ color: 'var(--text-secondary)' }}>Nombre de places (facultatif)<input type="number" min="0" step="1" inputMode="numeric" value={places} onChange={e => setPlaces(e.target.value)} placeholder="Ex : 12" className={`mt-1.5 ${inputClass}`} style={inputStyle} /></label>
+            <label className="text-xs font-bold" style={{ color: 'var(--text-secondary)' }}>Montant du ramassage (FCFA) *<input type="number" min="1" step="500" inputMode="numeric" value={amount} onChange={e => setAmount(e.target.value)} placeholder="Ex : 25 000" className={`mt-1.5 ${inputClass}`} style={inputStyle} /></label>
             <div className="mt-2 flex gap-3 sm:col-span-2"><button type="button" onClick={() => navigate('/guichet/ramassage')} disabled={saving} className="flex-1 rounded-xl border-2 py-3.5 font-bold" style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}>Annuler</button><button type="button" onClick={handleSave} disabled={saving} className="flex-1 rounded-xl py-3.5 font-bold text-white disabled:opacity-60" style={{ backgroundColor: 'var(--primary)' }}>{saving ? <Loader2 className="mx-auto h-5 w-5 animate-spin" /> : 'Enregistrer le ramassage'}</button></div>
           </div>
         )}
