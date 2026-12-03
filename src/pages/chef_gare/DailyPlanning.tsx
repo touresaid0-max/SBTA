@@ -3,7 +3,8 @@ import { supabase } from '../../services/supabase';
 import { fetchStationRouteIds, stationRoutesFirst } from '../../services/stationRoutes.service';
 import { createRefreshScheduler, runAtMostEvery } from '../../utils/realtimeRefresh';
 import { useAuthStore } from '../../store/authStore';
-import { format, addMinutes, isAfter, isBefore, isWithinInterval } from 'date-fns';
+import { format, addMinutes } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { hasUnknownTime, departureTimeLabel, timeFromDepartureLabel, departureArrival, withCreationTime } from '../../utils/departureTime';
 import { fr } from 'date-fns/locale';
 import { Link } from 'react-router-dom';
@@ -933,7 +934,7 @@ export default function DailyPlanning() {
             </span>
             <span style={{ color: 'var(--text-muted)' }}>·</span>
             <span className="text-sm capitalize" style={{ color: 'var(--text-secondary)' }}>
-              {format(new Date(selectedDate + 'T00:00:00'), 'EEEE d MMMM yyyy', { locale: fr })}
+              {safeFormat(selectedDate + 'T00:00:00', 'EEEE d MMMM yyyy', { locale: fr })}
             </span>
             <span style={{ color: 'var(--text-muted)' }}>·</span>
             <span className="text-sm font-mono font-semibold" style={{ color: 'var(--text-primary)' }}>

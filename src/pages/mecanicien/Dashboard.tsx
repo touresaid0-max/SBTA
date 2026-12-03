@@ -5,7 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { Wrench, Clock, CheckCircle, Play, FileText, AlertTriangle, RefreshCw } from 'lucide-react';
 import { formatCurrency } from '../../utils/formatCurrency';
-import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 
 interface WorkOrder {
   id: string;
@@ -253,7 +253,7 @@ export default function MecanicienDashboard() {
                             {wo.bus?.registration_number} {busLabel(wo) ? `— ${busLabel(wo)}` : ''}
                           </p>
                           <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                            Créé le {format(new Date(wo.created_at), 'dd/MM/yyyy à HH:mm')}
+                            Créé le {safeFormat(wo.created_at, 'dd/MM/yyyy à HH:mm')}
                           </p>
                         </div>
                         <div className="text-right">

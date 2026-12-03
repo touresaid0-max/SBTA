@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { supabase } from '../../services/supabase';
 import toast from 'react-hot-toast';
 import { Search, Filter, Eye, XCircle, Download, Printer, RefreshCw } from 'lucide-react';
-import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { formatCurrency } from '../../utils/formatCurrency';
 import StatusBadge from '../../components/shared/StatusBadge';
 import { QRCodeSVG } from 'qrcode.react';
@@ -163,7 +163,7 @@ export default function Reservations() {
     doc.setFontSize(10);
     doc.text(`De: ${reservation.schedules.routes.origin_station.name}`, 20, 115);
     doc.text(`À: ${reservation.schedules.routes.destination_station.name}`, 20, 122);
-    doc.text(`Date: ${format(new Date(reservation.schedules.departure_datetime), 'dd/MM/yyyy à HH:mm')}`, 20, 129);
+    doc.text(`Date: ${safeFormat(reservation.schedules.departure_datetime, 'dd/MM/yyyy à HH:mm')}`, 20, 129);
     doc.text(`Bus: ${reservation.schedules.buses.registration_number}`, 20, 136);
     doc.text(`Siège: ${reservation.seat_number}`, 20, 143);
     doc.text(`Classe: ${reservation.ticket_class}`, 20, 150);
@@ -311,7 +311,7 @@ export default function Reservations() {
                     <td className="p-4">
                       <p className="font-mono text-sm font-semibold">{reservation.booking_reference}</p>
                       <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                        {format(new Date(reservation.created_at), 'dd/MM/yyyy HH:mm')}
+                        {safeFormat(reservation.created_at, 'dd/MM/yyyy HH:mm')}
                       </p>
                     </td>
                     <td className="p-4">
@@ -325,7 +325,7 @@ export default function Reservations() {
                         {reservation.schedules.routes.origin_station.name} → {reservation.schedules.routes.destination_station.name}
                       </p>
                       <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                        {format(new Date(reservation.schedules.departure_datetime), 'dd/MM/yyyy à HH:mm')}
+                        {safeFormat(reservation.schedules.departure_datetime, 'dd/MM/yyyy à HH:mm')}
                       </p>
                     </td>
                     <td className="p-4">
@@ -444,7 +444,7 @@ export default function Reservations() {
                 <div>
                   <p className="text-sm mb-1" style={{ color: 'var(--text-secondary)' }}>Date & Heure</p>
                   <p className="font-semibold">
-                    {format(new Date(selectedReservation.schedules.departure_datetime), 'dd/MM/yyyy à HH:mm')}
+                    {safeFormat(selectedReservation.schedules.departure_datetime, 'dd/MM/yyyy à HH:mm')}
                   </p>
                 </div>
                 <div>

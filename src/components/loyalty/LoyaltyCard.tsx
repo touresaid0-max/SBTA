@@ -2,7 +2,7 @@ import React from 'react';
 import { User } from '../../types';
 import { Gift, History, TrendingUp } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 
 interface Props {
@@ -31,7 +31,7 @@ export default function LoyaltyCard({ user, pointsEarned, pointsRedeemed }: Prop
   const pointsToNext = nextTierPoints > 0 ? nextTierPoints - points : 0;
 
   const memberSince = user.created_at
-    ? format(new Date(user.created_at), 'MMM yyyy', { locale: fr })
+    ? safeFormat(user.created_at, 'MMM yyyy', { locale: fr })
     : 'N/A';
 
   const loyaltyId = `SBTA-F-${String(user.id).slice(0, 8).toUpperCase()}`;

@@ -6,6 +6,7 @@ import { isOnline } from '@/services/pos/syncEngine';
 import { getLignes } from '@/services/pos/departService';
 import { cachedReportRows, keepReportRows, withDeviceChanges, type ReportRamassage } from '@/services/pos/ramassageReport';
 import { format, subDays, startOfWeek, startOfYear } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import toast from 'react-hot-toast';
 import { printRamassageReportThermal } from '@/services/pos/printService';
 import * as XLSX from 'xlsx';
@@ -183,8 +184,8 @@ export default function RamassageReportView({ stationId, stationName, title = 'R
   const exportExcel = () => {
     const wb = XLSX.utils.book_new();
     const sheetRows = rows.map(r => ({
-      'Date': format(new Date(r.collected_at ?? r.created_at), 'dd/MM/yyyy'),
-      'Heure': r.departure_datetime ? format(new Date(r.departure_datetime), 'HH:mm') : '—',
+      'Date': safeFormat(r.collected_at ?? r.created_at, 'dd/MM/yyyy'),
+      'Heure': r.departure_datetime ? safeFormat(r.departure_datetime, 'HH:mm') : '—',
       'Type': r.is_direct ? 'Direct' : 'Ligne',
       'N° Départ': r.departure_number ?? '—',
       'Ligne': r.route_name ?? '—',
@@ -231,7 +232,7 @@ export default function RamassageReportView({ stationId, stationName, title = 'R
 
   const [printingThermal, setPrintingThermal] = useState(false);
   const printThermal = async () => {
-    const day = (iso: string) => format(new Date(`${iso}T00:00:00`), 'dd/MM/yyyy');
+    const day = (iso: string) => safeFormat(`${iso}T00:00:00`, 'dd/MM/yyyy');
     setPrintingThermal(true);
     try {
       const ok = await printRamassageReportThermal({
@@ -242,8 +243,8 @@ export default function RamassageReportView({ stationId, stationName, title = 'R
         total_seats: fmtN(totals.places),
         total_amount: fmtFCFA(totals.amount),
         rows: rows.map(r => ({
-          date: format(new Date(r.collected_at ?? r.created_at), 'dd/MM/yyyy'),
-          heure: r.departure_datetime ? format(new Date(r.departure_datetime), 'HH:mm') : '—',
+          date: safeFormat(r.collected_at ?? r.created_at, 'dd/MM/yyyy'),
+          heure: r.departure_datetime ? safeFormat(r.departure_datetime, 'HH:mm') : '—',
           type: r.is_direct ? 'Direct' : 'Ligne',
           departure_number: r.departure_number != null ? String(r.departure_number) : '—',
           bus: r.bus_registration ?? '—',
@@ -398,10 +399,10 @@ export default function RamassageReportView({ stationId, stationName, title = 'R
                 ) : rows.map(r => (
                   <tr key={r.id} className="border-t" style={{ borderColor: 'var(--border)' }}>
                     <td className="px-3 py-2.5 text-sm whitespace-nowrap" style={{ color: 'var(--text-primary)' }}>
-                      {format(new Date(r.collected_at ?? r.created_at), 'dd/MM/yyyy')}
+                      {safeFormat(r.collected_at ?? r.created_at, 'dd/MM/yyyy')}
                     </td>
                     <td className="px-3 py-2.5 text-sm" style={{ color: 'var(--text-primary)' }}>
-                      {r.departure_datetime ? format(new Date(r.departure_datetime), 'HH:mm') : '—'}
+                      {r.departure_datetime ? safeFormat(r.departure_datetime, 'HH:mm') : '—'}
                     </td>
                     <td className="px-3 py-2.5 text-sm" style={{ color: 'var(--text-primary)' }}>
                       <span className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-bold"

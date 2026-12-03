@@ -4,6 +4,7 @@ import { useAuthStore } from '../../store/authStore';
 import toast from 'react-hot-toast';
 import { TicketCheck, MapPin, Calendar, Clock, Users, ChevronRight, X, Download } from 'lucide-react';
 import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 import { formatCurrency } from '../../utils/formatCurrency';
 
@@ -311,7 +312,7 @@ export default function ClientReservations() {
                   </p>
                   {selected.schedules?.departure_datetime && (
                     <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-                      {format(new Date(selected.schedules.departure_datetime), 'dd MMM yyyy HH:mm', { locale: fr })}
+                      {safeFormat(selected.schedules.departure_datetime, 'dd MMM yyyy HH:mm', { locale: fr })}
                     </p>
                   )}
                 </div>
@@ -322,7 +323,7 @@ export default function ClientReservations() {
                   </p>
                   {selected.schedules?.arrival_datetime && (
                     <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-                      {format(new Date(selected.schedules.arrival_datetime), 'dd MMM yyyy HH:mm', { locale: fr })}
+                      {safeFormat(selected.schedules.arrival_datetime, 'dd MMM yyyy HH:mm', { locale: fr })}
                     </p>
                   )}
                 </div>
@@ -358,7 +359,7 @@ export default function ClientReservations() {
                   {(STATUS_LABELS[selected.status] || STATUS_LABELS.pending).label}
                 </span>
                 <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                  Réservé le {format(new Date(selected.created_at), 'dd MMM yyyy', { locale: fr })}
+                  Réservé le {safeFormat(selected.created_at, 'dd MMM yyyy', { locale: fr })}
                 </span>
               </div>
             </div>

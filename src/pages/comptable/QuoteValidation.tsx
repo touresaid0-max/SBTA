@@ -4,7 +4,7 @@ import {
   Bus, Eye, X, Clock,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
-import { format } from 'date-fns'
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale'
 import { supabase } from '../../services/supabase'
 import { fetchQuotesByCompany, validateQuote, rejectQuote } from '../../services/garage.service'
@@ -80,7 +80,7 @@ function DetailModal({ quote, onClose, onValidate, onReject }: DetailModalProps)
             </div>
             <h2 className="text-lg font-bold" style={{ color: '#1A2E22' }}>{quote.title}</h2>
             <p className="text-xs mt-0.5" style={{ color: '#4A6B55' }}>
-              Créé par {quote.created_by_name} · {format(new Date(quote.created_at), 'dd MMM yyyy', { locale: fr })}
+              Créé par {quote.created_by_name} · {safeFormat(quote.created_at, 'dd MMM yyyy', { locale: fr })}
             </p>
           </div>
           <button onClick={onClose} className="p-2 hover:bg-gray-100 rounded-lg">
@@ -107,7 +107,7 @@ function DetailModal({ quote, onClose, onValidate, onReject }: DetailModalProps)
               <p className="font-bold text-sm" style={{ color: '#1A2E22' }}>{quote.garage_name}</p>
               {quote.planned_start_date && (
                 <p className="text-xs mt-1" style={{ color: '#4A6B55' }}>
-                  Début prévu : {format(new Date(quote.planned_start_date), 'dd/MM/yyyy')}
+                  Début prévu : {safeFormat(quote.planned_start_date, 'dd/MM/yyyy')}
                 </p>
               )}
             </div>
@@ -425,7 +425,7 @@ export default function QuoteValidation() {
                       </span>
                     </td>
                     <td className="px-4 py-3 text-sm" style={{ color: '#4A6B55' }}>
-                      {format(new Date(q.created_at), 'dd/MM/yyyy', { locale: fr })}
+                      {safeFormat(q.created_at, 'dd/MM/yyyy', { locale: fr })}
                     </td>
                     <td className="px-4 py-3 text-right">
                       <div className="flex items-center justify-end gap-2">

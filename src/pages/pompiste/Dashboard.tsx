@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { formatCurrency } from '../../utils/formatCurrency';
 import { format, startOfDay, endOfDay, startOfWeek, endOfWeek } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 import { usePompisteTanks } from '../../hooks/usePompisteTanks';
 import { Droplets as DropletsIcon } from 'lucide-react';
@@ -278,7 +279,7 @@ export default function PompisteDashboard() {
                     <div className="text-right">
                       <p className="text-sm font-bold" style={{ color: '#16A34A' }}>{formatCurrency(d.total_amount)}</p>
                       <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                        {format(new Date(d.depot_date), 'dd/MM/yyyy')}
+                        {safeFormat(d.depot_date, 'dd/MM/yyyy')}
                       </p>
                     </div>
                   </div>
@@ -309,7 +310,7 @@ export default function PompisteDashboard() {
                     <div className="text-right">
                       <p className="text-sm font-bold" style={{ color: '#DC2626' }}>{formatCurrency(e.total_amount)}</p>
                       <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                        {format(new Date(e.enlevement_date), 'dd/MM/yyyy')}
+                        {safeFormat(e.enlevement_date, 'dd/MM/yyyy')}
                       </p>
                     </div>
                   </div>

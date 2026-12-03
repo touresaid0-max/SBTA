@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../../services/supabase';
 import { useAuthStore } from '../../store/authStore';
 import { format, startOfMonth, endOfMonth, startOfWeek, endOfWeek } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 import { Wrench, FileDown, Printer, RefreshCw, Filter, Loader2, FileText } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -172,8 +173,8 @@ export default function BreakdownRevenueReport() {
   const exportExcel = async () => {
     const XLSX = await import('xlsx');
     const data = rows.map(r => ({
-      'Date panne': format(new Date(r.breakdown_at), 'dd/MM/yyyy HH:mm', { locale: fr }),
-      'Date répartition': r.replacement_at ? format(new Date(r.replacement_at), 'dd/MM/yyyy HH:mm', { locale: fr }) : '',
+      'Date panne': safeFormat(r.breakdown_at, 'dd/MM/yyyy HH:mm', { locale: fr }),
+      'Date répartition': r.replacement_at ? safeFormat(r.replacement_at, 'dd/MM/yyyy HH:mm', { locale: fr }) : '',
       Trajet: r.schedule?.routes?.name ?? '',
       'Bus initial': r.original_bus?.registration_number ?? '',
       'Bus remplaçant': r.replacement_bus?.registration_number ?? '',
@@ -202,8 +203,8 @@ export default function BreakdownRevenueReport() {
     rows.forEach(r => {
       const gn = `${r.gestionnaire?.first_name ?? ''} ${r.gestionnaire?.last_name ?? ''}`.trim();
       lines.push([
-        format(new Date(r.breakdown_at), 'dd/MM/yyyy HH:mm'),
-        r.replacement_at ? format(new Date(r.replacement_at), 'dd/MM/yyyy HH:mm') : '',
+        safeFormat(r.breakdown_at, 'dd/MM/yyyy HH:mm'),
+        r.replacement_at ? safeFormat(r.replacement_at, 'dd/MM/yyyy HH:mm') : '',
         r.schedule?.routes?.name ?? '',
         r.original_bus?.registration_number ?? '',
         r.replacement_bus?.registration_number ?? '',
@@ -236,7 +237,7 @@ export default function BreakdownRevenueReport() {
     doc.setFontSize(14);
     doc.text('Répartition des recettes suite à panne', 14, 14);
     doc.setFontSize(10);
-    doc.text(`Période: ${format(new Date(from), 'dd/MM/yyyy')} — ${format(new Date(to), 'dd/MM/yyyy')}`, 14, 21);
+    doc.text(`Période: ${safeFormat(from, 'dd/MM/yyyy')} — ${safeFormat(to, 'dd/MM/yyyy')}`, 14, 21);
     doc.text(`Total pannes: ${rows.length}   Recettes totales: ${fmt(totals.revenue)}`, 14, 27);
 
     let y = 35;
@@ -249,7 +250,7 @@ export default function BreakdownRevenueReport() {
     rows.forEach(r => {
       if (y > 195) { doc.addPage(); y = 20; }
       const vals = [
-        format(new Date(r.breakdown_at), 'dd/MM HH:mm'),
+        safeFormat(r.breakdown_at, 'dd/MM HH:mm'),
         (r.schedule?.routes?.name ?? '').slice(0, 16),
         r.original_bus?.registration_number ?? '',
         r.replacement_bus?.registration_number ?? '',
@@ -388,7 +389,7 @@ export default function BreakdownRevenueReport() {
                   const net = r.net_balance ?? (Number(r.revenue_amount || 0) - Number(r.charges_amount || 0));
                   return (
                     <tr key={r.id} className="border-t" style={{ borderColor: 'var(--border)' }}>
-                      <td className="px-3 py-2.5 whitespace-nowrap">{format(new Date(r.breakdown_at), 'dd/MM/yy HH:mm', { locale: fr })}</td>
+                      <td className="px-3 py-2.5 whitespace-nowrap">{safeFormat(r.breakdown_at, 'dd/MM/yy HH:mm', { locale: fr })}</td>
                       <td className="px-3 py-2.5">{r.schedule?.routes?.name ?? '—'}</td>
                       <td className="px-3 py-2.5 whitespace-nowrap">{r.original_bus?.registration_number ?? '—'}</td>
                       <td className="px-3 py-2.5 whitespace-nowrap">{r.replacement_bus?.registration_number ?? '—'}</td>

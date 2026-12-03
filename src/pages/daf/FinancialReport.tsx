@@ -5,7 +5,8 @@ import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
   CartesianGrid, Legend, Cell, LineChart, Line,
 } from 'recharts';
-import { format, subDays, subMonths, startOfWeek, startOfMonth, startOfQuarter, startOfYear } from 'date-fns';
+import { format, startOfWeek, startOfMonth, startOfQuarter, startOfYear } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
@@ -219,7 +220,7 @@ export default function DAFFinancialReport() {
   const lineData = series
     .filter((_, i, arr) => arr.length <= 90 || i % Math.ceil(arr.length / 90) === 0)
     .map(d => ({
-      date: format(new Date(d.day + 'T00:00:00'), 'dd/MM', { locale: fr }),
+      date: safeFormat(d.day + 'T00:00:00', 'dd/MM', { locale: fr }),
       Recettes: d.revenue,
       Charges:  d.expenses,
     }));

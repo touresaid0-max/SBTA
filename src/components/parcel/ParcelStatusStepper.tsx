@@ -1,7 +1,7 @@
 import React from 'react'
 import { Package, PackageCheck, Truck, MapPin, CheckCircle2, RotateCcw, AlertCircle } from 'lucide-react'
 import type { ParcelStatus, Parcel } from '@/types/parcel.types'
-import { format } from 'date-fns'
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale'
 
 interface Step {
@@ -87,7 +87,7 @@ export default function ParcelStatusStepper({ parcel, onAdvance, canAdvance = fa
 
   function fmtDate(ts: string | null): string {
     if (!ts) return ''
-    return format(new Date(ts), 'dd/MM HH:mm', { locale: fr })
+    return safeFormat(ts, 'dd/MM HH:mm', { locale: fr })
   }
 
   return (

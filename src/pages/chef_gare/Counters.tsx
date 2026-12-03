@@ -3,7 +3,7 @@ import { supabase } from '../../services/supabase';
 import { fetchStationRouteIds } from '../../services/stationRoutes.service';
 import { useAuthStore } from '../../store/authStore';
 import toast from 'react-hot-toast';
-import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 import {
   Monitor, User, CheckCircle, RefreshCw, Hash,
@@ -446,7 +446,7 @@ export default function ChefGareCounters() {
                           <LogIn className="w-3 h-3" /> Première connexion
                         </span>
                         <span className="text-xs font-bold" style={{ color: 'var(--text-primary)' }}>
-                          {format(new Date(shift.loginTime || shift.firstStart), 'dd/MM/yyyy', { locale: fr })} à {format(new Date(shift.loginTime || shift.firstStart), "HH'h'mm")}
+                          {safeFormat(shift.loginTime || shift.firstStart, 'dd/MM/yyyy', { locale: fr })} à {safeFormat(shift.loginTime || shift.firstStart, "HH'h'mm")}
                         </span>
                       </div>
                       <div className="flex items-center justify-between">
@@ -461,7 +461,7 @@ export default function ChefGareCounters() {
                           </span>
                         ) : (
                           <span className="text-xs font-bold" style={{ color: 'var(--text-primary)' }}>
-                            {shift.logoutTime ? format(new Date(shift.logoutTime), "HH'h'mm") : (shift.lastEnd ? format(new Date(shift.lastEnd), "HH'h'mm") : '--')}
+                            {shift.logoutTime ? safeFormat(shift.logoutTime, "HH'h'mm") : (shift.lastEnd ? safeFormat(shift.lastEnd, "HH'h'mm") : '--')}
                           </span>
                         )}
                       </div>

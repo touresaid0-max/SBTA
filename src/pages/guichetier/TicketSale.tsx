@@ -9,6 +9,7 @@ import {
   LayoutGrid, WifiOff, List, LogIn, LogOut, Luggage, ChevronDown, ChevronUp,
 } from 'lucide-react';
 import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 import { formatCurrency } from '../../utils/formatCurrency';
 import { QRCodeSVG } from 'qrcode.react';
@@ -1184,10 +1185,10 @@ export default function TicketSale() {
       return result + ' f';
     };
 
-    const depDate = format(new Date(confirmedTicket.schedule.departure_datetime), 'dd/MM/yyyy');
+    const depDate = safeFormat(confirmedTicket.schedule.departure_datetime, 'dd/MM/yyyy');
     const depTime = confirmedTicket.schedule.is_anticipated && !confirmedTicket.schedule.bus_id
       ? '--'
-      : format(new Date(confirmedTicket.schedule.departure_datetime), 'HH:mm');
+      : safeFormat(confirmedTicket.schedule.departure_datetime, 'HH:mm');
     const origin = (confirmedTicket.schedule.origin_city_name || '').toUpperCase();
     const dest = (confirmedTicket.alighting_station || confirmedTicket.schedule.destination_city_name || '').toUpperCase();
     const tarif = formatAmount(confirmedTicket.total_price);
@@ -2035,7 +2036,7 @@ export default function TicketSale() {
                 <strong>{destCity?.name}</strong>
                 <span className="mx-1">·</span>
                 <Calendar className="w-3.5 h-3.5" />
-                {format(new Date(search.date + 'T12:00:00'), 'dd MMMM yyyy', { locale: fr })}
+                {safeFormat(search.date + 'T12:00:00', 'dd MMMM yyyy', { locale: fr })}
               </p>
             </div>
             <button
@@ -2066,8 +2067,8 @@ export default function TicketSale() {
             <div className="space-y-3">
               {schedules.map(schedule => {
                 const isAnticipatedIncomplete = schedule.is_anticipated && (!schedule.bus_id || !schedule.buses);
-                const depTime = isAnticipatedIncomplete ? '--:--' : format(new Date(schedule.departure_datetime), 'HH:mm');
-                const arrTime = isAnticipatedIncomplete ? '--:--' : format(new Date(schedule.arrival_datetime), 'HH:mm');
+                const depTime = isAnticipatedIncomplete ? '--:--' : safeFormat(schedule.departure_datetime, 'HH:mm');
+                const arrTime = isAnticipatedIncomplete ? '--:--' : safeFormat(schedule.arrival_datetime, 'HH:mm');
                 const duration = isAnticipatedIncomplete ? null : getDuration(schedule.departure_datetime, schedule.arrival_datetime, schedule.estimated_duration_minutes);
                 const availableSeats = schedule.seats_available ?? schedule.buses?.total_seats ?? 60;
                 const tripCapacity = schedule.buses?.total_seats ?? 60;
@@ -2247,7 +2248,7 @@ export default function TicketSale() {
                 <Clock className="w-3.5 h-3.5" />
                 {selectedSchedule.is_anticipated && !selectedSchedule.bus_id
                   ? 'Depart anticipe'
-                  : format(new Date(selectedSchedule.departure_datetime), 'dd/MM/yyyy HH:mm')}
+                  : safeFormat(selectedSchedule.departure_datetime, 'dd/MM/yyyy HH:mm')}
                 <span className="opacity-40">·</span>
                 <span className="font-bold" style={{ color: 'var(--primary)' }}>
                   {formatCurrency(effectiveUnitPrice)}/place
@@ -2340,7 +2341,7 @@ export default function TicketSale() {
                   </div>
                   <div className="flex justify-between items-center">
                     <span style={{ color: 'var(--text-secondary)' }}>Départ</span>
-                    <span className="font-semibold">{format(new Date(selectedSchedule.departure_datetime), 'dd/MM/yyyy HH:mm')}</span>
+                    <span className="font-semibold">{safeFormat(selectedSchedule.departure_datetime, 'dd/MM/yyyy HH:mm')}</span>
                   </div>
                   <div className="flex justify-between items-center">
                     <span style={{ color: 'var(--text-secondary)' }}>Bus</span>
@@ -2805,8 +2806,8 @@ export default function TicketSale() {
                     </div>
                     <p className="text-sm mt-0.5" style={{ color: 'var(--text-secondary)' }}>
                       {confirmedTicket.schedule.is_anticipated && !confirmedTicket.schedule.bus_id
-                        ? format(new Date(confirmedTicket.schedule.departure_datetime), 'dd MMMM yyyy', { locale: fr })
-                        : format(new Date(confirmedTicket.schedule.departure_datetime), 'dd MMMM yyyy à HH:mm', { locale: fr })}
+                        ? safeFormat(confirmedTicket.schedule.departure_datetime, 'dd MMMM yyyy', { locale: fr })
+                        : safeFormat(confirmedTicket.schedule.departure_datetime, 'dd MMMM yyyy à HH:mm', { locale: fr })}
                     </p>
                     <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
                       Bus {confirmedTicket.schedule.buses?.registration_number} · {BUS_CLASS_LABELS[confirmedTicket.schedule.buses?.class] || 'Standard'}

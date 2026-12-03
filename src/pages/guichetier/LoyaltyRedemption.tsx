@@ -3,7 +3,8 @@ import { supabase } from '../../services/supabase';
 import { useAuthStore } from '../../store/authStore';
 import toast from 'react-hot-toast';
 import { Search, Gift, CheckCircle, XCircle, AlertTriangle, Calendar, User } from 'lucide-react';
-import { format, isPast } from 'date-fns';
+import { isPast } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 import { QRCodeSVG } from 'qrcode.react';
 
@@ -263,7 +264,7 @@ export default function LoyaltyRedemption() {
                 <div>
                   <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Expiration</p>
                   <p className="text-sm font-semibold" style={{ color: isExpired ? 'var(--warning)' : 'var(--text-primary)' }}>
-                    {format(new Date(redemption.expires_at), 'dd MMMM yyyy à HH:mm', { locale: fr })}
+                    {safeFormat(redemption.expires_at, 'dd MMMM yyyy à HH:mm', { locale: fr })}
                     {isExpired && ' (Expiré)'}
                   </p>
                 </div>
@@ -271,7 +272,7 @@ export default function LoyaltyRedemption() {
 
               {redemption.used_at && (
                 <p className="text-xs text-center" style={{ color: 'var(--text-muted)' }}>
-                  Utilisé le {format(new Date(redemption.used_at), 'dd/MM/yyyy à HH:mm')}
+                  Utilisé le {safeFormat(redemption.used_at, 'dd/MM/yyyy à HH:mm')}
                 </p>
               )}
             </div>
@@ -310,7 +311,7 @@ export default function LoyaltyRedemption() {
                 style={{ backgroundColor: 'var(--warning-light)', border: '1px solid var(--warning)' }}>
                 <AlertTriangle className="w-5 h-5 flex-shrink-0 mt-0.5" style={{ color: 'var(--warning)' }} />
                 <p className="text-sm" style={{ color: 'var(--warning)' }}>
-                  Ce code a expiré le {format(new Date(redemption.expires_at), 'dd/MM/yyyy')} et ne peut plus être utilisé.
+                  Ce code a expiré le {safeFormat(redemption.expires_at, 'dd/MM/yyyy')} et ne peut plus être utilisé.
                 </p>
               </div>
             )}

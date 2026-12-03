@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react'
 import { useParams, useNavigate, useLocation } from 'react-router-dom'
 import { ArrowLeft, Package, User, MapPin, Clock, MessageCircle, AlertTriangle, Bus, Navigation, Camera, ZoomIn, X, Pencil, Check, Loader2 as Loader2Icon } from 'lucide-react'
 import toast from 'react-hot-toast'
-import { format } from 'date-fns'
+import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale'
 import { useCourrierUser, isNetworkError } from '@/services/courrier/useCourrierUser'
 import PhoneInputCI from '@/components/shared/PhoneInputCI'
@@ -744,10 +745,10 @@ export default function ParcelDetail() {
                 {scheduleInfo.departure_datetime ? (
                   <>
                     <p className="text-xs sm:text-sm font-bold" style={{ color: '#0B7439' }}>
-                      {format(new Date(scheduleInfo.departure_datetime), 'HH:mm', { locale: fr })}
+                      {safeFormat(scheduleInfo.departure_datetime, 'HH:mm', { locale: fr })}
                     </p>
                     <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                      {format(new Date(scheduleInfo.departure_datetime), 'dd/MM/yy', { locale: fr })}
+                      {safeFormat(scheduleInfo.departure_datetime, 'dd/MM/yy', { locale: fr })}
                     </p>
                   </>
                 ) : <p className="text-sm" style={{ color: 'var(--text-muted)' }}>—</p>}
@@ -890,7 +891,7 @@ export default function ParcelDetail() {
                     <div className="flex items-start justify-between gap-2">
                       <span className="text-xs sm:text-sm font-semibold" style={{ color: sc2.color }}>{evt.description}</span>
                       <span className="text-xs flex-shrink-0" style={{ color: 'var(--text-muted)' }}>
-                        {format(new Date(evt.event_at), 'dd/MM HH:mm', { locale: fr })}
+                        {safeFormat(evt.event_at, 'dd/MM HH:mm', { locale: fr })}
                       </span>
                     </div>
                     {evt.performer_name && (
@@ -1051,7 +1052,7 @@ function SmsStatusRow({ label, log, resending, onResend }: {
       <div className="flex items-center gap-2 flex-shrink-0">
         {log?.sent_at && (
           <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
-            {format(new Date(log.sent_at), 'dd/MM HH:mm', { locale: fr })}
+            {safeFormat(log.sent_at, 'dd/MM HH:mm', { locale: fr })}
           </span>
         )}
         {(isFailed || (noLog && false)) && log && (

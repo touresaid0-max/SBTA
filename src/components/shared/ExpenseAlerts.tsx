@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { supabase } from '../../services/supabase';
 import toast from 'react-hot-toast';
 import { AlertTriangle, Calendar, Bell } from 'lucide-react';
-import { format, differenceInDays } from 'date-fns';
+import { differenceInDays } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { useNavigate } from 'react-router-dom';
 
 interface ExpiringExpense {
@@ -282,7 +283,7 @@ export default function ExpenseAlerts({ showInDashboard = false, maxItems = 10 }
                   </span>
                 </div>
                 <p style={{ color: 'var(--text-secondary)' }}>
-                  {format(new Date(expense.expiry_date), 'dd/MM/yyyy')}
+                  {safeFormat(expense.expiry_date, 'dd/MM/yyyy')}
                 </p>
               </div>
             </div>

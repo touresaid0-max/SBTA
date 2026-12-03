@@ -2,7 +2,8 @@ import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Package, Search, RefreshCw, Eye, Printer, Filter, X, ArrowUpDown, ChevronLeft, ChevronRight, CreditCard as Edit2, Trash2, Save, Truck } from 'lucide-react'
 import toast from 'react-hot-toast'
-import { format } from 'date-fns'
+import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale'
 import { fetchAllParcels, fetchParcelAgentInfo, updateParcelFields, deleteParcel } from '@/services/parcel.service'
 import { buildReceiptData, printParcelTicket } from '@/utils/printParcelTicket'
@@ -423,7 +424,7 @@ export default function SuperviseurParcelsList() {
                       <span><span style={{ color: 'var(--text-muted)' }}>Gare départ : </span>{parcel.origin_station_name}</span>
                       <span><span style={{ color: 'var(--text-muted)' }}>Gare dest. : </span>{parcel.destination_station_name}</span>
                       <span><span style={{ color: 'var(--text-muted)' }}>Montant : </span><strong style={{ color: '#0B7439' }}>{Number(parcel.total_amount ?? 0).toLocaleString('fr-CI')} F</strong></span>
-                      <span><span style={{ color: 'var(--text-muted)' }}>Date : </span>{format(new Date(parcel.registered_at), 'dd/MM/yyyy', { locale: fr })}</span>
+                      <span><span style={{ color: 'var(--text-muted)' }}>Date : </span>{safeFormat(parcel.registered_at, 'dd/MM/yyyy', { locale: fr })}</span>
                       {(parcel.bus_registration || parcel.driver_name) && (
                         <>
                           <span><span style={{ color: 'var(--text-muted)' }}>Plaque : </span>{parcel.bus_registration || '—'}</span>
@@ -543,7 +544,7 @@ export default function SuperviseurParcelsList() {
                           </span>
                         </td>
                         <td className="px-4 py-3 text-sm whitespace-nowrap" style={{ color: 'var(--text-secondary)' }}>
-                          {format(new Date(parcel.registered_at), 'dd/MM/yyyy HH:mm', { locale: fr })}
+                          {safeFormat(parcel.registered_at, 'dd/MM/yyyy HH:mm', { locale: fr })}
                         </td>
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-1">

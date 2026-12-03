@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../../services/supabase';
 import { useAuthStore } from '../../store/authStore';
-import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 import {
   Wrench, RefreshCw, AlertTriangle, Bus, MapPin, User, Banknote,
@@ -488,8 +488,8 @@ export default function GestionnaireBreakdowns({ mode = 'gestionnaire' }: { mode
                 return (
                   <tr key={r.id} className="border-t" style={{ borderColor: 'var(--border)' }}>
                     <Td>
-                      <div className="font-medium">{format(new Date(r.breakdown_at), 'dd/MM/yyyy', { locale: fr })}</div>
-                      <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>{format(new Date(r.breakdown_at), 'HH:mm')}</div>
+                      <div className="font-medium">{safeFormat(r.breakdown_at, 'dd/MM/yyyy', { locale: fr })}</div>
+                      <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>{safeFormat(r.breakdown_at, 'HH:mm')}</div>
                     </Td>
                     <Td>
                       <div className="font-medium">{r.original_bus?.registration_number ?? '—'}</div>
@@ -546,7 +546,7 @@ export default function GestionnaireBreakdowns({ mode = 'gestionnaire' }: { mode
                 <div>
                   <h2 className="text-lg font-semibold" style={{ color: 'var(--text-primary)' }}>Panne — {selected.original_bus?.registration_number}</h2>
                   <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                    Signalée le {format(new Date(selected.breakdown_at), 'dd/MM/yyyy à HH:mm', { locale: fr })}
+                    Signalée le {safeFormat(selected.breakdown_at, 'dd/MM/yyyy à HH:mm', { locale: fr })}
                   </p>
                 </div>
               </div>
@@ -597,7 +597,7 @@ export default function GestionnaireBreakdowns({ mode = 'gestionnaire' }: { mode
                         <div key={a.id} className="p-3 rounded-lg border text-xs" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-subtle)' }}>
                           <div className="flex items-center justify-between mb-1">
                             <span className="font-semibold uppercase" style={{ color: 'var(--text-primary)' }}>{a.action}</span>
-                            <span style={{ color: 'var(--text-secondary)' }}>{format(new Date(a.performed_at), 'dd/MM/yyyy HH:mm', { locale: fr })}</span>
+                            <span style={{ color: 'var(--text-secondary)' }}>{safeFormat(a.performed_at, 'dd/MM/yyyy HH:mm', { locale: fr })}</span>
                           </div>
                           <div className="grid grid-cols-2 md:grid-cols-4 gap-2" style={{ color: 'var(--text-secondary)' }}>
                             <div><strong>Par:</strong> {a.performer ? `${a.performer.first_name} ${a.performer.last_name}` : '—'}</div>

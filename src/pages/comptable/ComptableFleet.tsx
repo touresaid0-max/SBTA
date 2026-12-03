@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Car, Search, ChevronRight, ChevronUp } from 'lucide-react'
-import { format, startOfWeek, endOfWeek } from 'date-fns'
+import { format, startOfWeek, endOfWeek } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale'
 import { supabase } from '@/services/supabase'
 import { useAuthStore } from '@/store/authStore'
@@ -167,7 +168,7 @@ export default function ComptableFleet() {
                   <span className="font-mono font-bold text-sm flex-1" style={{ color: 'var(--text-primary)' }}>{v.registration_number}</span>
                   <div className="hidden sm:flex items-center gap-6 text-xs" style={{ color: 'var(--text-muted)' }}>
                     <span>{v.incident_count} intervention{v.incident_count > 1 ? 's' : ''}</span>
-                    {v.last_intervention && <span>Dernière : {format(new Date(v.last_intervention), 'dd/MM/yy', { locale: fr })}</span>}
+                    {v.last_intervention && <span>Dernière : {safeFormat(v.last_intervention, 'dd/MM/yy', { locale: fr })}</span>}
                     <span style={{ color: 'var(--text-secondary)' }}>Total : {fmt(v.total_all)}</span>
                   </div>
                   <span className="px-2 py-0.5 rounded-full text-xs font-bold ml-2 flex-shrink-0" style={{ backgroundColor: st.bg, color: st.text }}>
@@ -184,7 +185,7 @@ export default function ComptableFleet() {
                     <div className="space-y-1.5 max-h-64 overflow-y-auto">
                       {v.all_expenses.map(e => (
                         <div key={e.id} className="flex items-center gap-3 px-3 py-2 rounded-lg" style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)' }}>
-                          <span className="text-xs w-16 flex-shrink-0" style={{ color: 'var(--text-muted)' }}>{format(new Date(e.expense_date), 'dd/MM/yy', { locale: fr })}</span>
+                          <span className="text-xs w-16 flex-shrink-0" style={{ color: 'var(--text-muted)' }}>{safeFormat(e.expense_date, 'dd/MM/yy', { locale: fr })}</span>
                           <span className="text-lg flex-shrink-0">{(e as any).category?.icon ?? '📦'}</span>
                           <span className="text-xs flex-1 min-w-0 truncate" style={{ color: 'var(--text-primary)' }}>{e.description}</span>
                           {e.supplier && <span className="text-xs flex-shrink-0" style={{ color: 'var(--text-muted)' }}>{e.supplier}</span>}

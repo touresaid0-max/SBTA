@@ -6,7 +6,8 @@ import {
   Calendar, MapPin, Bus, Clock, ChevronDown, ChevronUp,
   CheckCircle, AlertTriangle, XCircle, Loader2
 } from 'lucide-react';
-import { format, isAfter, isBefore, startOfToday } from 'date-fns';
+import { format, startOfToday } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 
 interface Trip {
@@ -219,7 +220,7 @@ export default function ChauffeurTrips() {
                             </p>
                             {trip.arrival_datetime && (
                               <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                                {format(new Date(trip.arrival_datetime), 'dd/MM/yyyy HH:mm')}
+                                {safeFormat(trip.arrival_datetime, 'dd/MM/yyyy HH:mm')}
                               </p>
                             )}
                           </div>

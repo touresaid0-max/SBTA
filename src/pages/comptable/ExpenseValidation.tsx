@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { supabase } from '../../services/supabase';
 import toast from 'react-hot-toast';
 import { CheckCircle, XCircle, Eye, FileText, Clock, RefreshCw, Filter, ExternalLink } from 'lucide-react';
-import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { formatCurrency } from '../../utils/formatCurrency';
 import { useAuthStore } from '../../store/authStore';
 import { useComptableCompanies } from '../../hooks/useComptableCompanies';
@@ -283,9 +283,9 @@ export default function ExpenseValidation() {
                   return (
                     <tr key={expense.id} className="border-t hover:bg-gray-50 transition-colors" style={{ borderColor: 'var(--neutral-100)' }}>
                       <td className="px-4 py-3">
-                        <p className="text-sm">{format(new Date(expense.expense_date), 'dd/MM/yyyy')}</p>
+                        <p className="text-sm">{safeFormat(expense.expense_date, 'dd/MM/yyyy')}</p>
                         <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                          Saisi {format(new Date(expense.created_at), 'dd/MM')}
+                          Saisi {safeFormat(expense.created_at, 'dd/MM')}
                         </p>
                       </td>
                       <td className="px-4 py-3">

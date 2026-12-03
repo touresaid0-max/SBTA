@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Gift, X, Check, Calendar } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
-import { format, addDays } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 
 interface Reward {
@@ -259,7 +259,7 @@ export default function RewardsCatalog({ rewards, userPoints, onRedeem }: Props)
                    style={{ backgroundColor: 'var(--warning-light)' }}>
                 <p className="text-sm font-semibold" style={{ color: 'var(--warning)' }}>
                   <Calendar className="w-4 h-4 inline mr-1" />
-                  Valable jusqu'au {format(new Date(redemption.expires_at), 'dd MMMM yyyy', { locale: fr })}
+                  Valable jusqu'au {safeFormat(redemption.expires_at, 'dd MMMM yyyy', { locale: fr })}
                 </p>
               </div>
             </div>

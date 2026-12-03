@@ -3,7 +3,8 @@ import { flushSync } from 'react-dom'
 import {
   Download, Printer, Loader2, Filter, Bus, X,
 } from 'lucide-react'
-import { format, startOfWeek, startOfMonth, startOfYear, endOfWeek, endOfMonth, endOfYear } from 'date-fns'
+import { format, startOfWeek, startOfMonth, startOfYear, endOfWeek, endOfMonth, endOfYear } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale'
 import * as XLSX from 'xlsx'
 import html2canvas from 'html2canvas'
@@ -291,7 +292,7 @@ export default function SuiviRecettes() {
         <div>
           <h1 className="text-xl font-bold text-[#1a2a22]">Suivi des recettes</h1>
           <p className="text-sm mt-1 text-[#6B7280]">
-            Données des guichets POS · {PERIOD_LABELS[filters.periodId]} · du {format(new Date(from), 'dd/MM/yyyy', { locale: fr })} au {format(new Date(to), 'dd/MM/yyyy', { locale: fr })}
+            Données des guichets POS · {PERIOD_LABELS[filters.periodId]} · du {safeFormat(from, 'dd/MM/yyyy', { locale: fr })} au {safeFormat(to, 'dd/MM/yyyy', { locale: fr })}
           </p>
         </div>
         <div className="flex gap-2">

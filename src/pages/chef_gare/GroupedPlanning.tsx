@@ -4,6 +4,7 @@ import { supabase } from '../../services/supabase';
 import { fetchStationRouteIds } from '../../services/stationRoutes.service';
 import toast from 'react-hot-toast';
 import { addMinutes, format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import {
   ArrowLeft, MapPin, Bus, User, Plus, Trash2, ChevronRight,
   Search, X, CheckCircle, AlertTriangle, Clock, Copy,
@@ -680,7 +681,7 @@ export default function GroupedPlanning() {
               <div>
                 <label className="block text-xs font-medium mb-1" style={{ color: 'var(--text-muted)' }}>Arrivee estimee</label>
                 <div className="p-2.5 rounded-lg text-sm font-medium" style={{ backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}>
-                  {trip.arrival_datetime ? format(new Date(trip.arrival_datetime), 'dd/MM/yyyy HH:mm') : '--'}
+                  {trip.arrival_datetime ? safeFormat(trip.arrival_datetime, 'dd/MM/yyyy HH:mm') : '--'}
                   <span className="text-xs ml-2 opacity-70">({formatHours(trip.estimated_duration_minutes / 60)})</span>
                 </div>
               </div>
@@ -763,7 +764,7 @@ export default function GroupedPlanning() {
                     {trip.origin_city} → {trip.destination_city}
                   </span>
                   <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                    {trip.departure_datetime ? format(new Date(trip.departure_datetime), 'HH:mm') : ''}
+                    {trip.departure_datetime ? safeFormat(trip.departure_datetime, 'HH:mm') : ''}
                   </span>
                 </div>
 
@@ -867,7 +868,7 @@ export default function GroupedPlanning() {
                     {trip.origin_city} → {trip.destination_city}
                   </span>
                   <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                    {trip.departure_datetime ? format(new Date(trip.departure_datetime), 'HH:mm') : ''}
+                    {trip.departure_datetime ? safeFormat(trip.departure_datetime, 'HH:mm') : ''}
                   </span>
                   {trip.bus_id && (
                     <span className="text-xs px-1.5 py-0.5 rounded font-medium" style={{ backgroundColor: 'var(--neutral-100)', color: 'var(--text-secondary)' }}>
@@ -1025,10 +1026,10 @@ export default function GroupedPlanning() {
                       {trip.departure_datetime ? (
                         <div>
                           <div className="font-semibold" style={{ color: 'var(--text-primary)' }}>
-                            {format(new Date(trip.departure_datetime), 'HH:mm')}
+                            {safeFormat(trip.departure_datetime, 'HH:mm')}
                           </div>
                           <div style={{ color: 'var(--text-muted)' }}>
-                            {format(new Date(trip.departure_datetime), 'dd/MM')}
+                            {safeFormat(trip.departure_datetime, 'dd/MM')}
                           </div>
                         </div>
                       ) : <span style={{ color: '#DC2626' }}>--</span>}

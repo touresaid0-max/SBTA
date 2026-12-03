@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import { Plus, Trash2, CreditCard as Edit2, X, Loader2, Receipt, Wallet, TrendingDown, Building2, MapPin } from 'lucide-react'
 import toast from 'react-hot-toast'
-import { format } from 'date-fns'
+import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { useAuthStore } from '@/store/authStore'
 import { supabase } from '@/services/supabase'
 
@@ -434,7 +435,7 @@ export default function AgentColisExpenses() {
                   {expenses.map(exp => (
                     <tr key={exp.id} className="hover:bg-gray-50 transition">
                       <td className="px-4 py-3 whitespace-nowrap text-gray-700">
-                        {format(new Date(exp.expense_date), 'dd/MM/yyyy')}
+                        {safeFormat(exp.expense_date, 'dd/MM/yyyy')}
                       </td>
                       <td className="px-4 py-3">
                         <span className={`inline-block px-2 py-0.5 rounded text-xs font-medium ${exp.expense_type === 'depense' ? 'bg-red-100 text-red-700' : 'bg-orange-100 text-orange-700'}`}>

@@ -2,7 +2,8 @@ import { useState, useEffect, useCallback } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Plus, Search, Filter, CreditCard as Edit2, Trash2, ChevronLeft, ChevronRight, Download, ChevronDown } from 'lucide-react'
 import toast from 'react-hot-toast'
-import { format, startOfWeek, endOfWeek } from 'date-fns'
+import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale'
 import { supabase } from '@/services/supabase'
 import type { VehicleExpense, ExpenseCategory } from '@/types/chargeAchat.types'
@@ -316,7 +317,7 @@ export default function ExpensesList() {
               ) : expenses.map(e => (
                 <tr key={e.id} className="hover:bg-gray-50 transition-colors">
                   <td className="px-3 py-2.5 text-xs" style={{ color: 'var(--text-secondary)' }}>
-                    {format(new Date(e.expense_date), 'dd/MM/yy', { locale: fr })}
+                    {safeFormat(e.expense_date, 'dd/MM/yy', { locale: fr })}
                   </td>
                   <td className="px-3 py-2.5">
                     <span className="px-1.5 py-0.5 rounded text-xs font-bold" style={{ backgroundColor: '#d4edda', color: '#0B7439' }}>

@@ -5,7 +5,8 @@ import { supabase } from '../../services/supabase';
 import { useAuthStore } from '../../store/authStore';
 import { useComptableCompanies } from '../../hooks/useComptableCompanies';
 import { CompanyFilterBar } from '../../components/shared/CompanyFilterBar';
-import { format, startOfDay, endOfDay, startOfWeek, endOfWeek, startOfMonth, endOfMonth } from 'date-fns';
+import { format, startOfWeek, endOfWeek, startOfMonth, endOfMonth } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 
 /* ─── types ─────────────────────────────────────────────────── */
@@ -317,7 +318,7 @@ export default function ComptableCarburantDashboard() {
                       <div className="text-right flex-shrink-0 ml-4">
                         <p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>{fmtL(w.liters)}</p>
                         <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                          {format(new Date(w.withdrawal_date), 'dd MMM', { locale: fr })}
+                          {safeFormat(w.withdrawal_date, 'dd MMM', { locale: fr })}
                         </p>
                       </div>
                     </div>

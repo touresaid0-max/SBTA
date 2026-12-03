@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { supabase } from '../../services/supabase';
 import toast from 'react-hot-toast';
 import { CheckCircle, XCircle, Upload, AlertTriangle } from 'lucide-react';
-import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { useParams, useNavigate } from 'react-router-dom';
 import { formatCurrency } from '../../utils/formatCurrency';
 
@@ -265,7 +265,7 @@ export default function QualityCheck() {
                   <div>
                     <p style={{ color: 'var(--text-secondary)' }}>Début travaux</p>
                     <p className="font-semibold" style={{ color: 'var(--text-primary)' }}>
-                      {format(new Date(workOrder.started_at), 'dd/MM/yyyy HH:mm')}
+                      {safeFormat(workOrder.started_at, 'dd/MM/yyyy HH:mm')}
                     </p>
                   </div>
                 )}
@@ -273,7 +273,7 @@ export default function QualityCheck() {
                   <div>
                     <p style={{ color: 'var(--text-secondary)' }}>Fin travaux</p>
                     <p className="font-semibold" style={{ color: 'var(--text-primary)' }}>
-                      {format(new Date(workOrder.completed_at), 'dd/MM/yyyy HH:mm')}
+                      {safeFormat(workOrder.completed_at, 'dd/MM/yyyy HH:mm')}
                     </p>
                   </div>
                 )}

@@ -2,7 +2,7 @@ import React from 'react';
 import { X, CheckCircle, Clock, AlertCircle, RefreshCw, Trash2, WifiOff } from 'lucide-react';
 import { OfflineTicket } from '../../services/offlineStore';
 import { offlineSyncService } from '../../services/offlineSync';
-import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 import { formatCurrency } from '../../utils/formatCurrency';
 
@@ -96,7 +96,7 @@ export default function OfflineQueue({ tickets, syncing, isOnline, onClose, onSy
                       <span>{ticket.scheduleSnapshot.route_name}</span>
                       <span>·</span>
                       <span>
-                        {format(new Date(ticket.scheduleSnapshot.departure_datetime), 'dd/MM/yyyy HH:mm', { locale: fr })}
+                        {safeFormat(ticket.scheduleSnapshot.departure_datetime, 'dd/MM/yyyy HH:mm', { locale: fr })}
                       </span>
                       <span>·</span>
                       <span>{ticket.totalSeats} place{ticket.totalSeats > 1 ? 's' : ''}</span>
@@ -107,10 +107,10 @@ export default function OfflineQueue({ tickets, syncing, isOnline, onClose, onSy
                     </div>
 
                     <div className="mt-1 flex items-center gap-2 text-xs" style={{ color: 'var(--text-muted)' }}>
-                      <span>Sauvegardé le {format(new Date(ticket.createdAt), 'dd/MM HH:mm', { locale: fr })}</span>
+                      <span>Sauvegardé le {safeFormat(ticket.createdAt, 'dd/MM HH:mm', { locale: fr })}</span>
                       {ticket.syncedAt && (
                         <span className="text-green-600">
-                          · Sync {format(new Date(ticket.syncedAt), 'HH:mm')}
+                          · Sync {safeFormat(ticket.syncedAt, 'HH:mm')}
                         </span>
                       )}
                     </div>

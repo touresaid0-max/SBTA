@@ -8,7 +8,8 @@ import { Truck, Plus, Search, X, AlertTriangle, User, Banknote, CreditCard as Ed
 import { uuidV4 } from '@/utils/uuid';
 import { cleanMultiline, TEXT_LIMITS } from '@/utils/textInput';
 import { checkAmounts, AMOUNT_RULES } from '@/utils/amountLimits';
-import { format, startOfMonth, endOfMonth, startOfWeek, endOfWeek, parseISO } from 'date-fns';
+import { format, startOfMonth, endOfMonth, startOfWeek, endOfWeek } from 'date-fns';
+import { safeFormatISO } from '@/utils/safeFormat';
 import { formatCurrency, formatNumber } from '../../utils/formatCurrency';
 import ExportButton from '../../components/shared/ExportButton';
 import { useLatestRequest } from '@/hooks/useLatestRequest';
@@ -670,8 +671,8 @@ export default function Convoys() {
   const exportExcel = async () => {
     const { utils, writeFile } = await import('xlsx');
     const rows = filteredConvoys.map(c => ({
-      'Date': format(parseISO(c.departure_datetime || c.created_at), 'dd/MM/yyyy'),
-      'Heure': format(parseISO(c.departure_datetime || c.created_at), 'HH:mm'),
+      'Date': safeFormatISO(c.departure_datetime || c.created_at, 'dd/MM/yyyy'),
+      'Heure': safeFormatISO(c.departure_datetime || c.created_at, 'HH:mm'),
       'Ligne': `${c.origin_city} → ${c.destination_city}`,
       'Bus': c.bus_registration,
       'Société': c.company_name,
@@ -854,7 +855,7 @@ export default function Convoys() {
                   return (
                     <tr key={c.id} className="hover:opacity-80 transition-opacity">
                       <td className="px-3 py-2.5 whitespace-nowrap font-medium" style={{ color: 'var(--text-primary)' }}>
-                        {format(parseISO(c.departure_datetime || c.created_at), 'dd/MM HH:mm')}
+                        {safeFormatISO(c.departure_datetime || c.created_at, 'dd/MM HH:mm')}
                       </td>
                       <td className="px-3 py-2.5 whitespace-nowrap" style={{ color: 'var(--text-primary)' }}>
                         {c.origin_city} → {c.destination_city}

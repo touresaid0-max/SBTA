@@ -5,7 +5,7 @@ import {
   CheckCircle, XCircle, AlertTriangle, ArrowLeft,
   Wrench, Bus, User, Calendar, DollarSign, Package
 } from 'lucide-react';
-import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { useParams, useNavigate } from 'react-router-dom';
 import { formatCurrency } from '../../utils/formatCurrency';
 
@@ -228,7 +228,7 @@ export default function WorkOrderDetail() {
               {workOrder.work_order_number}
             </h1>
             <p style={{ color: 'var(--text-secondary)' }}>
-              Créé le {format(new Date(workOrder.created_at), 'dd/MM/yyyy à HH:mm')}
+              Créé le {safeFormat(workOrder.created_at, 'dd/MM/yyyy à HH:mm')}
             </p>
           </div>
           <span className="px-4 py-2 rounded-full font-semibold text-sm"
@@ -288,7 +288,7 @@ export default function WorkOrderDetail() {
                       <Calendar className="w-3.5 h-3.5" style={{ color: 'var(--text-secondary)' }} />
                       <span style={{ color: 'var(--text-secondary)' }}>Démarré le</span>
                     </div>
-                    <p className="font-semibold">{format(new Date(workOrder.started_at), 'dd/MM/yyyy HH:mm')}</p>
+                    <p className="font-semibold">{safeFormat(workOrder.started_at, 'dd/MM/yyyy HH:mm')}</p>
                   </div>
                 )}
                 {workOrder.completed_at && (
@@ -297,7 +297,7 @@ export default function WorkOrderDetail() {
                       <Calendar className="w-3.5 h-3.5" style={{ color: 'var(--text-secondary)' }} />
                       <span style={{ color: 'var(--text-secondary)' }}>Terminé le</span>
                     </div>
-                    <p className="font-semibold">{format(new Date(workOrder.completed_at), 'dd/MM/yyyy HH:mm')}</p>
+                    <p className="font-semibold">{safeFormat(workOrder.completed_at, 'dd/MM/yyyy HH:mm')}</p>
                   </div>
                 )}
               </div>

@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { supabase } from '../../services/supabase';
 import toast from 'react-hot-toast';
 import { Plus, Eye, Trash2, Package, CheckCircle } from 'lucide-react';
-import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { useNavigate } from 'react-router-dom';
 import { formatCurrency } from '../../utils/formatCurrency';
 import { PURCHASE_ORDER_STATUS, statusInfo } from '../../services/purchaseOrders';
@@ -168,14 +168,14 @@ export default function PurchaseOrders() {
                       </p>
                     </td>
                     <td className="p-4">
-                      <p className="text-sm">{format(new Date(po.created_at), 'dd/MM/yyyy')}</p>
+                      <p className="text-sm">{safeFormat(po.created_at, 'dd/MM/yyyy')}</p>
                       <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                        {format(new Date(po.created_at), 'HH:mm')}
+                        {safeFormat(po.created_at, 'HH:mm')}
                       </p>
                     </td>
                     <td className="p-4">
                       {po.expected_delivery_date ? (
-                        <p className="text-sm">{format(new Date(po.expected_delivery_date), 'dd/MM/yyyy')}</p>
+                        <p className="text-sm">{safeFormat(po.expected_delivery_date, 'dd/MM/yyyy')}</p>
                       ) : (
                         <span className="text-sm" style={{ color: 'var(--text-secondary)' }}>-</span>
                       )}

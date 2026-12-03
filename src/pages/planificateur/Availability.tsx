@@ -8,6 +8,7 @@ import {
   ChevronDown, ChevronUp, MapPin, ArrowRight
 } from 'lucide-react';
 import { format, startOfDay, endOfDay, startOfWeek, endOfWeek } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 import {
   MAX_DAILY_HOURS,
@@ -568,7 +569,7 @@ export default function Availability() {
                             {bus.todayTrips.length > 0 ? (
                               <div className="mt-3 space-y-2">
                                 <p className="text-xs font-semibold uppercase tracking-wider mb-2" style={{ color: 'var(--text-secondary)' }}>
-                                  Voyages du {format(new Date(selectedDate + 'T00:00:00'), 'dd MMMM yyyy', { locale: fr })}
+                                  Voyages du {safeFormat(selectedDate + 'T00:00:00', 'dd MMMM yyyy', { locale: fr })}
                                 </p>
                                 {bus.todayTrips.map(trip => (
                                   <div key={trip.id} className="p-3 rounded-lg" style={{ backgroundColor: 'var(--neutral-50, #F9FAFB)' }}>
@@ -581,9 +582,9 @@ export default function Availability() {
                                     <div className="flex items-center gap-4 text-xs" style={{ color: 'var(--text-secondary)' }}>
                                       <span className="flex items-center gap-1">
                                         <Clock className="w-3 h-3" />
-                                        {format(new Date(trip.departure_datetime), 'HH:mm')}
+                                        {safeFormat(trip.departure_datetime, 'HH:mm')}
                                         <ArrowRight className="w-3 h-3" />
-                                        {format(new Date(trip.arrival_datetime), 'HH:mm')}
+                                        {safeFormat(trip.arrival_datetime, 'HH:mm')}
                                       </span>
                                       {trip.departure_station && (
                                         <span className="flex items-center gap-1">
@@ -611,7 +612,7 @@ export default function Availability() {
                               <div className="mt-3 p-3 rounded-lg border" style={{ borderColor: 'var(--primary)', borderStyle: 'dashed', backgroundColor: 'var(--primary-light, #E8F5E9)' }}>
                                 <p className="text-xs font-semibold mb-1" style={{ color: 'var(--primary)' }}>Prochain voyage</p>
                                 <p className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
-                                  {bus.nextTrip.route_name} — {format(new Date(bus.nextTrip.departure_datetime), 'dd/MM a HH:mm', { locale: fr })}
+                                  {bus.nextTrip.route_name} — {safeFormat(bus.nextTrip.departure_datetime, 'dd/MM a HH:mm', { locale: fr })}
                                 </p>
                               </div>
                             )}
@@ -776,7 +777,7 @@ export default function Availability() {
                             {driver.todayTrips.length > 0 ? (
                               <div className="mt-3 space-y-2">
                                 <p className="text-xs font-semibold uppercase tracking-wider mb-2" style={{ color: 'var(--text-secondary)' }}>
-                                  Voyages du {format(new Date(selectedDate + 'T00:00:00'), 'dd MMMM yyyy', { locale: fr })}
+                                  Voyages du {safeFormat(selectedDate + 'T00:00:00', 'dd MMMM yyyy', { locale: fr })}
                                 </p>
                                 {driver.todayTrips.map(trip => (
                                   <div key={trip.id} className="p-3 rounded-lg" style={{ backgroundColor: 'var(--neutral-50, #F9FAFB)' }}>
@@ -789,9 +790,9 @@ export default function Availability() {
                                     <div className="flex items-center gap-4 text-xs" style={{ color: 'var(--text-secondary)' }}>
                                       <span className="flex items-center gap-1">
                                         <Clock className="w-3 h-3" />
-                                        {format(new Date(trip.departure_datetime), 'HH:mm')}
+                                        {safeFormat(trip.departure_datetime, 'HH:mm')}
                                         <ArrowRight className="w-3 h-3" />
-                                        {format(new Date(trip.arrival_datetime), 'HH:mm')}
+                                        {safeFormat(trip.arrival_datetime, 'HH:mm')}
                                       </span>
                                       {trip.departure_station && (
                                         <span className="flex items-center gap-1">
@@ -816,7 +817,7 @@ export default function Availability() {
                               <div className="mt-3 p-3 rounded-lg border" style={{ borderColor: 'var(--primary)', borderStyle: 'dashed', backgroundColor: 'var(--primary-light, #E8F5E9)' }}>
                                 <p className="text-xs font-semibold mb-1" style={{ color: 'var(--primary)' }}>Prochain voyage</p>
                                 <p className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
-                                  {driver.nextTrip.route_name} — {format(new Date(driver.nextTrip.departure_datetime), 'dd/MM a HH:mm', { locale: fr })}
+                                  {driver.nextTrip.route_name} — {safeFormat(driver.nextTrip.departure_datetime, 'dd/MM a HH:mm', { locale: fr })}
                                   {driver.nextTrip.driver_name && ` — ${driver.nextTrip.driver_name}`}
                                 </p>
                               </div>

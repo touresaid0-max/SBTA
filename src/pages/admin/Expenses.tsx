@@ -3,6 +3,7 @@ import { supabase } from '../../services/supabase';
 import toast from 'react-hot-toast';
 import { Plus, CreditCard as Edit2, Trash2, Search, FileText, AlertTriangle, Calendar, DollarSign } from 'lucide-react';
 import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { formatCurrency } from '../../utils/formatCurrency';
 
 interface Expense {
@@ -376,7 +377,7 @@ export default function Expenses() {
                   return (
                     <tr key={expense.id} className="border-t hover:bg-gray-50">
                       <td className="p-4">
-                        <p className="text-sm">{format(new Date(expense.expense_date), 'dd/MM/yyyy')}</p>
+                        <p className="text-sm">{safeFormat(expense.expense_date, 'dd/MM/yyyy')}</p>
                       </td>
                       <td className="p-4">
                         <p className="font-semibold">{expense.buses.registration_number}</p>
@@ -405,7 +406,7 @@ export default function Expenses() {
                       <td className="p-4">
                         {expense.expiry_date ? (
                           <div>
-                            <p className="text-sm mb-1">{format(new Date(expense.expiry_date), 'dd/MM/yyyy')}</p>
+                            <p className="text-sm mb-1">{safeFormat(expense.expiry_date, 'dd/MM/yyyy')}</p>
                             {expiryAlert}
                           </div>
                         ) : (
@@ -548,7 +549,7 @@ export default function Expenses() {
                       <option value="">Aucun</option>
                       {schedules.map(schedule => (
                         <option key={schedule.id} value={schedule.id}>
-                          {schedule.route_name} - {format(new Date(schedule.departure_datetime), 'dd/MM/yyyy HH:mm')}
+                          {schedule.route_name} - {safeFormat(schedule.departure_datetime, 'dd/MM/yyyy HH:mm')}
                         </option>
                       ))}
                     </select>

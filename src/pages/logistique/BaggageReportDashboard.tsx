@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { supabase } from '../../services/supabase';
 import { formatCurrency } from '../../utils/formatCurrency';
-import { format, startOfDay, endOfDay, startOfWeek, endOfWeek, startOfMonth, endOfMonth, startOfYear, endOfYear, subMonths } from 'date-fns';
+import { format, startOfDay, endOfDay, startOfMonth, endOfMonth, startOfYear, endOfYear, subMonths } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 import {
   Calendar, Filter, Download, Printer, Building2, TrendingUp,
@@ -208,7 +209,7 @@ export default function BaggageReportDashboard() {
         ['Gare', 'Date', 'Recettes bagages', 'Nombre bagages', 'Total dépenses', 'Solde', 'Statut'],
         ...reports.map(r => [
           r.station_name,
-          format(new Date(r.report_date), 'dd/MM/yyyy'),
+          safeFormat(r.report_date, 'dd/MM/yyyy'),
           r.baggage_revenue,
           r.baggage_count,
           r.total_expenses,
@@ -245,7 +246,7 @@ export default function BaggageReportDashboard() {
         bags.forEach(b => {
           detailData.push([
             r.station_name,
-            format(new Date(r.report_date), 'dd/MM/yyyy'),
+            safeFormat(r.report_date, 'dd/MM/yyyy'),
             b.baggage_number, b.destination, b.owner_name,
             b.has_ticket ? 'Avec ticket' : 'Sans siège',
             b.price,
@@ -327,7 +328,7 @@ export default function BaggageReportDashboard() {
             ${reports.length === 0 ? '<tr><td colspan="7" style="text-align:center;">Aucun rapport pour cette période</td></tr>' : reports.map(r => `
               <tr>
                 <td>${r.station_name}</td>
-                <td>${format(new Date(r.report_date), 'dd/MM/yyyy')}</td>
+                <td>${safeFormat(r.report_date, 'dd/MM/yyyy')}</td>
                 <td class="right">${formatCurrency(r.baggage_revenue)}</td>
                 <td>${r.baggage_count}</td>
                 <td class="right">${formatCurrency(r.total_expenses)}</td>
@@ -534,7 +535,7 @@ export default function BaggageReportDashboard() {
                         {r.station_name}
                       </td>
                       <td className="px-4 py-3 text-sm" style={{ color: 'var(--text-secondary)' }}>
-                        {format(new Date(r.report_date), 'dd/MM/yyyy', { locale: fr })}
+                        {safeFormat(r.report_date, 'dd/MM/yyyy', { locale: fr })}
                       </td>
                       <td className="px-4 py-3 text-sm font-bold text-right" style={{ color: 'var(--success, #16a34a)' }}>{formatCurrency(r.baggage_revenue)}</td>
                       <td className="px-4 py-3 text-sm text-center" style={{ color: 'var(--text-secondary)' }}>{r.baggage_count}</td>

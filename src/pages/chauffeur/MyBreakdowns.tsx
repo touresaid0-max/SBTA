@@ -4,7 +4,7 @@ import { useAuthStore } from '../../store/authStore';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { AlertTriangle, Plus, MapPin, Calendar, ChevronDown, ChevronUp, Bus, Image } from 'lucide-react';
-import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 
 interface BreakdownReport {
@@ -200,7 +200,7 @@ export default function MyBreakdowns() {
 
                         <span className="flex items-center gap-1 text-xs" style={{ color: 'var(--text-secondary)' }}>
                           <Calendar className="w-3 h-3" />
-                          {format(new Date(report.reported_at), 'dd MMM yyyy, HH:mm', { locale: fr })}
+                          {safeFormat(report.reported_at, 'dd MMM yyyy, HH:mm', { locale: fr })}
                         </span>
 
                         {report.buses && (

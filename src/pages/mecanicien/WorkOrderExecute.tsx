@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { supabase } from '../../services/supabase';
 import toast from 'react-hot-toast';
 import { Play, Square, Plus, Trash2, CheckCircle, ArrowLeft, Clock } from 'lucide-react';
-import { format, differenceInMinutes } from 'date-fns';
+import { differenceInMinutes } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { useParams, useNavigate } from 'react-router-dom';
 import { formatCurrency } from '../../utils/formatCurrency';
 
@@ -314,14 +315,14 @@ export default function WorkOrderExecute() {
                   <div>
                     <p style={{ color: 'var(--text-secondary)' }}>Début des travaux</p>
                     <p className="font-semibold" style={{ color: 'var(--text-primary)' }}>
-                      {format(new Date(workOrder.started_at!), 'dd/MM/yyyy à HH:mm')}
+                      {safeFormat(workOrder.started_at!, 'dd/MM/yyyy à HH:mm')}
                     </p>
                   </div>
                   {isCompleted && workOrder.completed_at && (
                     <div>
                       <p style={{ color: 'var(--text-secondary)' }}>Fin des travaux</p>
                       <p className="font-semibold" style={{ color: 'var(--text-primary)' }}>
-                        {format(new Date(workOrder.completed_at), 'dd/MM/yyyy à HH:mm')}
+                        {safeFormat(workOrder.completed_at, 'dd/MM/yyyy à HH:mm')}
                       </p>
                     </div>
                   )}

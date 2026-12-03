@@ -3,6 +3,7 @@ import { supabase } from '../../services/supabase';
 import { createRefreshScheduler } from '../../utils/realtimeRefresh';
 import { useAuthStore } from '../../store/authStore';
 import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { withCreationTime } from '../../utils/departureTime';
 import { fr } from 'date-fns/locale';
 import { Link } from 'react-router-dom';
@@ -599,7 +600,7 @@ export default function ChefGareDashboard() {
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-bold text-[#1E293B] text-sm">
-                        {format(new Date(alert.departure_datetime), 'HH:mm')}
+                        {safeFormat(alert.departure_datetime, 'HH:mm')}
                       </span>
                       <span className="text-sm text-[#374151] font-medium truncate">
                         {alert.route_name}
@@ -682,7 +683,7 @@ export default function ChefGareDashboard() {
                 <div key={sched.id} className="px-6 py-4 flex items-center gap-4">
                   <div className="text-center w-16 flex-shrink-0">
                     <p className="text-xl font-black tabular-nums" style={{ color: 'var(--text-primary)' }}>
-                      {format(new Date(sched.departure_datetime), 'HH:mm')}
+                      {safeFormat(sched.departure_datetime, 'HH:mm')}
                     </p>
                     {sched.auto_time && (
                       <p className="text-[10px] font-semibold" style={{ color: 'var(--text-muted)' }}>heure auto</p>

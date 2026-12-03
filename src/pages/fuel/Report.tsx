@@ -3,6 +3,7 @@ import { supabase } from '../../services/supabase';
 import toast from 'react-hot-toast';
 import { Fuel, TrendingUp, AlertTriangle, Download, RefreshCw } from 'lucide-react';
 import { format, startOfMonth, endOfMonth } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { formatCurrency } from '../../utils/formatCurrency';
 import { BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import { calculateVariancePercent } from '../../utils/fuelAnomaly';
@@ -126,7 +127,7 @@ export default function FuelReport() {
   const monthlyData = vouchers
     .filter(v => v.actual_amount)
     .reduce((acc, v) => {
-      const month = format(new Date(v.created_at), 'MMM yyyy');
+      const month = safeFormat(v.created_at, 'MMM yyyy');
       if (!acc[month]) {
         acc[month] = { month, total: 0, volume: 0 };
       }
@@ -155,7 +156,7 @@ export default function FuelReport() {
     doc.text('RAPPORT DE RAVITAILLEMENT', 105, 35, { align: 'center' });
 
     doc.setFontSize(10);
-    doc.text(`Période: ${format(new Date(dateRange.start), 'dd/MM/yyyy')} - ${format(new Date(dateRange.end), 'dd/MM/yyyy')}`, 105, 45, { align: 'center' });
+    doc.text(`Période: ${safeFormat(dateRange.start, 'dd/MM/yyyy')} - ${safeFormat(dateRange.end, 'dd/MM/yyyy')}`, 105, 45, { align: 'center' });
 
     doc.setFontSize(12);
     doc.setTextColor(11, 116, 57);
@@ -180,7 +181,7 @@ export default function FuelReport() {
       if (yPos > 270) return;
 
       const variance = calculateVariancePercent(voucher.estimated_amount, voucher.actual_amount || 0);
-      const line = `${format(new Date(voucher.created_at), 'dd/MM')} | ${voucher.buses.registration_number} | ${voucher.drivers.profiles.first_name} ${voucher.drivers.profiles.last_name} | ${voucher.fuel_station} | ${voucher.actual_liters}L | ${formatCurrency(voucher.actual_amount || 0)} | ${variance > 0 ? '+' : ''}${variance.toFixed(1)}%`;
+      const line = `${safeFormat(voucher.created_at, 'dd/MM')} | ${voucher.buses.registration_number} | ${voucher.drivers.profiles.first_name} ${voucher.drivers.profiles.last_name} | ${voucher.fuel_station} | ${voucher.actual_liters}L | ${formatCurrency(voucher.actual_amount || 0)} | ${variance > 0 ? '+' : ''}${variance.toFixed(1)}%`;
 
       doc.text(line, 20, yPos);
       yPos += 5;
@@ -394,7 +395,7 @@ export default function FuelReport() {
                     return (
                       <tr key={voucher.id} className="border-t hover:bg-gray-50">
                         <td className="p-4">
-                          <p className="text-sm">{format(new Date(voucher.created_at), 'dd/MM/yyyy')}</p>
+                          <p className="text-sm">{safeFormat(voucher.created_at, 'dd/MM/yyyy')}</p>
                         </td>
                         <td className="p-4">
                           <p className="font-semibold">{voucher.buses.registration_number}</p>
@@ -479,7 +480,7 @@ export default function FuelReport() {
                             <p className="font-mono font-semibold">{voucher.voucher_number}</p>
                           </td>
                           <td className="p-4">
-                            <p className="text-sm">{format(new Date(voucher.created_at), 'dd/MM/yyyy')}</p>
+                            <p className="text-sm">{safeFormat(voucher.created_at, 'dd/MM/yyyy')}</p>
                           </td>
                           <td className="p-4">
                             <p className="font-semibold">{voucher.buses.registration_number}</p>

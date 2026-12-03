@@ -6,6 +6,7 @@ import {
   CartesianGrid, Legend, Cell, AreaChart, Area, PieChart, Pie,
 } from 'recharts';
 import { format, startOfWeek, startOfMonth, startOfQuarter, startOfYear, subMonths } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
@@ -345,7 +346,7 @@ export default function DAFConsolidatedReport() {
   const ebeSeries = series
     .filter((_, i, arr) => arr.length <= 90 || i % Math.ceil(arr.length / 90) === 0)
     .map(d => ({
-      date: format(new Date(d.day + 'T00:00:00'), 'dd/MM', { locale: fr }),
+      date: safeFormat(d.day + 'T00:00:00', 'dd/MM', { locale: fr }),
       EBE: d.revenue - d.expenses,
     }));
 

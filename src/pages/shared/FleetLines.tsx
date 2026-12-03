@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Bus, Route as RouteIcon, Search, RefreshCw, Loader2 } from 'lucide-react';
-import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { supabase } from '@/services/supabase';
 
 /**
@@ -145,7 +145,7 @@ export default function FleetLines() {
 
   const th = 'px-3 py-2 text-left text-xs font-semibold whitespace-nowrap';
   const td = 'px-3 py-2.5 text-sm whitespace-nowrap';
-  const fmtDate = (iso: string) => format(new Date(iso), 'dd/MM HH:mm');
+  const fmtDate = (iso: string) => safeFormat(iso, 'dd/MM HH:mm');
 
   return (
     <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-4">

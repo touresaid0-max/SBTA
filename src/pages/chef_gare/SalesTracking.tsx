@@ -6,7 +6,8 @@ import toast from 'react-hot-toast';
 import Pagination from '../../components/pos/Pagination';
 import { usePagination } from '../../hooks/usePagination';
 import { Monitor, TrendingUp, TicketCheck, Banknote, RefreshCw, ChevronDown, ChevronUp, MapPin, Calendar, AlertTriangle } from 'lucide-react';
-import { format, startOfWeek, endOfWeek, startOfMonth, endOfMonth, startOfYear, endOfYear, subDays, parseISO, isWithinInterval } from 'date-fns';
+import { format, startOfWeek, endOfWeek, startOfMonth, endOfMonth, startOfYear, endOfYear, parseISO } from 'date-fns';
+import { safeFormat, safeFormatISO } from '@/utils/safeFormat';
 import { useLatestRequest } from '@/hooks/useLatestRequest';
 
 type Period = 'day' | 'week' | 'month' | 'year';
@@ -372,10 +373,10 @@ export default function ChefGareSalesTracking() {
                             <tr className="border-t hover:bg-gray-50 transition-colors"
                               style={{ borderColor: 'var(--border)' }}>
                               <td className="px-4 py-3 text-xs" style={{ color: 'var(--text-muted)' }}>
-                                {row.departure_date ? format(parseISO(row.departure_date), 'dd/MM') : '—'}
+                                {row.departure_date ? safeFormatISO(row.departure_date, 'dd/MM') : '—'}
                               </td>
                               <td className="px-4 py-3 font-medium" style={{ color: 'var(--text-primary)' }}>
-                                {format(new Date(row.departure_datetime), 'HH:mm')}
+                                {safeFormat(row.departure_datetime, 'HH:mm')}
                               </td>
                               <td className="px-4 py-3">
                                 <div className="flex items-center gap-1 text-xs" style={{ color: 'var(--text-secondary)' }}>
@@ -437,7 +438,7 @@ export default function ChefGareSalesTracking() {
                                     <div>
                                       <p className="text-xs font-medium mb-0.5" style={{ color: 'var(--text-muted)' }}>Arrivée prévue</p>
                                       <p style={{ color: 'var(--text-primary)' }}>
-                                        {row.arrival_datetime ? format(new Date(row.arrival_datetime), 'HH:mm') : '—'}
+                                        {row.arrival_datetime ? safeFormat(row.arrival_datetime, 'HH:mm') : '—'}
                                       </p>
                                     </div>
                                     <div>

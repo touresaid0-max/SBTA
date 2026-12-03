@@ -2,7 +2,8 @@ import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import {
   Download, Printer, Loader2, Filter, FileText, X, TrendingUp, TrendingDown,
 } from 'lucide-react'
-import { format, startOfWeek, startOfMonth, startOfYear, endOfWeek, endOfMonth, endOfYear } from 'date-fns'
+import { format, startOfWeek, startOfMonth, startOfYear, endOfWeek, endOfMonth, endOfYear } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale'
 import * as XLSX from 'xlsx'
 import html2canvas from 'html2canvas'
@@ -242,7 +243,7 @@ export default function RapportConsolide() {
             <h1 className="text-xl font-bold text-[#1a2a22]">Rapport financier consolidé</h1>
           </div>
           <p className="text-sm mt-1 text-[#6B7280]">
-            {PERIOD_LABELS[filters.periodId]} · du {format(new Date(from), 'dd/MM/yyyy', { locale: fr })} au {format(new Date(to), 'dd/MM/yyyy', { locale: fr })}
+            {PERIOD_LABELS[filters.periodId]} · du {safeFormat(from, 'dd/MM/yyyy', { locale: fr })} au {safeFormat(to, 'dd/MM/yyyy', { locale: fr })}
           </p>
         </div>
         <div className="flex gap-2">

@@ -8,7 +8,7 @@ import {
   Fuel, CheckCircle, XCircle, Eye, AlertTriangle,
   RefreshCw, Filter, X
 } from 'lucide-react';
-import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { formatCurrency } from '../../utils/formatCurrency';
 
 interface FuelVoucher {
@@ -275,9 +275,9 @@ export default function FuelVouchersValidation() {
                         <p className="font-mono font-semibold text-sm">{v.voucher_number}</p>
                       </td>
                       <td className="px-4 py-3">
-                        <p className="text-sm">{format(new Date(v.created_at), 'dd/MM/yyyy')}</p>
+                        <p className="text-sm">{safeFormat(v.created_at, 'dd/MM/yyyy')}</p>
                         <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                          {format(new Date(v.created_at), 'HH:mm')}
+                          {safeFormat(v.created_at, 'HH:mm')}
                         </p>
                       </td>
                       <td className="px-4 py-3">
@@ -354,7 +354,7 @@ export default function FuelVouchersValidation() {
               <div>
                 <h2 className="font-bold text-lg">{selectedVoucher.voucher_number}</h2>
                 <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-                  {format(new Date(selectedVoucher.created_at), 'dd/MM/yyyy à HH:mm')}
+                  {safeFormat(selectedVoucher.created_at, 'dd/MM/yyyy à HH:mm')}
                 </p>
               </div>
               <button
@@ -384,7 +384,7 @@ export default function FuelVouchersValidation() {
                     <p className="text-xs mb-1" style={{ color: 'var(--text-secondary)' }}>Voyage</p>
                     <p className="font-semibold">{selectedVoucher.schedule.route_name ?? '—'}</p>
                     <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                      Départ: {format(new Date(selectedVoucher.schedule.departure_datetime), 'dd/MM/yyyy HH:mm')}
+                      Départ: {safeFormat(selectedVoucher.schedule.departure_datetime, 'dd/MM/yyyy HH:mm')}
                     </p>
                   </div>
                 )}

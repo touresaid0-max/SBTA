@@ -3,6 +3,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '@/services/supabase';
 import { Download, Printer, Bus, RefreshCw, Filter } from 'lucide-react';
 import { format, subDays } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
 import { useLatestRequest } from '@/hooks/useLatestRequest';
@@ -117,7 +118,7 @@ export default function RamassageHistorique() {
   const exportExcel = () => {
     const wb = XLSX.utils.book_new();
     const sheetRows = rows.map(r => ({
-      'Date':              format(new Date(r.created_at), 'dd/MM/yyyy HH:mm'),
+      'Date':              safeFormat(r.created_at, 'dd/MM/yyyy HH:mm'),
       'N° Départ':         r.departure_number ?? '—',
       'Ligne':             ramassageRouteLabel(r.route_name),
       'Immatriculation':   r.bus_registration ?? '—',
@@ -313,7 +314,7 @@ export default function RamassageHistorique() {
                   return (
                     <tr key={r.id} className="border-t" style={{ borderColor: 'var(--border)' }}>
                       <td className="px-3 py-2.5 text-sm whitespace-nowrap" style={{ color: 'var(--text-primary)' }}>
-                        {format(new Date(r.created_at), 'dd/MM/yyyy')}
+                        {safeFormat(r.created_at, 'dd/MM/yyyy')}
                       </td>
                       <td className="px-3 py-2.5 text-sm font-bold" style={{ color: 'var(--text-primary)' }}>
                         {r.departure_number ?? '—'}

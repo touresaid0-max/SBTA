@@ -3,6 +3,7 @@ import { supabase } from '../../services/supabase';
 import toast from 'react-hot-toast';
 import { CalendarClock, RefreshCw, AlertTriangle, CheckCircle, Wrench, Plus, X } from 'lucide-react';
 import { format, addDays, parseISO, differenceInDays } from 'date-fns';
+import { safeFormatISO } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 
 interface BusMaintenance {
@@ -269,7 +270,7 @@ export default function GarageMaintenanceSchedule() {
                         </p>
                         {bus.last_maintenance_date && (
                           <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                            Dernière maintenance: {format(parseISO(bus.last_maintenance_date), 'dd/MM/yyyy')}
+                            Dernière maintenance: {safeFormatISO(bus.last_maintenance_date, 'dd/MM/yyyy')}
                           </p>
                         )}
                       </div>
@@ -285,7 +286,7 @@ export default function GarageMaintenanceSchedule() {
                       )}
                       {bus.next_maintenance_due && (
                         <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                          Échéance: {format(parseISO(bus.next_maintenance_due), 'dd/MM/yyyy')}
+                          Échéance: {safeFormatISO(bus.next_maintenance_due, 'dd/MM/yyyy')}
                         </p>
                       )}
                     </div>
@@ -340,7 +341,7 @@ export default function GarageMaintenanceSchedule() {
                 </div>
                 <div className="text-right flex-shrink-0">
                   <p className="font-bold" style={{ color: 'var(--text-primary)' }}>
-                    {format(parseISO(pm.scheduled_date), 'dd MMM yyyy', { locale: fr })}
+                    {safeFormatISO(pm.scheduled_date, 'dd MMM yyyy', { locale: fr })}
                   </p>
                   <span className="text-xs px-2 py-0.5 rounded-full font-medium"
                         style={{

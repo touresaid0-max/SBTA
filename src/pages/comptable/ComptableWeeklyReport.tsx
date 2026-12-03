@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { Printer, Download, ChevronLeft, ChevronRight, Calendar } from 'lucide-react'
-import { format, startOfWeek, endOfWeek, subWeeks } from 'date-fns'
+import { format, startOfWeek, endOfWeek, subWeeks } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale'
 import { supabase } from '@/services/supabase'
 import { useAuthStore } from '@/store/authStore'
@@ -99,7 +100,7 @@ export default function ComptableWeeklyReport() {
     ]
     for (const v of vehicles) {
       for (const [i, e] of v.expenses.entries()) {
-        rows.push([i === 0 ? v.reg : '', e.description, Number(e.amount), `${e.supplier ?? ''} — ${format(new Date(e.expense_date), 'dd/MM/yyyy', { locale: fr })}`])
+        rows.push([i === 0 ? v.reg : '', e.description, Number(e.amount), `${e.supplier ?? ''} — ${safeFormat(e.expense_date, 'dd/MM/yyyy', { locale: fr })}`])
       }
       rows.push(['', 'TOTAL VÉHICULE', v.total, ''])
       rows.push([])
@@ -190,7 +191,7 @@ export default function ComptableWeeklyReport() {
                           {new Intl.NumberFormat('fr-FR').format(Number(e.amount))}
                         </td>
                         <td className="px-3 py-2 text-xs hidden sm:table-cell" style={{ color: 'var(--text-muted)' }}>
-                          {[e.supplier, format(new Date(e.expense_date), 'dd/MM/yy', { locale: fr })].filter(Boolean).join(' — ')}
+                          {[e.supplier, safeFormat(e.expense_date, 'dd/MM/yy', { locale: fr })].filter(Boolean).join(' — ')}
                         </td>
                       </tr>
                     ))}

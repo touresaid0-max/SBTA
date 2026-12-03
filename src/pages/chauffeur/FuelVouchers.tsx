@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { supabase } from '../../services/supabase';
 import toast from 'react-hot-toast';
 import { Fuel, Camera, Upload, CheckCircle, Clock, XCircle, AlertCircle } from 'lucide-react';
-import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 import { formatCurrency } from '../../utils/formatCurrency';
 import { useAuthStore } from '../../store/authStore';
@@ -245,7 +245,7 @@ export default function FuelVouchers() {
                       <div>
                         <p className="font-bold text-lg">{voucher.voucher_number}</p>
                         <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-                          {format(new Date(voucher.created_at), 'd MMM yyyy', { locale: fr })}
+                          {safeFormat(voucher.created_at, 'd MMM yyyy', { locale: fr })}
                         </p>
                       </div>
                     </div>
@@ -265,7 +265,7 @@ export default function FuelVouchers() {
                       </p>
                       {voucher.schedules?.departure_datetime && (
                         <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                          {format(new Date(voucher.schedules.departure_datetime), 'dd/MM/yyyy HH:mm')}
+                          {safeFormat(voucher.schedules.departure_datetime, 'dd/MM/yyyy HH:mm')}
                         </p>
                       )}
                     </div>

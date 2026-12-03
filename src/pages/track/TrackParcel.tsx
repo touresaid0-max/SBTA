@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { Package, MapPin, CheckCircle2, Clock, Truck, PackageCheck, Search, ArrowRight, ArrowLeft } from 'lucide-react'
-import { format } from 'date-fns'
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale'
 import { supabase } from '@/services/supabase'
 import { fetchTrackingEvents } from '@/services/parcel.service'
@@ -194,7 +194,7 @@ export default function TrackParcel() {
                           <div className="flex items-center justify-between">
                             <span className="text-sm font-semibold" style={{ color: esc.color }}>{evt.description}</span>
                             <span className="text-xs" style={{ color: '#9CA3AF' }}>
-                              {format(new Date(evt.event_at), 'dd/MM HH:mm', { locale: fr })}
+                              {safeFormat(evt.event_at, 'dd/MM HH:mm', { locale: fr })}
                             </span>
                           </div>
                           {evt.location && <p className="text-xs mt-0.5" style={{ color: '#6B7280' }}>{evt.location}</p>}

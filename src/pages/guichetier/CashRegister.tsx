@@ -7,6 +7,7 @@ import {
   Luggage, Printer, Ticket,
 } from 'lucide-react';
 import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 import { formatCurrency } from '../../utils/formatCurrency';
 import jsPDF from 'jspdf';
@@ -326,7 +327,7 @@ export default function CashRegister() {
 
     doc.setFontSize(11);
     doc.setTextColor(80, 80, 80);
-    doc.text(`Date : ${format(new Date(selectedDate), 'dd MMMM yyyy', { locale: fr })}`, 20, 48);
+    doc.text(`Date : ${safeFormat(selectedDate, 'dd MMMM yyyy', { locale: fr })}`, 20, 48);
     doc.text(`Guichetier : ${user?.email ?? 'N/A'}`, 20, 56);
     doc.text(`Genere le : ${format(new Date(), 'dd/MM/yyyy a HH:mm')}`, 20, 64);
 
@@ -357,7 +358,7 @@ export default function CashRegister() {
       const route = getRouteLabel(t);
       const status = t.payment_status === 'payee' ? 'Paye' : 'En attente';
       doc.text(
-        `${format(new Date(t.created_at), 'HH:mm')}  ${t.booking_reference}  ${t.passenger_name}  ${route}  ${formatCurrency(Number(t.total_price))}  [${status}]`,
+        `${safeFormat(t.created_at, 'HH:mm')}  ${t.booking_reference}  ${t.passenger_name}  ${route}  ${formatCurrency(Number(t.total_price))}  [${status}]`,
         20,
         yPos
       );
@@ -375,7 +376,7 @@ export default function CashRegister() {
       baggageRows.forEach(b => {
         if (yPos > 272) return;
         doc.text(
-          `${format(new Date(b.created_at), 'HH:mm')}  ${b.baggage_number}  ${b.owner_name}  ${b.destination}  ${formatCurrency(b.price)}`,
+          `${safeFormat(b.created_at, 'HH:mm')}  ${b.baggage_number}  ${b.owner_name}  ${b.destination}  ${formatCurrency(b.price)}`,
           20,
           yPos
         );
@@ -555,7 +556,7 @@ export default function CashRegister() {
       <div className="bg-white rounded-xl border" style={{ borderColor: 'var(--neutral-200)' }}>
         <div className="p-6 border-b flex items-center justify-between" style={{ borderColor: 'var(--neutral-200)' }}>
           <h2 className="text-lg font-bold" style={{ color: 'var(--text-primary)' }}>
-            {activeTab === 'tickets' ? 'Transactions' : 'Bagages'} — {format(new Date(selectedDate), 'dd MMMM yyyy', { locale: fr })}
+            {activeTab === 'tickets' ? 'Transactions' : 'Bagages'} — {safeFormat(selectedDate, 'dd MMMM yyyy', { locale: fr })}
           </h2>
           <span className="text-sm" style={{ color: 'var(--text-secondary)' }}>
             {activeTab === 'tickets' ? transactions.length : baggageRows.length} {activeTab === 'tickets' ? 'transaction' : 'bagage'}{(activeTab === 'tickets' ? transactions.length : baggageRows.length) !== 1 ? 's' : ''}
@@ -602,7 +603,7 @@ export default function CashRegister() {
                       <td className="px-5 py-4">
                         <div className="flex items-center gap-1.5 text-sm" style={{ color: 'var(--text-secondary)' }}>
                           <Clock className="w-3.5 h-3.5" />
-                          {format(new Date(t.created_at), 'HH:mm')}
+                          {safeFormat(t.created_at, 'HH:mm')}
                         </div>
                       </td>
                       <td className="px-5 py-4">
@@ -636,7 +637,7 @@ export default function CashRegister() {
                       <td className="px-5 py-4">
                         <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
                           {t.schedule?.departure_datetime
-                            ? format(new Date(t.schedule.departure_datetime), 'dd/MM HH:mm')
+                            ? safeFormat(t.schedule.departure_datetime, 'dd/MM HH:mm')
                             : '\u2014'}
                         </p>
                       </td>
@@ -705,7 +706,7 @@ export default function CashRegister() {
                       <td className="px-5 py-4">
                         <div className="flex items-center gap-1.5 text-sm" style={{ color: 'var(--text-secondary)' }}>
                           <Clock className="w-3.5 h-3.5" />
-                          {format(new Date(b.created_at), 'HH:mm')}
+                          {safeFormat(b.created_at, 'HH:mm')}
                         </div>
                       </td>
                       <td className="px-5 py-4">

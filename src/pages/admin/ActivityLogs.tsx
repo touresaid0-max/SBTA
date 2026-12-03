@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Search, Filter, RefreshCw, Activity } from 'lucide-react';
 import { supabase } from '../../services/supabase';
-import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 import toast from 'react-hot-toast';
 
@@ -177,7 +177,7 @@ export default function ActivityLogs() {
                       )}
                     </div>
                     <span className="text-xs flex-shrink-0" style={{ color: 'var(--text-muted)' }}>
-                      {format(new Date(log.created_at), 'dd MMM yyyy HH:mm', { locale: fr })}
+                      {safeFormat(log.created_at, 'dd MMM yyyy HH:mm', { locale: fr })}
                     </span>
                   </div>
 
@@ -217,7 +217,7 @@ export default function ActivityLogs() {
                 { label: 'Utilisateur', value: getUserName(selectedLog) },
                 { label: 'Rôle', value: selectedLog.users?.role || '—' },
                 { label: 'Type de cible', value: selectedLog.target_type || '—' },
-                { label: 'Date', value: format(new Date(selectedLog.created_at), "dd MMMM yyyy 'à' HH:mm:ss", { locale: fr }) },
+                { label: 'Date', value: safeFormat(selectedLog.created_at, "dd MMMM yyyy 'à' HH:mm:ss", { locale: fr }) },
                 { label: 'IP', value: selectedLog.ip_address ? String(selectedLog.ip_address) : '—' },
                 { label: 'Description', value: selectedLog.description || '—' },
               ].map(({ label, value }) => (

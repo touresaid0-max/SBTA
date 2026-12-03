@@ -11,7 +11,7 @@ import {
 import PeriodFilter from '../../components/shared/PeriodFilter';
 import { PeriodFilter as PeriodType, getDateRangeFromPeriod } from '../../utils/reportHelpers';
 import { formatCurrency, formatNumber } from '../../utils/formatCurrency';
-import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import {
   AreaChart, Area, PieChart, Pie, BarChart, Bar, Cell,
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer
@@ -500,7 +500,7 @@ export default function AdminDashboard() {
                     <PaymentPill status={r.payment_status} />
                   </td>
                   <td className="px-6 py-3.5" style={{ color: 'var(--text-secondary)' }}>
-                    {format(new Date(r.created_at), 'dd/MM/yyyy HH:mm')}
+                    {safeFormat(r.created_at, 'dd/MM/yyyy HH:mm')}
                   </td>
                 </tr>
               ))}

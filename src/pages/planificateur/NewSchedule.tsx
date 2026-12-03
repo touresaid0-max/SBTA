@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { validateSchedule, getAvailableBuses, getAvailableDrivers, formatHours } from '../../services/scheduleValidation';
 import { addMinutes, format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 
 interface City {
   id: string;
@@ -642,7 +643,7 @@ export default function NewSchedule() {
               <span className="font-semibold">Heure d'arrivée estimée</span>
             </div>
             <p className="text-lg font-bold" style={{ color: 'var(--primary)' }}>
-              {formData.arrival_datetime ? format(new Date(formData.arrival_datetime), 'dd/MM/yyyy à HH:mm') : '—'}
+              {formData.arrival_datetime ? safeFormat(formData.arrival_datetime, 'dd/MM/yyyy à HH:mm') : '—'}
             </p>
             <p className="text-sm mt-1" style={{ color: 'var(--text-secondary)' }}>
               Durée du trajet : {formatHours(selectedRoute.estimated_duration_minutes / 60)}

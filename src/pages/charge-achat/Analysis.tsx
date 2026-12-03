@@ -4,7 +4,8 @@ import {
   PieChart, Pie, Cell, Tooltip, ResponsiveContainer,
   BarChart, Bar, XAxis, YAxis, CartesianGrid,
 } from 'recharts'
-import { format, startOfWeek, endOfWeek, subWeeks, startOfMonth, endOfMonth, subMonths } from 'date-fns'
+import { format, startOfWeek, endOfWeek, subWeeks, startOfMonth, endOfMonth, subMonths } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale'
 import { supabase } from '@/services/supabase'
 import type { VehicleExpense } from '@/types/chargeAchat.types'
@@ -139,7 +140,7 @@ export default function Analysis() {
 
   const periodLabel = (() => {
     const r = getRange()
-    return r.from && r.to ? `Du ${format(new Date(r.from), 'dd/MM/yyyy', { locale: fr })} au ${format(new Date(r.to), 'dd/MM/yyyy', { locale: fr })}` : '—'
+    return r.from && r.to ? `Du ${safeFormat(r.from, 'dd/MM/yyyy', { locale: fr })} au ${safeFormat(r.to, 'dd/MM/yyyy', { locale: fr })}` : '—'
   })()
 
   return (

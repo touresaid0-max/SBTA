@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { Calendar, MapPin, FileText, Fuel, AlertTriangle, Clock, Bus, ClipboardList } from 'lucide-react';
 import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 import { calculateDriverHours } from '../../utils/driverHoursCalc';
 import PerformanceBadge from '../../components/driver/PerformanceBadge';
@@ -157,10 +158,10 @@ export default function ChauffeurDashboard() {
                     <div>
                       <p className="text-xs mb-1 font-semibold uppercase tracking-wide" style={{ color: 'var(--text-secondary)' }}>DATE & HEURE</p>
                       <p className="text-xl font-bold">
-                        {format(new Date(nextTrip.departure_datetime), 'dd/MM/yyyy')}
+                        {safeFormat(nextTrip.departure_datetime, 'dd/MM/yyyy')}
                       </p>
                       <p className="text-3xl font-black" style={{ color: 'var(--primary)' }}>
-                        {format(new Date(nextTrip.departure_datetime), 'HH:mm')}
+                        {safeFormat(nextTrip.departure_datetime, 'HH:mm')}
                       </p>
                     </div>
                     <div>

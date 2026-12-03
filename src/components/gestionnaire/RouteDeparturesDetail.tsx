@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import * as XLSX from 'xlsx';
 import { AlertTriangle, CheckCircle2, Download, Loader2, Search, X } from 'lucide-react';
 import { usePagination } from '@/hooks/usePagination';
@@ -114,7 +115,7 @@ export default function RouteDeparturesDetail({ routeId, routeName, dateFrom, da
         <div>
           <p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Détail des {expectedTrips} voyages · {routeName}</p>
           <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-            Du {format(new Date(dateFrom + 'T00:00'), 'dd/MM/yyyy')} au {format(new Date(dateTo + 'T00:00'), 'dd/MM/yyyy')} · votre société uniquement
+            Du {safeFormat(dateFrom + 'T00:00', 'dd/MM/yyyy')} au {safeFormat(dateTo + 'T00:00', 'dd/MM/yyyy')} · votre société uniquement
           </p>
         </div>
         <div className="flex items-center gap-2">

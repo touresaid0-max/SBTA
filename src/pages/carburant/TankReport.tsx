@@ -6,10 +6,8 @@ import {
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../services/supabase'
 import { buildCompanyGroups, resolveCompanyIds, type CompanyWithHierarchy } from '../../utils/companyGroups'
-import {
-  format, startOfWeek, endOfWeek, startOfMonth, endOfMonth,
-  startOfYear, endOfYear, subDays,
-} from 'date-fns'
+import { format, startOfWeek, endOfWeek, startOfMonth, endOfMonth, startOfYear, endOfYear, subDays } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale'
 import toast from 'react-hot-toast'
 import * as XLSX from 'xlsx'
@@ -216,10 +214,10 @@ export default function TankReport() {
 
   const periodLabel = useMemo(() => {
     if (period === 'day')    return `le ${format(today, 'dd MMMM yyyy', { locale: fr })}`
-    if (period === 'week')   return `sem. du ${format(new Date(from + 'T00:00:00'), 'dd MMM', { locale: fr })} au ${format(new Date(to + 'T00:00:00'), 'dd MMM yyyy', { locale: fr })}`
+    if (period === 'week')   return `sem. du ${safeFormat(from + 'T00:00:00', 'dd MMM', { locale: fr })} au ${safeFormat(to + 'T00:00:00', 'dd MMM yyyy', { locale: fr })}`
     if (period === 'month')  return format(today, 'MMMM yyyy', { locale: fr })
     if (period === 'year')   return format(today, 'yyyy')
-    return `du ${format(new Date(from + 'T00:00:00'), 'dd MMM', { locale: fr })} au ${format(new Date(to + 'T00:00:00'), 'dd MMM yyyy', { locale: fr })}`
+    return `du ${safeFormat(from + 'T00:00:00', 'dd MMM', { locale: fr })} au ${safeFormat(to + 'T00:00:00', 'dd MMM yyyy', { locale: fr })}`
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [period, from, to])
 
@@ -238,7 +236,7 @@ export default function TankReport() {
       [],
       ['Date', 'Société', 'Cuve', 'Type carburant', 'Immatriculation', 'Qté (L)', 'Prix unit. moy.', 'Montant TTC', 'Date/heure'],
       ...filtered.map(r => [
-        format(new Date(r.enlevement_date + 'T00:00:00'), 'dd/MM/yyyy'),
+        safeFormat(r.enlevement_date + 'T00:00:00', 'dd/MM/yyyy'),
         r.company_name,
         r.tank_name,
         FUEL_LABELS[r.tank_fuel_type] ?? r.tank_fuel_type,
@@ -320,7 +318,7 @@ export default function TankReport() {
     filtered.forEach((r, idx) => {
       if (y > 195) { doc.addPage(); y = 14 }
       const cells = [
-        format(new Date(r.enlevement_date + 'T00:00:00'), 'dd/MM/yy'),
+        safeFormat(r.enlevement_date + 'T00:00:00', 'dd/MM/yy'),
         r.company_name,
         r.tank_name,
         FUEL_LABELS[r.tank_fuel_type] ?? r.tank_fuel_type,
@@ -605,7 +603,7 @@ export default function TankReport() {
                     className="border-b last:border-0 hover:bg-gray-50 transition-colors"
                     style={{ borderColor: 'var(--border)', backgroundColor: i % 2 === 0 ? 'transparent' : 'var(--bg-subtle)' }}>
                     <td className="px-4 py-3 whitespace-nowrap text-xs" style={{ color: 'var(--text-secondary)' }}>
-                      {format(new Date(r.enlevement_date + 'T00:00:00'), 'dd MMM yyyy', { locale: fr })}
+                      {safeFormat(r.enlevement_date + 'T00:00:00', 'dd MMM yyyy', { locale: fr })}
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">
                       <div className="flex items-center gap-1.5">
