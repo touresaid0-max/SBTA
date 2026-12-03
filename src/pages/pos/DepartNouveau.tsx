@@ -222,6 +222,11 @@ export default function POSDepartNouveau({ forceRamassage = false }: { forceRama
       setError('La date de départ ne peut pas être antérieure à la date du jour.');
       return;
     }
+    // A year typed with 5 digits (20269) was accepted and blanked the admin Planification page (03/12/2026)
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(departureDate) || departureDate > maxDateStr) {
+      setError(`Date de départ invalide : elle doit être au plus tard le ${maxDateStr.split('-').reverse().join('/')}.`);
+      return;
+    }
     setShowConfirm(true);
   };
 
@@ -313,6 +318,7 @@ export default function POSDepartNouveau({ forceRamassage = false }: { forceRama
   };
 
   const todayStr = trustedNowIso().split('T')[0];
+  const maxDateStr = `${Number(todayStr.slice(0, 4)) + 1}${todayStr.slice(4)}`;
 
   const fieldLabel = 'block text-xs font-bold mb-1.5';
   const fieldInput = 'w-full px-3 py-3 rounded-xl border-2 text-base outline-none transition-colors';
@@ -351,7 +357,7 @@ export default function POSDepartNouveau({ forceRamassage = false }: { forceRama
               <label className={fieldLabel} style={{ color: 'var(--text-secondary)' }}>
                 Date départ * {isLinked && <Lock className="w-3 h-3 inline ml-1" style={{ color: 'var(--text-muted)' }} />}
               </label>
-              <input type="date" value={departureDate} min={!isLinked ? todayStr : undefined} disabled={isLinked} onChange={e => setDepartureDate(e.target.value)} className={fieldInput} style={{ ...fieldStyle, cursor: isLinked ? 'not-allowed' : 'text', opacity: isLinked ? 0.7 : 1 }} onFocus={e => e.currentTarget.style.borderColor = 'var(--primary)'} onBlur={e => e.currentTarget.style.borderColor = 'var(--border)'} />
+              <input type="date" value={departureDate} min={!isLinked ? todayStr : undefined} max={!isLinked ? maxDateStr : undefined} disabled={isLinked} onChange={e => setDepartureDate(e.target.value)} className={fieldInput} style={{ ...fieldStyle, cursor: isLinked ? 'not-allowed' : 'text', opacity: isLinked ? 0.7 : 1 }} onFocus={e => e.currentTarget.style.borderColor = 'var(--primary)'} onBlur={e => e.currentTarget.style.borderColor = 'var(--border)'} />
             </div>
 
             {/* Heure */}

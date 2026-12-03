@@ -17,6 +17,13 @@ function toLocalDatetimeInput(iso: string): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+// One bad date in the base (e.g. a year typed as 20269) used to blank the whole page (03/12/2026)
+function safeFormat(value: string | null | undefined, pattern: string): string {
+  if (!value) return '—';
+  const d = new Date(value);
+  return isNaN(d.getTime()) ? 'Date invalide' : format(d, pattern);
+}
+
 interface RouteData {
   id: string;
   name: string;
@@ -828,7 +835,7 @@ export default function Schedules() {
                   <div className="flex flex-wrap items-center gap-3 p-3 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF]">
                     <Unlock className="w-5 h-5 text-[#2563EB] flex-shrink-0" />
                     <p className="flex-1 text-sm text-[#1E40AF] min-w-[200px]">
-                      Décloturé le {format(new Date(editingSchedule.admin_reactivated_at), 'dd/MM/yyyy à HH:mm')} : le guichet peut le modifier.
+                      Décloturé le {safeFormat(editingSchedule.admin_reactivated_at, 'dd/MM/yyyy à HH:mm')} : le guichet peut le modifier.
                     </p>
                     <button
                       type="button"
@@ -874,7 +881,7 @@ export default function Schedules() {
                                 <td className="px-3 py-2 text-xs font-semibold" style={{ color: st.color }}>{st.label}</td>
                                 <td className="px-3 py-2 text-xs text-[#64748B]">
                                   {c.users?.full_name ?? '—'}
-                                  <div>{format(new Date(c.created_at), 'dd/MM/yyyy HH:mm')}</div>
+                                  <div>{safeFormat(c.created_at, 'dd/MM/yyyy HH:mm')}</div>
                                 </td>
                               </tr>
                             );
@@ -927,7 +934,7 @@ export default function Schedules() {
                     {reactivateModal.action === 'reactivate' ? 'Décloturer le départ' : 'Clôturer le départ'}
                   </h3>
                   <p className="text-sm text-[#64748B]">
-                    {reactivateModal.schedule.routes?.name || 'N/A'} - {format(new Date(reactivateModal.schedule.departure_datetime), 'dd/MM/yyyy HH:mm')}
+                    {reactivateModal.schedule.routes?.name || 'N/A'} - {safeFormat(reactivateModal.schedule.departure_datetime, 'dd/MM/yyyy HH:mm')}
                   </p>
                 </div>
               </div>
@@ -1009,7 +1016,7 @@ export default function Schedules() {
                   <section>
                     <h4 className="text-sm font-bold text-[#1E293B] mb-1">
                       {historySince
-                        ? `Modifications depuis la réouverture du ${format(new Date(historySince), 'dd/MM/yyyy à HH:mm')}`
+                        ? `Modifications depuis la réouverture du ${safeFormat(historySince, 'dd/MM/yyyy à HH:mm')}`
                         : 'Modifications du départ'}
                     </h4>
                     <p className="text-xs text-[#64748B] mb-3">Départ, tickets, bagages et dépenses, du plus récent au plus ancien.</p>
@@ -1028,7 +1035,7 @@ export default function Schedules() {
                                   {TARGET_LABELS[entry.target_type] ?? entry.target_type} {actionLabel(entry)}
                                 </span>
                                 <span className="text-xs text-[#64748B]">par {entry.user_name}</span>
-                                <span className="ml-auto text-xs text-[#64748B]">{format(new Date(entry.created_at), 'dd/MM/yyyy HH:mm')}</span>
+                                <span className="ml-auto text-xs text-[#64748B]">{safeFormat(entry.created_at, 'dd/MM/yyyy HH:mm')}</span>
                               </div>
                               {lines.length > 0 && (
                                 <ul className="mt-1 text-xs text-[#475569] space-y-0.5">
@@ -1061,7 +1068,7 @@ export default function Schedules() {
                                 {log.action === 'reactivate' ? 'Déclôture' : 'Clôture'}
                               </span>
                               <span className="ml-auto text-xs text-[#64748B]">
-                                {format(new Date(log.performed_at), 'dd/MM/yyyy HH:mm')}
+                                {safeFormat(log.performed_at, 'dd/MM/yyyy HH:mm')}
                               </span>
                             </div>
                             <div className="text-xs text-[#64748B] space-y-1">
@@ -1137,20 +1144,20 @@ export default function Schedules() {
                       <Clock className="w-4 h-4" style={{ color: 'var(--text-secondary)' }} />
                       <div>
                         <div className="text-sm font-medium">
-                          {format(new Date(schedule.departure_datetime), 'HH:mm')}
+                          {safeFormat(schedule.departure_datetime, 'HH:mm')}
                         </div>
                         <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                          {format(new Date(schedule.departure_datetime), 'dd/MM/yyyy')}
+                          {safeFormat(schedule.departure_datetime, 'dd/MM/yyyy')}
                         </div>
                       </div>
                     </div>
                   </td>
                   <td className="p-4">
                     <div className="text-sm font-medium">
-                      {format(new Date(schedule.arrival_datetime), 'HH:mm')}
+                      {safeFormat(schedule.arrival_datetime, 'HH:mm')}
                     </div>
                     <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                      {format(new Date(schedule.arrival_datetime), 'dd/MM/yyyy')}
+                      {safeFormat(schedule.arrival_datetime, 'dd/MM/yyyy')}
                     </div>
                   </td>
                   <td className="p-4">
