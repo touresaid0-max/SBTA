@@ -8,6 +8,7 @@ import PeriodFilter from '../../components/shared/PeriodFilter';
 import { getDateRangeFromPeriod, PeriodFilter as PeriodType, exportToCSV } from '../../utils/reportHelpers';
 import { formatCurrency } from '../../utils/formatCurrency';
 import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 import jsPDF from 'jspdf';
 
@@ -16,7 +17,7 @@ const DETAIL_ROWS = 500;
 
 function toSaleRow(r: any) {
   return {
-    date: format(new Date(r.created_at), 'dd/MM/yyyy HH:mm'),
+    date: safeFormat(r.created_at, 'dd/MM/yyyy HH:mm'),
     route: r.schedule?.route_name || 'N/A',
     bus: r.schedule?.bus?.registration_number || 'N/A',
     class: r.seat_class || 'Standard',
@@ -140,7 +141,7 @@ export default function SalesReport() {
       });
 
       const chartData = (stats.revenue_by_day as { date: string; revenue: number }[]).map(d => ({
-        date: format(new Date(d.date), 'dd/MM', { locale: fr }),
+        date: safeFormat(d.date, 'dd/MM', { locale: fr }),
         revenus: Number(d.revenue)
       }));
 

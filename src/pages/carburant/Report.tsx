@@ -4,7 +4,8 @@ import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../services/supabase'
 import { useAuthStore } from '../../store/authStore'
 import { buildCompanyGroups, resolveCompanyIds, type CompanyWithHierarchy } from '../../utils/companyGroups'
-import { format } from 'date-fns'
+import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale'
 import toast from 'react-hot-toast'
 import * as XLSX from 'xlsx'
@@ -117,7 +118,7 @@ export default function CarburantReport() {
     const wsData = [
       ['Date', 'Immatriculation', 'Société', 'Station', 'Ville', 'Type', 'Litres', 'Prix unitaire', 'Montant total', 'Observations'],
       ...filtered.map(r => [
-        format(new Date(r.withdrawal_date + 'T00:00:00'), 'dd/MM/yyyy'),
+        safeFormat(r.withdrawal_date + 'T00:00:00', 'dd/MM/yyyy'),
         r.registration_number,
         companies.find(c => c.id === r.company_id)?.name ?? '—',
         r.station_name,
@@ -160,7 +161,7 @@ export default function CarburantReport() {
     doc.setFontSize(8)
     doc.setTextColor(100, 100, 100)
     doc.text(
-      `Période : ${format(new Date(dateFrom + 'T00:00:00'), 'dd/MM/yyyy')} — ${format(new Date(dateTo + 'T00:00:00'), 'dd/MM/yyyy')}  |  ${filtered.length} prélèvement(s)  |  ${fmtL(totalLiters)}  |  ${fmt(totalAmount)}`,
+      `Période : ${safeFormat(dateFrom + 'T00:00:00', 'dd/MM/yyyy')} — ${safeFormat(dateTo + 'T00:00:00', 'dd/MM/yyyy')}  |  ${filtered.length} prélèvement(s)  |  ${fmtL(totalLiters)}  |  ${fmt(totalAmount)}`,
       startX, y
     )
     y += 8
@@ -182,7 +183,7 @@ export default function CarburantReport() {
     filtered.forEach((r, idx) => {
       if (y > 190) { doc.addPage(); y = 10 }
       const cells = [
-        format(new Date(r.withdrawal_date + 'T00:00:00'), 'dd/MM/yyyy'),
+        safeFormat(r.withdrawal_date + 'T00:00:00', 'dd/MM/yyyy'),
         r.registration_number,
         companies.find(c => c.id === r.company_id)?.name ?? '—',
         r.station_name,
@@ -386,7 +387,7 @@ export default function CarburantReport() {
                     className="border-b last:border-0 hover:bg-gray-50 transition-colors"
                     style={{ borderColor: 'var(--border)', backgroundColor: i % 2 === 0 ? 'transparent' : 'var(--bg-subtle)' }}>
                     <td className="px-4 py-3 whitespace-nowrap text-xs" style={{ color: 'var(--text-secondary)' }}>
-                      {format(new Date(r.withdrawal_date + 'T00:00:00'), 'dd MMM yyyy', { locale: fr })}
+                      {safeFormat(r.withdrawal_date + 'T00:00:00', 'dd MMM yyyy', { locale: fr })}
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">
                       <div className="flex items-center gap-1.5">

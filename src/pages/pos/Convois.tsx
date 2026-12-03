@@ -7,7 +7,8 @@ import {
   Truck, Plus, Search, X, AlertTriangle, User, Banknote, Loader2,
   ChevronRight, RotateCcw, Receipt, Printer,
 } from 'lucide-react';
-import { format, parseISO, startOfWeek, endOfWeek, startOfMonth, endOfMonth } from 'date-fns';
+import { format, startOfWeek, endOfWeek, startOfMonth, endOfMonth } from 'date-fns';
+import { safeFormatISO } from '@/utils/safeFormat';
 import { formatCurrency, formatNumber } from '@/utils/formatCurrency';
 import { printConvoyBordereau, type PrintConvoyData } from '@/services/pos/printService';
 import { db } from '@/services/pos/db';
@@ -942,13 +943,13 @@ export default function POSConvois() {
                     return (
                       <tr key={c.id} className="hover:opacity-80 transition-opacity">
                         <td className="px-2 py-2.5 whitespace-nowrap font-medium" style={{ color: 'var(--text-primary)' }}>
-                          <span className="block">Aller : {format(parseISO(c.departure_datetime || c.created_at), 'dd/MM HH:mm')}</span>
+                          <span className="block">Aller : {safeFormatISO(c.departure_datetime || c.created_at, 'dd/MM HH:mm')}</span>
                           {c.pending && (
                             <span className="inline-block mt-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded" style={{ backgroundColor: '#FEF3C7', color: '#92400E' }}>
                               En attente d'envoi
                             </span>
                           )}
-                          {c.return_departure_datetime && <span className="block text-xs" style={{ color: 'var(--text-muted)' }}>Retour : {format(parseISO(c.return_departure_datetime), 'dd/MM HH:mm')}</span>}
+                          {c.return_departure_datetime && <span className="block text-xs" style={{ color: 'var(--text-muted)' }}>Retour : {safeFormatISO(c.return_departure_datetime, 'dd/MM HH:mm')}</span>}
                         </td>
                         <td className="px-2 py-2.5 whitespace-nowrap" style={{ color: 'var(--text-primary)' }}>
                           {c.destination_city}
@@ -982,7 +983,7 @@ export default function POSConvois() {
                               operationType="convoy"
                               operationId={c.id}
                               operationTable="convoys"
-                              operationReference={`Convoi ${c.destination_city} ${format(parseISO(c.departure_datetime || c.created_at), 'dd/MM HH:mm')}`}
+                              operationReference={`Convoi ${c.destination_city} ${safeFormatISO(c.departure_datetime || c.created_at, 'dd/MM HH:mm')}`}
                               operationSnapshot={c as unknown as Record<string, unknown>}
                               stationId={stationId}
                               stationName={stationName}

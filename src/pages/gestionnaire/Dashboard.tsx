@@ -7,10 +7,8 @@ import {
   BarChart2, Activity, Target,
 } from 'lucide-react';
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend } from 'recharts';
-import {
-  format, startOfWeek, endOfWeek, startOfMonth, endOfMonth,
-  startOfYear, endOfYear,
-} from 'date-fns';
+import { format, startOfWeek, endOfWeek, startOfMonth, endOfMonth, startOfYear, endOfYear } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 import { useLatestRequest } from '@/hooks/useLatestRequest';
 
@@ -156,7 +154,7 @@ export default function GestionnaireDashboard() {
   ].filter(e => e.value > 0) : [];
 
   const chartData = series.map(d => ({
-    date: format(new Date(d.day + 'T00:00:00'), 'dd/MM', { locale: fr }),
+    date: safeFormat(d.day + 'T00:00:00', 'dd/MM', { locale: fr }),
     Recettes: Number(d.revenue),
     Dépenses: Number(d.expenses),
   }));

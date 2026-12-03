@@ -4,6 +4,7 @@ import { createRefreshScheduler } from '../../utils/realtimeRefresh';
 import toast from 'react-hot-toast';
 import { FileText, Monitor, TicketCheck, Banknote, TrendingUp, RefreshCw, Printer, MapPin } from 'lucide-react';
 import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 import { useLatestRequest } from '@/hooks/useLatestRequest';
 
@@ -205,7 +206,7 @@ export default function ChefGareDailyReport() {
                   {reportData.stationName}
                 </h2>
                 <p className="text-sm mt-1" style={{ color: 'var(--text-secondary)' }}>
-                  {format(new Date(dateFilter), 'EEEE d MMMM yyyy', { locale: fr })}
+                  {safeFormat(dateFilter, 'EEEE d MMMM yyyy', { locale: fr })}
                 </p>
               </div>
               <div className="flex gap-6">

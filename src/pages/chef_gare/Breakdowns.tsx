@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { supabase } from '../../services/supabase';
 import { useAuthStore } from '../../store/authStore';
 import toast from 'react-hot-toast';
-import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 import {
   AlertTriangle, MapPin, Calendar, ChevronDown, ChevronUp,
@@ -318,7 +318,7 @@ export default function ChefGareBreakdowns() {
 
                         <span className="flex items-center gap-1 text-xs" style={{ color: 'var(--text-secondary)' }}>
                           <Calendar className="w-3 h-3" />
-                          {format(new Date(report.reported_at), 'dd MMM yyyy, HH:mm', { locale: fr })}
+                          {safeFormat(report.reported_at, 'dd MMM yyyy, HH:mm', { locale: fr })}
                         </span>
 
                         {report.bus && (
@@ -442,7 +442,7 @@ export default function ChefGareBreakdowns() {
                              style={{ color: 'var(--text-muted)' }}>Signalé le</p>
                           <div className="flex items-center gap-1.5 text-sm" style={{ color: 'var(--text-secondary)' }}>
                             <Clock className="w-3.5 h-3.5" />
-                            {format(new Date(report.reported_at), 'dd MMM yyyy à HH:mm', { locale: fr })}
+                            {safeFormat(report.reported_at, 'dd MMM yyyy à HH:mm', { locale: fr })}
                           </div>
                         </div>
                         {report.received_at && (
@@ -451,7 +451,7 @@ export default function ChefGareBreakdowns() {
                                style={{ color: 'var(--text-muted)' }}>Reçu le</p>
                             <div className="flex items-center gap-1.5 text-sm" style={{ color: '#059669' }}>
                               <CheckCircle className="w-3.5 h-3.5" />
-                              {format(new Date(report.received_at), 'dd MMM yyyy à HH:mm', { locale: fr })}
+                              {safeFormat(report.received_at, 'dd MMM yyyy à HH:mm', { locale: fr })}
                             </div>
                           </div>
                         )}

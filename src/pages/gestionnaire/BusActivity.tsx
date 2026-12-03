@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../../services/supabase';
 import { Bus, ChevronRight, Download, X } from 'lucide-react';
 import { format, subDays } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 import * as XLSX from 'xlsx';
 import { useLatestRequest } from '@/hooks/useLatestRequest';
@@ -251,7 +252,7 @@ export default function BusActivity() {
                       <div key={s.id} className="rounded-xl border p-3" style={{ borderColor: 'var(--border)' }}>
                         <div className="flex items-center justify-between mb-1">
                           <p className="font-medium text-sm" style={{ color: 'var(--text-primary)' }}>
-                            {format(new Date(s.departure_datetime), 'dd/MM/yyyy HH:mm', { locale: fr })}
+                            {safeFormat(s.departure_datetime, 'dd/MM/yyyy HH:mm', { locale: fr })}
                           </p>
                           <span className="px-2 py-0.5 rounded-full text-xs font-semibold"
                             style={{ backgroundColor: st.bg, color: st.color }}>{st.label}</span>

@@ -9,6 +9,7 @@ import {
   RefreshCw, Shield, Wifi, AlertCircle,
 } from 'lucide-react';
 import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 import { formatCurrency } from '../../utils/formatCurrency';
 import { QRCodeSVG } from 'qrcode.react';
@@ -301,7 +302,7 @@ export default function Booking() {
     doc.setFontSize(7);
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(100, 100, 100);
-    doc.text(format(new Date(schedule.departure_datetime), 'dd/MM/yyyy à HH:mm'), 5, 57);
+    doc.text(safeFormat(schedule.departure_datetime, 'dd/MM/yyyy à HH:mm'), 5, 57);
     doc.line(5, 60, 75, 60);
 
     doc.setFontSize(7);

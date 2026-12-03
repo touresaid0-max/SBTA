@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../../services/supabase';
 import { format, startOfMonth, endOfMonth, startOfWeek, endOfWeek } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 import { Wrench, FileDown, Printer, RefreshCw, Filter, Loader2, FileText } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -144,8 +145,8 @@ export default function BreakdownDistributions() {
   const exportExcel = async () => {
     const XLSX = await import('xlsx');
     const data = rows.map(r => ({
-      Date: format(new Date(r.breakdown_at), 'dd/MM/yyyy HH:mm', { locale: fr }),
-      'Date répartition': r.replacement_at ? format(new Date(r.replacement_at), 'dd/MM/yyyy HH:mm', { locale: fr }) : '',
+      Date: safeFormat(r.breakdown_at, 'dd/MM/yyyy HH:mm', { locale: fr }),
+      'Date répartition': r.replacement_at ? safeFormat(r.replacement_at, 'dd/MM/yyyy HH:mm', { locale: fr }) : '',
       Gare: r.station_name ?? '',
       Voyage: r.route_name ?? '',
       'Bus initial': r.original_bus_plate ?? '',
@@ -170,7 +171,7 @@ export default function BreakdownDistributions() {
     const lines = [headers.join(';')];
     rows.forEach(r => {
       lines.push([
-        format(new Date(r.breakdown_at), 'dd/MM/yyyy HH:mm'),
+        safeFormat(r.breakdown_at, 'dd/MM/yyyy HH:mm'),
         r.station_name ?? '',
         r.route_name ?? '',
         r.original_bus_plate ?? '',
@@ -200,7 +201,7 @@ export default function BreakdownDistributions() {
     doc.setFontSize(14);
     doc.text('Répartitions de recettes suite à panne', 14, 14);
     doc.setFontSize(9);
-    doc.text(`Période: ${format(new Date(from), 'dd/MM/yyyy')} — ${format(new Date(to), 'dd/MM/yyyy')}`, 14, 21);
+    doc.text(`Période: ${safeFormat(from, 'dd/MM/yyyy')} — ${safeFormat(to, 'dd/MM/yyyy')}`, 14, 21);
     doc.text(`Total: ${rows.length}   Transféré: ${fmt(totals.transfer)}   Conservé: ${fmt(totals.retained)}`, 14, 27);
 
     let y = 36;
@@ -212,7 +213,7 @@ export default function BreakdownDistributions() {
     rows.forEach(r => {
       if (y > 195) { doc.addPage(); y = 20; }
       const vals = [
-        format(new Date(r.breakdown_at), 'dd/MM HH:mm'),
+        safeFormat(r.breakdown_at, 'dd/MM HH:mm'),
         (r.station_name ?? '').slice(0, 12),
         (r.route_name ?? '').slice(0, 14),
         r.original_bus_plate ?? '',
@@ -355,7 +356,7 @@ export default function BreakdownDistributions() {
                   const style = STATUS_STYLE[r.status] ?? STATUS_STYLE.signalee;
                   return (
                     <tr key={r.breakdown_id} className="border-t" style={{ borderColor: 'var(--border)' }}>
-                      <td className="px-3 py-2.5 whitespace-nowrap">{format(new Date(r.breakdown_at), 'dd/MM/yy HH:mm', { locale: fr })}</td>
+                      <td className="px-3 py-2.5 whitespace-nowrap">{safeFormat(r.breakdown_at, 'dd/MM/yy HH:mm', { locale: fr })}</td>
                       <td className="px-3 py-2.5">{r.station_name ?? '—'}</td>
                       <td className="px-3 py-2.5">{r.route_name ?? '—'}</td>
                       <td className="px-3 py-2.5 whitespace-nowrap">{r.original_bus_plate ?? '—'}</td>

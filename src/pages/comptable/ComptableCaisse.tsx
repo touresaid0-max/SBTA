@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { Plus, ChevronLeft, ChevronRight, Calendar, Wallet, TrendingUp, TrendingDown, DollarSign, Trash2 } from 'lucide-react'
-import { format, startOfWeek, endOfWeek, subWeeks } from 'date-fns'
+import { format, startOfWeek, endOfWeek, subWeeks } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale'
 import toast from 'react-hot-toast'
 import { supabase } from '@/services/supabase'
@@ -290,7 +291,7 @@ export default function ComptableCaisse() {
                 ) : entries.map(e => (
                   <tr key={e.id} className="hover:bg-gray-50 transition-colors">
                     <td className="px-3 py-2.5 text-xs" style={{ color: 'var(--text-secondary)' }}>
-                      {format(new Date(e.entry_date), 'dd/MM/yy', { locale: fr })}
+                      {safeFormat(e.entry_date, 'dd/MM/yy', { locale: fr })}
                     </td>
                     <td className="px-3 py-2.5 font-mono text-xs font-bold" style={{ color: 'var(--text-primary)' }}>
                       {e.registration_number ?? '—'}

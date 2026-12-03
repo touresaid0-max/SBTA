@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { format, isSameDay, parseISO } from 'date-fns';
+import { safeFormatISO } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 import { AlertTriangle, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Clock, Download, Loader2, LogIn, LogOut, MapPin, X } from 'lucide-react';
 import * as XLSX from 'xlsx';
@@ -145,7 +146,7 @@ export default function SessionHistoryPanel({ user, onClose }: { user: PanelUser
   const exportMonth = () => {
     const wb = XLSX.utils.book_new();
     const resume = daySummary.map(d => ({
-      'Jour': format(parseISO(d.day), 'EEEE dd/MM/yyyy', { locale: fr }), '1re connexion': d.first, 'Dernière déconnexion': d.lastOut,
+      'Jour': safeFormatISO(d.day, 'EEEE dd/MM/yyyy', { locale: fr }), '1re connexion': d.first, 'Dernière déconnexion': d.lastOut,
       'Connexions': d.n, 'Total': d.allUnrecorded ? '—' : formatMinutes(d.minutes), 'Total (minutes)': Math.round(d.minutes),
     }));
     resume.push({ 'Jour': 'TOTAL DU MOIS', '1re connexion': '', 'Dernière déconnexion': '', 'Connexions': inMonth.length,
@@ -252,7 +253,7 @@ export default function SessionHistoryPanel({ user, onClose }: { user: PanelUser
                     <tbody className="divide-y divide-gray-50">
                       {daySummary.map(d => (
                         <tr key={d.day}>
-                          <td className="px-3 py-1.5 capitalize text-gray-700">{format(parseISO(d.day), 'EEE dd/MM', { locale: fr })}</td>
+                          <td className="px-3 py-1.5 capitalize text-gray-700">{safeFormatISO(d.day, 'EEE dd/MM', { locale: fr })}</td>
                           <td className="px-2 py-1.5 text-gray-700">{d.first}</td>
                           <td className={`px-2 py-1.5 ${d.lastOut === 'en cours' ? 'font-medium text-emerald-600' : 'text-gray-700'}`}>{d.lastOut}</td>
                           <td className="px-3 py-1.5 text-right font-bold text-emerald-700">{d.allUnrecorded ? '—' : formatMinutes(d.minutes)}</td>
@@ -274,7 +275,7 @@ export default function SessionHistoryPanel({ user, onClose }: { user: PanelUser
               {showDetail && days.map(({ day, list }) => (
                 <div key={day} className="overflow-hidden rounded-xl border border-gray-100">
                   <div className="flex items-center justify-between bg-gray-50 px-3 py-2">
-                    <span className="text-xs font-semibold capitalize text-gray-700">{format(parseISO(day), 'EEEE dd/MM/yyyy', { locale: fr })}</span>
+                    <span className="text-xs font-semibold capitalize text-gray-700">{safeFormatISO(day, 'EEEE dd/MM/yyyy', { locale: fr })}</span>
                     <span className="text-xs font-bold text-emerald-700">{list.every(x => x.kind === 'unrecorded') ? '—' : formatMinutes(sum(list))}</span>
                   </div>
                   <ul className="divide-y divide-gray-50">

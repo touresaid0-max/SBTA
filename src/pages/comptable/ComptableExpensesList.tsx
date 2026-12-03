@@ -2,7 +2,8 @@ import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Plus, Search, Filter, CreditCard as Edit2, Trash2, ChevronLeft, ChevronRight, Download, ChevronDown, CheckCircle, Clock, AlertTriangle, X } from 'lucide-react'
 import toast from 'react-hot-toast'
-import { format } from 'date-fns'
+import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale'
 import { supabase } from '@/services/supabase'
 import { useAuthStore } from '@/store/authStore'
@@ -290,7 +291,7 @@ export default function ComptableExpensesList() {
               ) : expenses.map(e => (
                 <tr key={e.id} className="hover:bg-gray-50 transition-colors" style={isRegional && e.validation_status === 'en_attente' ? { backgroundColor: '#FFFBEB' } : {}}>
                   <td className="px-3 py-2.5 text-xs" style={{ color: 'var(--text-secondary)' }}>
-                    {format(new Date(e.expense_date), 'dd/MM/yy', { locale: fr })}
+                    {safeFormat(e.expense_date, 'dd/MM/yy', { locale: fr })}
                   </td>
                   <td className="px-3 py-2.5 font-mono text-xs font-bold" style={{ color: 'var(--text-primary)' }}>{e.registration_number}</td>
                   <td className="px-3 py-2.5 text-xs">
@@ -390,7 +391,7 @@ export default function ComptableExpensesList() {
                 {confirmExpense.category?.name ?? '--'} — {confirmExpense.description ?? '--'}
               </p>
               <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
-                {format(new Date(confirmExpense.expense_date), 'dd/MM/yyyy', { locale: fr })}
+                {safeFormat(confirmExpense.expense_date, 'dd/MM/yyyy', { locale: fr })}
               </p>
             </div>
 

@@ -1,5 +1,5 @@
 import React from 'react';
-import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { CheckCircle } from 'lucide-react';
 
 interface TimelineEvent {
@@ -61,7 +61,7 @@ export default function WorkOrderTimeline({ events }: WorkOrderTimelineProps) {
                       {config.label}
                     </h4>
                     <span className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
-                      {format(new Date(event.timestamp), 'dd MMM HH:mm')}
+                      {safeFormat(event.timestamp, 'dd MMM HH:mm')}
                     </span>
                   </div>
 

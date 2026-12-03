@@ -2,7 +2,7 @@ import { useState, useRef, useEffect } from 'react';
 import { useAuthStore } from '../../store/authStore';
 import { supabase } from '../../services/supabase';
 import { Camera, Save, User, Mail, Phone, Shield, Star, Award, CreditCard, Building2, MapPin, Users, Calendar, Clock } from 'lucide-react';
-import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 import toast from 'react-hot-toast';
 
@@ -457,7 +457,7 @@ export default function MyProfile() {
               <Clock className="w-6 h-6 mx-auto mb-2" style={{ color: 'var(--primary)' }} />
               <p className="text-xl font-bold" style={{ color: 'var(--text-primary)' }}>
                 {stationProfile.next_departure
-                  ? format(new Date(stationProfile.next_departure), 'HH:mm')
+                  ? safeFormat(stationProfile.next_departure, 'HH:mm')
                   : '—'}
               </p>
               <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>Prochain départ</p>

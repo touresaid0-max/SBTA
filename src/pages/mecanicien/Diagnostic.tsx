@@ -3,7 +3,7 @@ import { supabase } from '../../services/supabase';
 import { useAuthStore } from '../../store/authStore';
 import toast from 'react-hot-toast';
 import { ChevronDown, ChevronUp, Plus, Trash2, Upload, Send, ArrowLeft } from 'lucide-react';
-import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { useParams, useNavigate } from 'react-router-dom';
 
 interface BreakdownReport {
@@ -555,7 +555,7 @@ export default function MechanicDiagnostic() {
                 <div>
                   <p style={{ color: 'var(--text-secondary)' }}>Signalé le</p>
                   <p className="font-semibold" style={{ color: 'var(--text-primary)' }}>
-                    {format(new Date(breakdown.reported_at), 'dd/MM/yyyy à HH:mm')}
+                    {safeFormat(breakdown.reported_at, 'dd/MM/yyyy à HH:mm')}
                   </p>
                 </div>
               </div>

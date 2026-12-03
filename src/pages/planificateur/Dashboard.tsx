@@ -3,7 +3,8 @@ import { supabase } from '../../services/supabase';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { Calendar as CalendarIcon, Bus, Users, Plus, Clock, AlertTriangle, RefreshCw } from 'lucide-react';
-import { format, startOfWeek, endOfWeek, startOfDay, endOfDay } from 'date-fns';
+import { startOfWeek, endOfWeek, startOfDay, endOfDay } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 import { Calendar, momentLocalizer } from 'react-big-calendar';
 import moment from 'moment';
@@ -359,7 +360,7 @@ export default function PlanificateurDashboard() {
                           <p className="text-xs flex items-center gap-1"
                              style={{ color: 'var(--text-secondary)' }}>
                             <Clock className="w-3 h-3" />
-                            Prochain départ : {format(new Date(bus.next_departure), 'dd/MM à HH:mm', { locale: fr })}
+                            Prochain départ : {safeFormat(bus.next_departure, 'dd/MM à HH:mm', { locale: fr })}
                           </p>
                         </div>
                       )}

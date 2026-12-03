@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { supabase } from '../../services/supabase';
 import toast from 'react-hot-toast';
 import { ClipboardList, RefreshCw, Search, Filter, ChevronRight, User, Clock } from 'lucide-react';
-import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { useNavigate } from 'react-router-dom';
 
 interface Diagnostic {
@@ -196,7 +196,7 @@ export default function GarageDiagnostics() {
                         )}
                         <span className="flex items-center gap-1">
                           <Clock className="w-3 h-3" />
-                          {format(new Date(diagnostic.diagnosed_at), 'dd/MM/yyyy HH:mm')}
+                          {safeFormat(diagnostic.diagnosed_at, 'dd/MM/yyyy HH:mm')}
                         </span>
                         {diagnostic.estimated_cost != null && (
                           <span>Coût estimé: {Number(diagnostic.estimated_cost).toLocaleString()} FCFA</span>

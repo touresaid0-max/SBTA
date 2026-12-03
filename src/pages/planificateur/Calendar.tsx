@@ -6,7 +6,7 @@ import { supabase } from '../../services/supabase';
 import { Calendar as CalendarIcon, Filter, Plus, X, Clock, Bus, User, MapPin, Search, CreditCard as Edit2, History, AlertTriangle, CheckCircle } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 
 moment.locale('fr');
@@ -509,8 +509,8 @@ export default function ScheduleCalendar() {
                 {[{ label: 'Départ', dt: selectedSchedule.departure_datetime }, { label: 'Arrivée', dt: selectedSchedule.arrival_datetime }].map(({ label, dt }) => (
                   <div key={label}>
                     <p className="text-xs font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>{label}</p>
-                    <p className="font-bold" style={{ color: 'var(--text-primary)' }}>{format(new Date(dt), 'dd/MM/yyyy', { locale: fr })}</p>
-                    <p className="text-lg font-black" style={{ color: 'var(--primary)' }}>{format(new Date(dt), 'HH:mm')}</p>
+                    <p className="font-bold" style={{ color: 'var(--text-primary)' }}>{safeFormat(dt, 'dd/MM/yyyy', { locale: fr })}</p>
+                    <p className="text-lg font-black" style={{ color: 'var(--primary)' }}>{safeFormat(dt, 'HH:mm')}</p>
                   </div>
                 ))}
               </div>
@@ -587,7 +587,7 @@ export default function ScheduleCalendar() {
                               {log.change_type === 'bus' ? 'Changement de bus' : 'Changement de chauffeur'}
                             </span>
                             <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                              {format(new Date(log.changed_at), 'dd/MM/yyyy HH:mm')}
+                              {safeFormat(log.changed_at, 'dd/MM/yyyy HH:mm')}
                             </span>
                           </div>
                           {log.change_type === 'bus' ? (

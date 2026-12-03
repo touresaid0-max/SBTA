@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { supabase } from '../../services/supabase';
 import toast from 'react-hot-toast';
 import { Filter, TrendingDown, TrendingUp, Calendar, RefreshCw } from 'lucide-react';
-import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 
 interface Movement {
   id: string;
@@ -282,9 +282,9 @@ export default function Movements() {
                 {filteredMovements.map(movement => (
                   <tr key={movement.id} className="border-t hover:bg-gray-50">
                     <td className="p-4">
-                      <p className="text-sm">{format(new Date(movement.created_at), 'dd/MM/yyyy')}</p>
+                      <p className="text-sm">{safeFormat(movement.created_at, 'dd/MM/yyyy')}</p>
                       <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                        {format(new Date(movement.created_at), 'HH:mm')}
+                        {safeFormat(movement.created_at, 'HH:mm')}
                       </p>
                     </td>
                     <td className="p-4">

@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { supabase } from '../../services/supabase';
 import toast from 'react-hot-toast';
 import { Wrench, AlertTriangle, Clock, CheckCircle, Eye, RefreshCw } from 'lucide-react';
-import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { useNavigate } from 'react-router-dom';
 
 interface BusStats {
@@ -207,7 +207,7 @@ export default function GarageDashboard() {
 
                         <div className="flex items-center justify-between">
                           <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                            Signalé le {format(new Date(breakdown.reported_at), 'dd/MM/yyyy à HH:mm')}
+                            Signalé le {safeFormat(breakdown.reported_at, 'dd/MM/yyyy à HH:mm')}
                           </p>
                           {breakdown.status === 'signale' ? (
                             <button onClick={() => navigate(`/garage/breakdowns/${breakdown.id}/receive`)}

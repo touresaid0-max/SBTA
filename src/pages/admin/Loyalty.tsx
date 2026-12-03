@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import { Award, Users, TrendingUp, Gift, Settings, BarChart3, Plus, CreditCard as Edit2, Trash2, Eye } from 'lucide-react';
 import { BarChart, Bar, PieChart, Pie, Cell, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import { format, subMonths, startOfMonth } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 
 type Tab = 'members' | 'catalog' | 'redemptions' | 'stats';
@@ -324,7 +325,7 @@ export default function Loyalty() {
                         {member.total_trips || 0}
                       </td>
                       <td className="p-4 text-center" style={{ color: 'var(--text-secondary)' }}>
-                        {member.updated_at ? format(new Date(member.updated_at), 'dd/MM/yyyy') : '-'}
+                        {member.updated_at ? safeFormat(member.updated_at, 'dd/MM/yyyy') : '-'}
                       </td>
                     </tr>
                   ))}
@@ -453,7 +454,7 @@ export default function Loyalty() {
                         </span>
                       </td>
                       <td className="p-4 text-center" style={{ color: 'var(--text-secondary)' }}>
-                        {format(new Date(redemption.created_at), 'dd/MM/yyyy')}
+                        {safeFormat(redemption.created_at, 'dd/MM/yyyy')}
                       </td>
                     </tr>
                   ))}

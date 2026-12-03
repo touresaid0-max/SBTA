@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ClipboardList, Plus, Eye } from 'lucide-react'
 import toast from 'react-hot-toast'
-import { format } from 'date-fns'
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale'
 import { supabase } from '../../services/supabase'
 import { fetchQuotesByGarage } from '../../services/garage.service'
@@ -155,7 +155,7 @@ export default function QuotesList() {
                       </span>
                     </td>
                     <td className="px-4 py-3 text-sm" style={{ color: '#4A6B55' }}>
-                      {format(new Date(q.created_at), 'dd/MM/yyyy', { locale: fr })}
+                      {safeFormat(q.created_at, 'dd/MM/yyyy', { locale: fr })}
                     </td>
                   </tr>
                 )

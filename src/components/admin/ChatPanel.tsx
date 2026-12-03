@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { X, Send, MessageCircle } from 'lucide-react';
 import { supabase } from '../../services/supabase';
 import { useAuthStore } from '../../store/authStore';
-import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 
 interface ChatMessage {
@@ -164,7 +164,7 @@ export default function ChatPanel({ targetUser, onClose }: ChatPanelProps) {
               }`}>
                 <p className="text-sm whitespace-pre-wrap break-words">{msg.content}</p>
                 <p className={`text-[10px] mt-1 ${isMine ? 'text-emerald-100' : 'text-gray-400'}`}>
-                  {format(new Date(msg.created_at), 'HH:mm', { locale: fr })}
+                  {safeFormat(msg.created_at, 'HH:mm', { locale: fr })}
                 </p>
               </div>
             </div>

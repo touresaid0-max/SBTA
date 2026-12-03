@@ -3,6 +3,7 @@ import { supabase } from '../../services/supabase';
 import toast from 'react-hot-toast';
 import { Filter, Download, TrendingUp, PieChart as PieChartIcon } from 'lucide-react';
 import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { formatCurrency } from '../../utils/formatCurrency';
 import { PieChart, Pie, Cell, ResponsiveContainer, Legend, Tooltip } from 'recharts';
 
@@ -358,7 +359,7 @@ export default function ExpensesReport() {
                   {filteredExpenses.map(expense => (
                     <tr key={expense.id} className="border-t hover:bg-gray-50">
                       <td className="p-4">
-                        <p className="text-sm">{format(new Date(expense.expense_date), 'dd/MM/yyyy')}</p>
+                        <p className="text-sm">{safeFormat(expense.expense_date, 'dd/MM/yyyy')}</p>
                       </td>
                       <td className="p-4">
                         <p className="font-semibold">{expense.buses.license_plate}</p>
@@ -381,7 +382,7 @@ export default function ExpensesReport() {
                       </td>
                       <td className="p-4">
                         {expense.expiry_date ? (
-                          <p className="text-sm">{format(new Date(expense.expiry_date), 'dd/MM/yyyy')}</p>
+                          <p className="text-sm">{safeFormat(expense.expiry_date, 'dd/MM/yyyy')}</p>
                         ) : (
                           <span className="text-sm" style={{ color: 'var(--text-secondary)' }}>-</span>
                         )}
@@ -390,7 +391,7 @@ export default function ExpensesReport() {
                         <p className="text-sm">{expense.validator?.full_name || 'N/A'}</p>
                         {expense.validated_at && (
                           <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                            {format(new Date(expense.validated_at), 'dd/MM/yyyy')}
+                            {safeFormat(expense.validated_at, 'dd/MM/yyyy')}
                           </p>
                         )}
                       </td>

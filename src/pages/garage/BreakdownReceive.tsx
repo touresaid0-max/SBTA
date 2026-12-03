@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { supabase } from '../../services/supabase';
 import toast from 'react-hot-toast';
 import { MapPin, CheckCircle, AlertTriangle } from 'lucide-react';
-import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { useParams, useNavigate } from 'react-router-dom';
 
 interface BreakdownReport {
@@ -209,7 +209,7 @@ export default function BreakdownReceive() {
                 <div>
                   <p className="text-sm mb-1" style={{ color: 'var(--text-secondary)' }}>Signalé le</p>
                   <p className="font-semibold" style={{ color: 'var(--text-primary)' }}>
-                    {format(new Date(breakdown.reported_at), 'dd/MM/yyyy à HH:mm')}
+                    {safeFormat(breakdown.reported_at, 'dd/MM/yyyy à HH:mm')}
                   </p>
                 </div>
                 {breakdown.driver && (

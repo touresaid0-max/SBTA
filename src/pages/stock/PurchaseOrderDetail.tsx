@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { supabase } from '../../services/supabase';
 import toast from 'react-hot-toast';
 import { Send, Package, CheckCircle } from 'lucide-react';
-import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { useParams, useNavigate } from 'react-router-dom';
 import { formatCurrency } from '../../utils/formatCurrency';
 import { useAuthStore } from '../../store/authStore';
@@ -174,9 +174,9 @@ export default function PurchaseOrderDetail() {
             </span>
           </h1>
           <p style={{ color: 'var(--text-secondary)' }}>
-            Créé le {format(new Date(purchaseOrder.created_at), 'dd/MM/yyyy à HH:mm')}
+            Créé le {safeFormat(purchaseOrder.created_at, 'dd/MM/yyyy à HH:mm')}
             {purchaseOrder.expected_delivery_date &&
-              ` · Livraison prévue le ${format(new Date(purchaseOrder.expected_delivery_date), 'dd/MM/yyyy')}`}
+              ` · Livraison prévue le ${safeFormat(purchaseOrder.expected_delivery_date, 'dd/MM/yyyy')}`}
           </p>
         </div>
 

@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react'
 import { FileText, Download, Loader2, Calendar, Filter, TrendingUp, TrendingDown, Wallet, DollarSign } from 'lucide-react'
 import toast from 'react-hot-toast'
-import { format, startOfWeek, endOfWeek, startOfMonth, endOfMonth, parseISO } from 'date-fns'
+import { format, startOfWeek, endOfWeek, startOfMonth, endOfMonth, parseISO } from 'date-fns';
+import { safeFormatISO } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale'
 import { useAuthStore } from '@/store/authStore'
 import { supabase } from '@/services/supabase'
@@ -114,10 +115,10 @@ export default function AgentColisExpenseReport() {
 
   const periodLabel = useMemo(() => {
     switch (periodMode) {
-      case 'jour': return format(parseISO(dateRange.from), 'dd MMMM yyyy', { locale: fr })
-      case 'semaine': return `${format(parseISO(dateRange.from), 'dd/MM', { locale: fr })} - ${format(parseISO(dateRange.to), 'dd/MM/yyyy', { locale: fr })}`
-      case 'mois': return format(parseISO(dateRange.from), 'MMMM yyyy', { locale: fr })
-      case 'custom': return `${format(parseISO(dateRange.from), 'dd/MM/yyyy')} - ${format(parseISO(dateRange.to), 'dd/MM/yyyy')}`
+      case 'jour': return safeFormatISO(dateRange.from, 'dd MMMM yyyy', { locale: fr })
+      case 'semaine': return `${safeFormatISO(dateRange.from, 'dd/MM', { locale: fr })} - ${safeFormatISO(dateRange.to, 'dd/MM/yyyy', { locale: fr })}`
+      case 'mois': return safeFormatISO(dateRange.from, 'MMMM yyyy', { locale: fr })
+      case 'custom': return `${safeFormatISO(dateRange.from, 'dd/MM/yyyy')} - ${safeFormatISO(dateRange.to, 'dd/MM/yyyy')}`
     }
   }, [periodMode, dateRange])
 
@@ -148,7 +149,7 @@ export default function AgentColisExpenseReport() {
 
     expenses.forEach(exp => {
       if (y > 275) { doc.addPage(); y = 20 }
-      doc.text(format(parseISO(exp.expense_date), 'dd/MM/yy'), colX[0], y)
+      doc.text(safeFormatISO(exp.expense_date, 'dd/MM/yy'), colX[0], y)
       doc.text(exp.expense_type === 'depense' ? 'Dep.' : 'Ratio', colX[1], y)
       doc.text(exp.nature.substring(0, 20), colX[2], y)
       doc.text(fmtPdf(exp.amount), colX[3], y)
@@ -164,7 +165,7 @@ export default function AgentColisExpenseReport() {
   const exportExcel = async () => {
     const XLSX = await import('xlsx')
     const rows = expenses.map(exp => ({
-      Date: format(parseISO(exp.expense_date), 'dd/MM/yyyy'),
+      Date: safeFormatISO(exp.expense_date, 'dd/MM/yyyy'),
       Type: exp.expense_type === 'depense' ? 'Depense' : 'Ratio',
       Nature: exp.nature,
       Montant: exp.amount,
@@ -346,7 +347,7 @@ export default function AgentColisExpenseReport() {
                   <tbody className="divide-y">
                     {expenses.map(exp => (
                       <tr key={exp.id} className="hover:bg-gray-50">
-                        <td className="px-4 py-3 whitespace-nowrap">{format(parseISO(exp.expense_date), 'dd/MM/yyyy')}</td>
+                        <td className="px-4 py-3 whitespace-nowrap">{safeFormatISO(exp.expense_date, 'dd/MM/yyyy')}</td>
                         <td className="px-4 py-3">
                           <span className={`inline-block px-2 py-0.5 rounded text-xs font-medium ${exp.expense_type === 'depense' ? 'bg-red-100 text-red-700' : 'bg-orange-100 text-orange-700'}`}>
                             {exp.expense_type === 'depense' ? 'Depense' : 'Ratio'}

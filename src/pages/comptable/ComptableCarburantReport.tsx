@@ -5,6 +5,7 @@ import { useAuthStore } from '../../store/authStore';
 import { useComptableCompanies } from '../../hooks/useComptableCompanies';
 import { CompanyFilterBar } from '../../components/shared/CompanyFilterBar';
 import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 import toast from 'react-hot-toast';
 import { useLatestRequest } from '@/hooks/useLatestRequest';
@@ -112,7 +113,7 @@ export default function ComptableCarburantReport() {
       const { utils, writeFile } = await import('xlsx');
       const headers = ['Date', 'Immatriculation', 'Chauffeur', 'Station', 'Code', 'Ville', 'Type', 'Litres', 'Prix unit.', 'Montant total'];
       const rows = filtered.map(w => [
-        format(new Date(w.withdrawal_date), 'dd/MM/yyyy'),
+        safeFormat(w.withdrawal_date, 'dd/MM/yyyy'),
         w.registration_number,
         w.driver_name || '—',
         w.station_name,
@@ -155,7 +156,7 @@ export default function ComptableCarburantReport() {
       y += 8;
       doc.setFontSize(9);
       doc.setFont('helvetica', 'normal');
-      doc.text(`Période : ${format(new Date(dateFrom), 'dd/MM/yyyy')} – ${format(new Date(dateTo), 'dd/MM/yyyy')}`, 14, y);
+      doc.text(`Période : ${safeFormat(dateFrom, 'dd/MM/yyyy')} – ${safeFormat(dateTo, 'dd/MM/yyyy')}`, 14, y);
       doc.text(`Total : ${fmtL(totalLiters)}  |  ${fmt(totalAmount)}`, pageW - 14, y, { align: 'right' });
       y += 10;
 
@@ -186,7 +187,7 @@ export default function ComptableCarburantReport() {
         doc.setFontSize(7.5);
         x = 14;
         const cells = [
-          format(new Date(w.withdrawal_date), 'dd/MM/yyyy'),
+          safeFormat(w.withdrawal_date, 'dd/MM/yyyy'),
           w.registration_number,
           (w.driver_name || '—').substring(0, 18),
           w.station_name.substring(0, 20),
@@ -358,7 +359,7 @@ export default function ComptableCarburantReport() {
                   <tr key={w.id} className="border-t hover:bg-gray-50 transition-colors"
                     style={{ borderColor: 'var(--border)' }}>
                     <td className="px-4 py-3 whitespace-nowrap text-xs" style={{ color: 'var(--text-secondary)' }}>
-                      {format(new Date(w.withdrawal_date), 'dd MMM yyyy', { locale: fr })}
+                      {safeFormat(w.withdrawal_date, 'dd MMM yyyy', { locale: fr })}
                     </td>
                     <td className="px-4 py-3">
                       <span className="font-mono font-semibold text-xs" style={{ color: 'var(--text-primary)' }}>

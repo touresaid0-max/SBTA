@@ -5,7 +5,7 @@ import {
   MessageCircle, Bus, Navigation, Camera, ZoomIn, X,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
-import { format } from 'date-fns'
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale'
 import { supabase } from '@/services/supabase'
 import { fetchTrackingEvents, fetchParcelAgentInfo } from '@/services/parcel.service'
@@ -376,8 +376,8 @@ export default function SuperviseurParcelDetail() {
                 <p className="text-xs font-semibold uppercase tracking-wide mb-1" style={{ color: 'var(--text-muted)' }}>Depart</p>
                 {scheduleInfo.departure_datetime ? (
                   <>
-                    <p className="text-sm font-bold" style={{ color: '#0B7439' }}>{format(new Date(scheduleInfo.departure_datetime), 'HH:mm', { locale: fr })}</p>
-                    <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{format(new Date(scheduleInfo.departure_datetime), 'dd/MM/yy', { locale: fr })}</p>
+                    <p className="text-sm font-bold" style={{ color: '#0B7439' }}>{safeFormat(scheduleInfo.departure_datetime, 'HH:mm', { locale: fr })}</p>
+                    <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{safeFormat(scheduleInfo.departure_datetime, 'dd/MM/yy', { locale: fr })}</p>
                   </>
                 ) : <p className="text-sm" style={{ color: 'var(--text-muted)' }}>—</p>}
               </div>
@@ -398,8 +398,8 @@ export default function SuperviseurParcelDetail() {
                 <p className="text-xs font-semibold uppercase tracking-wide mb-1" style={{ color: 'var(--text-muted)' }}>Arrivee</p>
                 {scheduleInfo.arrival_datetime ? (
                   <>
-                    <p className="text-sm font-bold" style={{ color: '#1D6FA4' }}>{format(new Date(scheduleInfo.arrival_datetime), 'HH:mm', { locale: fr })}</p>
-                    <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{format(new Date(scheduleInfo.arrival_datetime), 'dd/MM/yy', { locale: fr })}</p>
+                    <p className="text-sm font-bold" style={{ color: '#1D6FA4' }}>{safeFormat(scheduleInfo.arrival_datetime, 'HH:mm', { locale: fr })}</p>
+                    <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{safeFormat(scheduleInfo.arrival_datetime, 'dd/MM/yy', { locale: fr })}</p>
                   </>
                 ) : <p className="text-sm" style={{ color: 'var(--text-muted)' }}>—</p>}
               </div>
@@ -462,7 +462,7 @@ export default function SuperviseurParcelDetail() {
                     <div className="flex items-start justify-between gap-2 flex-wrap">
                       <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{sc2.label}</p>
                       <p className="text-xs flex-shrink-0" style={{ color: 'var(--text-muted)' }}>
-                        {format(new Date(evt.event_at), 'dd/MM/yyyy HH:mm', { locale: fr })}
+                        {safeFormat(evt.event_at, 'dd/MM/yyyy HH:mm', { locale: fr })}
                       </p>
                     </div>
                     {evt.description && <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>{evt.description}</p>}
@@ -493,7 +493,7 @@ export default function SuperviseurParcelDetail() {
             <div key={label}>
               <span style={{ color: 'var(--text-muted)' }}>{label} : </span>
               <span className="font-medium" style={{ color: value ? 'var(--text-primary)' : 'var(--text-muted)' }}>
-                {value ? format(new Date(value), 'dd/MM/yyyy HH:mm', { locale: fr }) : '—'}
+                {value ? safeFormat(value, 'dd/MM/yyyy HH:mm', { locale: fr }) : '—'}
               </span>
             </div>
           ))}

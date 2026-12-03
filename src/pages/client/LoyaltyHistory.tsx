@@ -4,7 +4,8 @@ import { useAuthStore } from '../../store/authStore';
 import toast from 'react-hot-toast';
 import { History, ArrowLeft, Download, TrendingUp, TrendingDown } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { format, startOfMonth, endOfMonth } from 'date-fns';
+import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 import jsPDF from 'jspdf';
 
@@ -62,7 +63,7 @@ export default function LoyaltyHistory() {
         setLogs(logsWithBalance);
 
         const grouped = logsWithBalance.reduce((acc, log) => {
-          const monthKey = format(new Date(log.created_at), 'MMMM yyyy', { locale: fr });
+          const monthKey = safeFormat(log.created_at, 'MMMM yyyy', { locale: fr });
 
           let group = acc.find(g => g.month === monthKey);
           if (!group) {
@@ -134,7 +135,7 @@ export default function LoyaltyHistory() {
             y = 20;
           }
 
-          const date = format(new Date(log.created_at), 'dd/MM/yyyy HH:mm');
+          const date = safeFormat(log.created_at, 'dd/MM/yyyy HH:mm');
           const points = log.points_change > 0 ? `+${log.points_change}` : `${log.points_change}`;
           const balance = log.balance_after?.toLocaleString() || '-';
 
@@ -240,7 +241,7 @@ export default function LoyaltyHistory() {
                     {group.logs.map((log) => (
                       <tr key={log.id} className="border-t hover:bg-gray-50">
                         <td className="p-4" style={{ color: 'var(--text-secondary)' }}>
-                          {format(new Date(log.created_at), 'dd/MM/yyyy HH:mm', { locale: fr })}
+                          {safeFormat(log.created_at, 'dd/MM/yyyy HH:mm', { locale: fr })}
                         </td>
                         <td className="p-4">{log.reason}</td>
                         <td className="p-4 text-right">

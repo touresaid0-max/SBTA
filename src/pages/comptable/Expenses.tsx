@@ -6,6 +6,7 @@ import {
   CheckCircle, XCircle, Eye, ExternalLink, X, Upload
 } from 'lucide-react';
 import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { formatCurrency } from '../../utils/formatCurrency';
 import { useAuthStore } from '../../store/authStore';
 import { useComptableCompanies } from '../../hooks/useComptableCompanies';
@@ -387,9 +388,9 @@ export default function ComptableExpenses() {
                   return (
                     <tr key={exp.id} className="border-t hover:bg-gray-50 transition-colors" style={{ borderColor: 'var(--neutral-100)' }}>
                       <td className="px-4 py-3">
-                        <p className="text-sm font-medium">{format(new Date(exp.expense_date), 'dd/MM/yyyy')}</p>
+                        <p className="text-sm font-medium">{safeFormat(exp.expense_date, 'dd/MM/yyyy')}</p>
                         <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                          {format(new Date(exp.created_at), 'dd/MM HH:mm')}
+                          {safeFormat(exp.created_at, 'dd/MM HH:mm')}
                         </p>
                       </td>
                       <td className="px-4 py-3">
@@ -666,7 +667,7 @@ export default function ComptableExpenses() {
                 </div>
                 <div>
                   <p className="text-xs mb-1" style={{ color: 'var(--text-secondary)' }}>Date de la charge</p>
-                  <p className="font-semibold">{format(new Date(selectedExpense.expense_date), 'dd/MM/yyyy')}</p>
+                  <p className="font-semibold">{safeFormat(selectedExpense.expense_date, 'dd/MM/yyyy')}</p>
                 </div>
                 <div>
                   <p className="text-xs mb-1" style={{ color: 'var(--text-secondary)' }}>Montant</p>

@@ -4,6 +4,7 @@ import { supabase } from '../../services/supabase';
 import { useAuthStore } from '../../store/authStore';
 import toast from 'react-hot-toast';
 import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 import jsPDF from 'jspdf';
 import {
@@ -719,8 +720,8 @@ export default function GroupedSale() {
     const carColEnd = 37;
 
     const isAnticipated = !!schedule.is_anticipated;
-    const depDate = format(new Date(schedule.departure_datetime), 'dd/MM/yyyy');
-    const depTime = isAnticipated ? '' : format(new Date(schedule.departure_datetime), 'HH:mm');
+    const depDate = safeFormat(schedule.departure_datetime, 'dd/MM/yyyy');
+    const depTime = isAnticipated ? '' : safeFormat(schedule.departure_datetime, 'HH:mm');
     const origin = (schedule.origin_city_name || '').toUpperCase();
     const dest = (schedule.destination_city_name || '').toUpperCase();
     const gareDep = String(myStationName || schedule.origin_city_name || '--').toUpperCase();
@@ -1228,7 +1229,7 @@ export default function GroupedSale() {
                         {session.confirmedGroup.schedule.origin_city_name} → {session.confirmedGroup.schedule.destination_city_name}
                       </p>
                       <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                        {session.confirmedGroup.booking_reference} - {format(new Date(session.confirmedGroup.schedule.departure_datetime), 'HH:mm')}
+                        {session.confirmedGroup.booking_reference} - {safeFormat(session.confirmedGroup.schedule.departure_datetime, 'HH:mm')}
                       </p>
                     </div>
                   </div>
@@ -1369,7 +1370,7 @@ export default function GroupedSale() {
                   <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs" style={{ color: 'var(--text-secondary)' }}>
                     <span className="flex items-center gap-1">
                       <Clock className="w-3 h-3" />
-                      {format(new Date(schedule.departure_datetime), 'HH:mm')}
+                      {safeFormat(schedule.departure_datetime, 'HH:mm')}
                     </span>
                     <span className="flex items-center gap-1">
                       <Bus className="w-3 h-3" />
@@ -1435,7 +1436,7 @@ export default function GroupedSale() {
                   backgroundColor: s.id === activeScheduleId ? 'var(--primary-light)' : 'transparent',
                   color: s.id === activeScheduleId ? 'var(--primary)' : 'var(--text-secondary)',
                 }}>
-                {s.destination_city_name} {format(new Date(s.departure_datetime), 'HH:mm')}
+                {s.destination_city_name} {safeFormat(s.departure_datetime, 'HH:mm')}
                 <span className="ml-1 opacity-70">({s.seats_available} pl.)</span>
               </button>
             ))}
@@ -1458,7 +1459,7 @@ export default function GroupedSale() {
                 )}
               </div>
               <div className="flex gap-3 text-xs" style={{ color: 'var(--text-secondary)' }}>
-                <span>{format(new Date(activeSchedule.departure_datetime), 'HH:mm')}</span>
+                <span>{safeFormat(activeSchedule.departure_datetime, 'HH:mm')}</span>
                 <span>{activeSchedule.buses?.registration_number}</span>
                 <span>{activeSchedule.driver_name}</span>
               </div>
@@ -1870,7 +1871,7 @@ export default function GroupedSale() {
             <div>
               <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Depart</span>
               <p className="font-bold" style={{ color: 'var(--text-primary)' }}>
-                {format(new Date(confirmedGroup.schedule.departure_datetime), 'dd/MM/yyyy HH:mm')}
+                {safeFormat(confirmedGroup.schedule.departure_datetime, 'dd/MM/yyyy HH:mm')}
               </p>
             </div>
             <div>

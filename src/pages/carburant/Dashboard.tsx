@@ -7,10 +7,8 @@ import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../services/supabase'
 import { useAuthStore } from '../../store/authStore'
 import { buildCompanyGroups, resolveCompanyIds, type CompanyWithHierarchy } from '../../utils/companyGroups'
-import {
-  format, startOfWeek, endOfWeek, startOfMonth, endOfMonth,
-  startOfYear, endOfYear, subDays,
-} from 'date-fns'
+import { format, startOfWeek, endOfWeek, startOfMonth, endOfMonth, startOfYear, endOfYear, subDays } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale'
 import { useLatestRequest } from '@/hooks/useLatestRequest';
 
@@ -194,10 +192,10 @@ export default function CarburantDashboard() {
 
   const periodLabel = useMemo(() => {
     if (period === 'day')    return `le ${format(today, 'dd MMMM yyyy', { locale: fr })}`
-    if (period === 'week')   return `sem. du ${format(new Date(from + 'T00:00:00'), 'dd MMM', { locale: fr })} au ${format(new Date(to + 'T00:00:00'), 'dd MMM yyyy', { locale: fr })}`
+    if (period === 'week')   return `sem. du ${safeFormat(from + 'T00:00:00', 'dd MMM', { locale: fr })} au ${safeFormat(to + 'T00:00:00', 'dd MMM yyyy', { locale: fr })}`
     if (period === 'month')  return format(today, 'MMMM yyyy', { locale: fr })
     if (period === 'year')   return format(today, 'yyyy')
-    return `du ${format(new Date(from + 'T00:00:00'), 'dd MMM', { locale: fr })} au ${format(new Date(to + 'T00:00:00'), 'dd MMM yyyy', { locale: fr })}`
+    return `du ${safeFormat(from + 'T00:00:00', 'dd MMM', { locale: fr })} au ${safeFormat(to + 'T00:00:00', 'dd MMM yyyy', { locale: fr })}`
   }, [period, from, to])
 
   /* ─── render ──────────────────────────────────────────── */
@@ -492,7 +490,7 @@ export default function CarburantDashboard() {
                       <div className="text-right flex-shrink-0 ml-4">
                         <p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>{fmtL(w.liters)}</p>
                         <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                          {format(new Date(w.withdrawal_date + 'T00:00:00'), 'dd MMM', { locale: fr })}
+                          {safeFormat(w.withdrawal_date + 'T00:00:00', 'dd MMM', { locale: fr })}
                         </p>
                       </div>
                     </div>

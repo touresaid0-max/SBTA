@@ -8,7 +8,8 @@ import {
   AreaChart, Area, BarChart, Bar, XAxis, YAxis, Tooltip,
   ResponsiveContainer, CartesianGrid, Cell,
 } from 'recharts'
-import { format, startOfWeek, startOfMonth, startOfYear, endOfWeek, endOfMonth, endOfYear } from 'date-fns'
+import { format, startOfWeek, startOfMonth, startOfYear, endOfWeek, endOfMonth, endOfYear } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale'
 import * as XLSX from 'xlsx'
 import html2canvas from 'html2canvas'
@@ -156,7 +157,7 @@ export default function GestionAgbovilleDashboard() {
   const series = useMemo(() => {
     const dayMap = new Map<string, { revenue: number; charges: number }>()
     for (const a of aggBySchedule) {
-      const day = format(new Date(a.schedule.departure_datetime), 'yyyy-MM-dd')
+      const day = safeFormat(a.schedule.departure_datetime, 'yyyy-MM-dd')
       if (!dayMap.has(day)) dayMap.set(day, { revenue: 0, charges: 0 })
       const d = dayMap.get(day)!
       d.revenue += a.recettes
@@ -238,7 +239,7 @@ export default function GestionAgbovilleDashboard() {
             <h1 className="text-xl font-bold text-[#1a2a22]">Tableau de bord — Gestion Agboville</h1>
           </div>
           <p className="text-sm mt-1 text-[#6B7280]">
-            {PERIOD_LABELS[periodId]} · du {format(new Date(from), 'dd/MM/yyyy', { locale: fr })} au {format(new Date(to), 'dd/MM/yyyy', { locale: fr })}
+            {PERIOD_LABELS[periodId]} · du {safeFormat(from, 'dd/MM/yyyy', { locale: fr })} au {safeFormat(to, 'dd/MM/yyyy', { locale: fr })}
           </p>
         </div>
         <div className="flex gap-2">
@@ -299,9 +300,9 @@ export default function GestionAgbovilleDashboard() {
                     </linearGradient>
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" stroke="#E2EAE5" />
-                  <XAxis dataKey="day" tickFormatter={d => format(new Date(d), 'dd/MM', { locale: fr })} tick={{ fontSize: 10 }} stroke="#6B7280" />
+                  <XAxis dataKey="day" tickFormatter={d => safeFormat(d, 'dd/MM', { locale: fr })} tick={{ fontSize: 10 }} stroke="#6B7280" />
                   <YAxis tickFormatter={fmtM} tick={{ fontSize: 10 }} stroke="#6B7280" />
-                  <Tooltip formatter={(v: number) => fmt(v)} labelFormatter={l => format(new Date(l), 'dd/MM/yyyy', { locale: fr })} />
+                  <Tooltip formatter={(v: number) => fmt(v)} labelFormatter={l => safeFormat(l, 'dd/MM/yyyy', { locale: fr })} />
                   <Area type="monotone" dataKey="revenue" name="Recettes" stroke="#10B981" fill="url(#revGrad)" strokeWidth={2} />
                   <Area type="monotone" dataKey="charges" name="Charges" stroke="#EF4444" fill="url(#chgGrad)" strokeWidth={2} strokeDasharray="5 5" />
                 </AreaChart>

@@ -8,7 +8,8 @@ import {
   ChevronLeft, ChevronRight, Truck, X, Loader2, Lock,
 } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
-import { format, startOfDay, endOfDay, addDays, subDays } from 'date-fns'
+import { format, startOfDay, endOfDay, addDays, subDays } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale'
 
 import { supabase } from '@/services/supabase'
@@ -687,7 +688,7 @@ export default function GuichetierDashboard() {
                             <div className="flex items-center gap-1.5">
                               <Clock className="w-3.5 h-3.5 text-[#8AA898]" />
                               <span className="font-semibold text-sm text-[#1A2E22]">
-                                {format(new Date(d.departure_datetime), 'HH:mm')}
+                                {safeFormat(d.departure_datetime, 'HH:mm')}
                               </span>
                             </div>
                           </td>
@@ -903,7 +904,7 @@ export default function GuichetierDashboard() {
                       </span>
                     </div>
                     <p className="text-xs text-[#8AA898] mt-0.5">
-                      {r.total_seats} billet{r.total_seats > 1 ? 's' : ''} · {format(new Date(r.created_at), 'HH:mm')}
+                      {r.total_seats} billet{r.total_seats > 1 ? 's' : ''} · {safeFormat(r.created_at, 'HH:mm')}
                     </p>
                   </div>
                 ))}
@@ -976,7 +977,7 @@ export default function GuichetierDashboard() {
                       <p className="text-xs font-bold text-[#8AA898] uppercase mb-2">Récompense</p>
                       <p className="font-bold text-lg text-[#0B7439]">{redemptionData.reward?.name}</p>
                       <p className="text-sm text-[#6B7280]">{redemptionData.reward?.description}</p>
-                      <p className="text-xs text-[#8AA898] mt-1">Expire le {format(new Date(redemptionData.expires_at), 'dd/MM/yyyy')}</p>
+                      <p className="text-xs text-[#8AA898] mt-1">Expire le {safeFormat(redemptionData.expires_at, 'dd/MM/yyyy')}</p>
                     </div>
                   </div>
                   <div className="flex justify-center mb-4">
@@ -989,7 +990,7 @@ export default function GuichetierDashboard() {
                     </button>
                     {redemptionData.status === 'utilisee' ? (
                       <div className="flex-1 py-2.5 rounded-lg text-center text-sm bg-[#F4F7F5] text-[#8AA898]">
-                        Utilisé le {format(new Date(redemptionData.used_at), 'dd/MM/yyyy')}
+                        Utilisé le {safeFormat(redemptionData.used_at, 'dd/MM/yyyy')}
                       </div>
                     ) : new Date(redemptionData.expires_at) < new Date() ? (
                       <div className="flex-1 py-2.5 rounded-lg text-center text-sm bg-[#f8d7d5] text-[#AF3029]">Code expiré</div>
@@ -1023,7 +1024,7 @@ export default function GuichetierDashboard() {
                 <div>
                   <p className="font-bold text-[#1A2E22]">Enregistrer un convoi</p>
                   <p className="text-xs text-[#6B7280]">
-                    Dep. {convoyDep.departure_number ?? '—'} — {format(new Date(convoyDep.departure_datetime), 'HH:mm')} — {convoyDep.route_name}
+                    Dep. {convoyDep.departure_number ?? '—'} — {safeFormat(convoyDep.departure_datetime, 'HH:mm')} — {convoyDep.route_name}
                   </p>
                 </div>
               </div>

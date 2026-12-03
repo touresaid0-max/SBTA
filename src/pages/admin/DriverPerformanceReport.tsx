@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import { Star, TrendingUp, AlertTriangle, Eye } from 'lucide-react';
 import { BarChart, Bar, PieChart, Pie, Cell, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import { format, subMonths, startOfMonth } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 
 interface DriverPerformance {
@@ -428,7 +429,7 @@ export default function DriverPerformanceReport() {
                         ))}
                       </div>
                       <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                        {format(new Date(review.created_at), 'dd MMM yyyy', { locale: fr })}
+                        {safeFormat(review.created_at, 'dd MMM yyyy', { locale: fr })}
                       </span>
                     </div>
 

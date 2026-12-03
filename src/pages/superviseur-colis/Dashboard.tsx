@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Package, TrendingUp, Truck, MapPin, Banknote, RefreshCw, Eye, BarChart2, Calendar, ChevronDown, ChevronUp, X } from 'lucide-react'
-import { format, startOfDay, startOfMonth, startOfQuarter, startOfYear } from 'date-fns'
+import { format, startOfDay, startOfMonth, startOfQuarter, startOfYear } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale'
 import toast from 'react-hot-toast'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
@@ -327,7 +328,7 @@ export default function SuperviseurColisDashboard() {
                                         <td className="px-4 py-2">
                                           <span className="px-2 py-0.5 rounded-full text-xs font-semibold" style={{ backgroundColor: psc.bg, color: psc.color }}>{psc.label}</span>
                                         </td>
-                                        <td className="px-4 py-2 whitespace-nowrap" style={{ color: 'var(--text-secondary)' }}>{format(new Date(p.registered_at), 'dd/MM/yy HH:mm', { locale: fr })}</td>
+                                        <td className="px-4 py-2 whitespace-nowrap" style={{ color: 'var(--text-secondary)' }}>{safeFormat(p.registered_at, 'dd/MM/yy HH:mm', { locale: fr })}</td>
                                         <td className="px-4 py-2">
                                           <button
                                             onClick={() => navigate(`/superviseur-colis/parcels/${p.id}`)}

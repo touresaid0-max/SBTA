@@ -3,7 +3,7 @@ import { supabase } from '../../services/supabase';
 import toast from 'react-hot-toast';
 import { Plus, Search, X, ArrowUpCircle, AlertTriangle, Droplets as DropletsIcon } from 'lucide-react';
 import { formatCurrency } from '../../utils/formatCurrency';
-import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { usePompisteTanks } from '../../hooks/usePompisteTanks';
 
 interface Enlevement {
@@ -232,7 +232,7 @@ export default function Enlevements() {
             <tbody>
               {filtered.map(e => (
                 <tr key={e.id} className="border-t hover:bg-gray-50" style={{ borderColor: 'var(--border)' }}>
-                  <td className="px-4 py-3" style={{ color: 'var(--text-secondary)' }}>{format(new Date(e.enlevement_date), 'dd/MM/yyyy')}</td>
+                  <td className="px-4 py-3" style={{ color: 'var(--text-secondary)' }}>{safeFormat(e.enlevement_date, 'dd/MM/yyyy')}</td>
                   <td className="px-4 py-3 font-semibold" style={{ color: 'var(--text-primary)' }}>{(e.companies as any)?.name || '—'}</td>
                   <td className="px-4 py-3 font-mono text-xs font-bold" style={{ color: 'var(--text-primary)' }}>{e.license_plate || '—'}</td>
                   <td className="px-4 py-3" style={{ color: 'var(--text-secondary)' }}>{(e.fuel_products as any)?.designation || '—'}</td>

@@ -6,6 +6,7 @@ import {
   XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend,
 } from 'recharts';
 import { format, subDays, startOfWeek } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 import * as XLSX from 'xlsx';
 import { useLatestRequest } from '@/hooks/useLatestRequest';
@@ -87,7 +88,7 @@ export default function GestionnaireReports() {
   const monthlySeries = (() => {
     const map: Record<string, PeriodRow> = {};
     series.forEach(d => {
-      const mo = format(new Date(d.day + 'T00:00:00'), 'MMM yyyy', { locale: fr });
+      const mo = safeFormat(d.day + 'T00:00:00', 'MMM yyyy', { locale: fr });
       if (!map[mo]) map[mo] = emptyPeriodRow(mo);
       addPeriodRow(map[mo], d);
     });
@@ -95,7 +96,7 @@ export default function GestionnaireReports() {
   })();
 
   const dailyAgg: PeriodRow[] = series.map(d => ({
-    period: format(new Date(d.day + 'T00:00:00'), 'dd/MM/yy', { locale: fr }),
+    period: safeFormat(d.day + 'T00:00:00', 'dd/MM/yy', { locale: fr }),
     revenue: Number(d.revenue), expenses: Number(d.expenses), trips: Number(d.trip_count), raw_day: d.day,
     cc_carburant: Number(d.cc_carburant ?? 0), cc_ration: Number(d.cc_ration ?? 0),
     cc_peage: Number(d.cc_peage ?? 0), cc_autres: Number(d.cc_autres ?? 0),
@@ -432,7 +433,7 @@ function PeriodTab({
                   <tr key={i} className="border-t" style={{ borderColor: 'var(--border)' }}>
                     <td className="px-4 py-2.5 font-medium" style={{ color: 'var(--text-primary)' }}>
                       {d.raw_day
-                        ? format(new Date(d.raw_day + 'T00:00:00'), 'dd/MM/yyyy', { locale: fr })
+                        ? safeFormat(d.raw_day + 'T00:00:00', 'dd/MM/yyyy', { locale: fr })
                         : d.period}
                     </td>
                     <td className="px-4 py-2.5" style={{ color: 'var(--text-secondary)' }}>{d.trips}</td>

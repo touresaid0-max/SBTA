@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { Plus, ChevronDown, X, Save, ArrowUpCircle, ArrowDownCircle, Search } from 'lucide-react'
 import toast from 'react-hot-toast'
-import { format } from 'date-fns'
+import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale'
 import { supabase } from '@/services/supabase'
 import { useAuthStore } from '@/store/authStore'
@@ -391,7 +392,7 @@ export default function ComptableStockMovements() {
               ) : movements.map(m => (
                 <tr key={m.id} className="hover:bg-gray-50 transition-colors">
                   <td className="px-3 py-2.5 text-xs" style={{ color: 'var(--text-secondary)' }}>
-                    {format(new Date(m.movement_date), 'dd/MM/yy', { locale: fr })}
+                    {safeFormat(m.movement_date, 'dd/MM/yy', { locale: fr })}
                   </td>
                   <td className="px-3 py-2.5 font-mono text-xs font-bold" style={{ color: 'var(--text-primary)' }}>
                     {m.registration_number ?? '—'}

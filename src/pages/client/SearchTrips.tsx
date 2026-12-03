@@ -5,6 +5,7 @@ import { fetchOccupiedReservations, isSeatMapVisitor } from '../../services/seat
 import toast from 'react-hot-toast';
 import { Search, MapPin, Calendar, Users, Bus, Clock, Filter, ChevronRight } from 'lucide-react';
 import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { formatCurrency } from '../../utils/formatCurrency';
 
 interface Station {
@@ -362,7 +363,7 @@ export default function SearchTrips() {
                         <div>
                           <p className="font-bold text-lg">{schedule.routes.origin_station.name}</p>
                           <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-                            {format(new Date(schedule.departure_datetime), 'HH:mm')}
+                            {safeFormat(schedule.departure_datetime, 'HH:mm')}
                           </p>
                         </div>
                       </div>
@@ -374,7 +375,7 @@ export default function SearchTrips() {
                         <div>
                           <p className="font-bold text-lg">{schedule.routes.destination_station.name}</p>
                           <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-                            {format(new Date(schedule.arrival_datetime), 'HH:mm')}
+                            {safeFormat(schedule.arrival_datetime, 'HH:mm')}
                           </p>
                         </div>
                       </div>

@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom';
 import { supabase } from '../../services/supabase';
 import { createRefreshScheduler } from '../../utils/realtimeRefresh';
 import { format, addMinutes, differenceInMinutes } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { hasUnknownTime } from '../../utils/departureTime';
 import { fr } from 'date-fns/locale';
 import {
@@ -77,17 +78,17 @@ const REFRESH_MS = 30_000;
 
 /** Departure time as shown: « --:-- » for a departure whose time is unknown. */
 function depTime(iso: string): string {
-  return hasUnknownTime(iso) ? '--:--' : format(new Date(iso), 'HH:mm');
+  return hasUnknownTime(iso) ? '--:--' : safeFormat(iso, 'HH:mm');
 }
 
 /** Departure time in a sentence (alert, print): « heure à confirmer » when unknown. */
 function depTimeText(iso: string): string {
-  return hasUnknownTime(iso) ? 'Heure à confirmer' : format(new Date(iso), 'HH:mm');
+  return hasUnknownTime(iso) ? 'Heure à confirmer' : safeFormat(iso, 'HH:mm');
 }
 
 /** Arrival time: unknown when the departure time is (it was counted from 00:00). */
 function arrTime(dep: string, arr: string): string {
-  return hasUnknownTime(dep) ? '--:--' : format(new Date(arr), 'HH:mm');
+  return hasUnknownTime(dep) ? '--:--' : safeFormat(arr, 'HH:mm');
 }
 
 function computeEffectiveStatus(row: ScheduleRow, now: Date): StatusKey {

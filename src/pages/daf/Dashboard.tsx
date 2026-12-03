@@ -12,6 +12,7 @@ import {
   ResponsiveContainer, CartesianGrid, Legend, Cell,
 } from 'recharts';
 import { format, startOfMonth, startOfWeek, startOfYear } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 import * as XLSX from 'xlsx';
 import { buildCompanyGroups, resolveCompanyIds } from '../../utils/companyGroups';
@@ -293,7 +294,7 @@ export default function DAFDashboard() {
   const marginPct = kpis && kpis.total_revenue > 0 ? (brutResult / kpis.total_revenue) * 100 : 0;
 
   const chartData = series.map(d => ({
-    date:     format(new Date(d.day + 'T00:00:00'), 'dd/MM', { locale: fr }),
+    date:     safeFormat(d.day + 'T00:00:00', 'dd/MM', { locale: fr }),
     Recettes: Number(d.revenue),
     Charges:  Number(d.expenses),
     Résultat: Number(d.revenue) - Number(d.expenses),

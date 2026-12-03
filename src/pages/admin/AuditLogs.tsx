@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { Search, Filter, RefreshCw, ScrollText, Lock, Eye, EyeOff } from 'lucide-react';
 import { supabase } from '../../services/supabase';
 import { useAuthStore } from '../../store/authStore';
-import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 import toast from 'react-hot-toast';
 import Pagination from '../../components/pos/Pagination';
@@ -171,7 +171,7 @@ export default function AuditLogs() {
     return logs.filter((log) => {
       if (tableFilter !== 'all' && log.target_type !== tableFilter) return false;
       if (opFilter !== 'all' && log.action !== opFilter) return false;
-      if (dateFilter && format(new Date(log.created_at), 'yyyy-MM-dd') !== dateFilter) return false;
+      if (dateFilter && safeFormat(log.created_at, 'yyyy-MM-dd') !== dateFilter) return false;
       if (!q) return true;
       return [
         log.action,
@@ -325,7 +325,7 @@ export default function AuditLogs() {
                       )}
                     </div>
                     <span className="text-xs flex-shrink-0" style={{ color: 'var(--text-muted)' }}>
-                      {format(new Date(log.created_at), 'dd MMM yyyy HH:mm', { locale: fr })}
+                      {safeFormat(log.created_at, 'dd MMM yyyy HH:mm', { locale: fr })}
                     </span>
                   </div>
                   {log.description && (
@@ -370,7 +370,7 @@ export default function AuditLogs() {
                 { label: 'ID cible', value: selectedLog.target_id || '—' },
                 { label: 'Utilisateur', value: getUserName(selectedLog) },
                 { label: 'Rôle', value: selectedLog.users?.role || '—' },
-                { label: 'Date', value: format(new Date(selectedLog.created_at), "dd MMMM yyyy 'à' HH:mm:ss", { locale: fr }) },
+                { label: 'Date', value: safeFormat(selectedLog.created_at, "dd MMMM yyyy 'à' HH:mm:ss", { locale: fr }) },
                 { label: 'IP', value: selectedLog.ip_address ? String(selectedLog.ip_address) : '—' },
                 { label: 'Description', value: selectedLog.description || '—' },
               ].map(({ label, value }) => (

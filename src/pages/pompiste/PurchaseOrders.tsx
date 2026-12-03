@@ -3,7 +3,7 @@ import { supabase } from '../../services/supabase';
 import toast from 'react-hot-toast';
 import { Plus, Search, X, FileText, CheckCircle, XCircle, Truck } from 'lucide-react';
 import { formatCurrency } from '../../utils/formatCurrency';
-import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 
 interface PO {
   id: string; order_number: string; order_date: string; quantity: number;
@@ -148,7 +148,7 @@ export default function PurchaseOrders() {
                 return (
                   <tr key={o.id} className="border-t hover:bg-gray-50" style={{ borderColor: 'var(--border)' }}>
                     <td className="px-4 py-3 font-mono text-xs font-bold" style={{ color: 'var(--text-primary)' }}>{o.order_number}</td>
-                    <td className="px-4 py-3" style={{ color: 'var(--text-secondary)' }}>{format(new Date(o.order_date), 'dd/MM/yyyy')}</td>
+                    <td className="px-4 py-3" style={{ color: 'var(--text-secondary)' }}>{safeFormat(o.order_date, 'dd/MM/yyyy')}</td>
                     <td className="px-4 py-3 font-semibold" style={{ color: 'var(--text-primary)' }}>{(o.fuel_suppliers as any)?.name || '—'}</td>
                     <td className="px-4 py-3" style={{ color: 'var(--text-secondary)' }}>{(o.fuel_products as any)?.designation || '—'}</td>
                     <td className="px-4 py-3" style={{ color: 'var(--text-secondary)' }}>{Number(o.quantity).toLocaleString()} {(o.fuel_products as any)?.unit || 'L'}</td>

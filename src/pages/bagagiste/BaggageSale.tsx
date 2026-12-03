@@ -3,6 +3,7 @@ import { supabase } from '../../services/supabase';
 import { useAuthStore } from '../../store/authStore';
 import toast from 'react-hot-toast';
 import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import {
   Luggage, Printer, RefreshCw, Bus, Clock, MapPin, Loader2, CheckCircle2, WifiOff, FileText, ScrollText,
 } from 'lucide-react';
@@ -814,7 +815,7 @@ export default function BagagisteBaggageSale() {
                         <div className="flex items-center gap-4 mt-1.5 text-xs" style={{ color: 'var(--text-muted)' }}>
                           <span className="flex items-center gap-1">
                             <Clock className="w-3.5 h-3.5" />
-                            {format(new Date(dep.departure_datetime), 'HH:mm')}
+                            {safeFormat(dep.departure_datetime, 'HH:mm')}
                           </span>
                           {dep.bus_registration && (
                             <span className="flex items-center gap-1">
@@ -850,7 +851,7 @@ export default function BagagisteBaggageSale() {
                         {s.owner_name} — {s.destination}
                       </p>
                       <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                        {format(new Date(s.created_at), 'HH:mm')} · {s.baggage_number}
+                        {safeFormat(s.created_at, 'HH:mm')} · {s.baggage_number}
                         {s.pending && <span className="ml-1 font-semibold" style={{ color: 'var(--warning, #B45309)' }}>· sur le poste, pas encore envoyé</span>}
                       </p>
                     </div>
@@ -955,7 +956,7 @@ export default function BagagisteBaggageSale() {
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-2 text-xs" style={{ color: 'var(--text-secondary)' }}>
                       <span className="flex items-center gap-1">
                         <Clock className="w-3.5 h-3.5" />
-                        {format(new Date(selected.departure_datetime), 'HH:mm')}
+                        {safeFormat(selected.departure_datetime, 'HH:mm')}
                       </span>
                       {selected.bus_registration && (
                         <span className="flex items-center gap-1">

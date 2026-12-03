@@ -7,7 +7,7 @@ import {
 import { supabase } from '../../services/supabase';
 import { useAuthStore } from '../../store/authStore';
 import { formatCurrency } from '../../utils/formatCurrency';
-import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 import toast from 'react-hot-toast';
 import { useLatestRequest } from '@/hooks/useLatestRequest';
@@ -79,7 +79,7 @@ const ACTION_COLOR: Record<string, string> = {
 function fmtDate(d?: string | null) {
   if (!d) return '—';
   try {
-    return format(new Date(d), 'dd MMM yyyy HH:mm', { locale: fr });
+    return safeFormat(d, 'dd MMM yyyy HH:mm', { locale: fr });
   } catch {
     return '—';
   }

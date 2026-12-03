@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../../services/supabase';
 import { Star, TrendingUp, AlertTriangle } from 'lucide-react';
-import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 
 interface PerformanceData {
@@ -240,7 +240,7 @@ export default function PerformanceBadge({ driverId }: Props) {
                     ))}
                   </div>
                   <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                    {format(new Date(review.created_at), 'd MMM', { locale: fr })}
+                    {safeFormat(review.created_at, 'd MMM', { locale: fr })}
                   </span>
                 </div>
                 {review.comment && (

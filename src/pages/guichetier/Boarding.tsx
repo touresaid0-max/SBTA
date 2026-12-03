@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { supabase } from '../../services/supabase';
 import toast from 'react-hot-toast';
 import { Search, CheckCircle, XCircle, MapPin, Calendar, Bus, AlertTriangle, ChevronRight, User, Phone, Ticket } from 'lucide-react';
-import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 import { formatCurrency } from '../../utils/formatCurrency';
 import { QRCodeSVG } from 'qrcode.react';
@@ -225,7 +225,7 @@ export default function Boarding() {
                   <p className="text-xs mb-0.5" style={{ color: 'var(--text-secondary)' }}>Départ</p>
                   <p className="font-bold">
                     {reservation.schedules?.departure_datetime
-                      ? format(new Date(reservation.schedules.departure_datetime), 'dd MMMM yyyy à HH:mm', { locale: fr })
+                      ? safeFormat(reservation.schedules.departure_datetime, 'dd MMMM yyyy à HH:mm', { locale: fr })
                       : '—'}
                   </p>
                 </div>

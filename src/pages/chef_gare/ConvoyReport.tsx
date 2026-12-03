@@ -2,7 +2,8 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { supabase } from '../../services/supabase';
 import toast from 'react-hot-toast';
 import { Truck, RefreshCw, TrendingUp, Banknote, Bus, MapPin, User, FileText, X, ChevronDown } from 'lucide-react';
-import { format, startOfMonth, endOfMonth, startOfWeek, endOfWeek, parseISO } from 'date-fns';
+import { format, startOfMonth, endOfMonth, startOfWeek, endOfWeek } from 'date-fns';
+import { safeFormatISO } from '@/utils/safeFormat';
 import { formatCurrency, formatNumber } from '../../utils/formatCurrency';
 import ExportButton from '../../components/shared/ExportButton';
 import { useLatestRequest } from '@/hooks/useLatestRequest';
@@ -237,8 +238,8 @@ export default function ConvoyReport() {
     const rows = filteredConvoys.map(c => {
       const charges = c.ratio_amount + c.carburant_amount + c.peage_amount + c.autres_amount;
       return {
-        'Date': format(parseISO(c.departure_datetime || c.created_at), 'dd/MM/yyyy'),
-        'Heure': format(parseISO(c.departure_datetime || c.created_at), 'HH:mm'),
+        'Date': safeFormatISO(c.departure_datetime || c.created_at, 'dd/MM/yyyy'),
+        'Heure': safeFormatISO(c.departure_datetime || c.created_at, 'HH:mm'),
         'Ligne': `${c.origin_city} → ${c.destination_city}`,
         'Bus': c.registration_number,
         'Société': c.company_name,
@@ -483,10 +484,10 @@ export default function ConvoyReport() {
                     return (
                       <tr key={c.id} className="hover:opacity-80 transition-opacity">
                         <td className="px-3 py-3 whitespace-nowrap font-medium" style={{ color: 'var(--text-primary)' }}>
-                          {format(parseISO(c.departure_datetime || c.created_at), 'dd/MM/yyyy')}
+                          {safeFormatISO(c.departure_datetime || c.created_at, 'dd/MM/yyyy')}
                         </td>
                         <td className="px-3 py-3 whitespace-nowrap" style={{ color: 'var(--text-secondary)' }}>
-                          {format(parseISO(c.departure_datetime || c.created_at), 'HH:mm')}
+                          {safeFormatISO(c.departure_datetime || c.created_at, 'HH:mm')}
                         </td>
                         <td className="px-3 py-3 whitespace-nowrap" style={{ color: 'var(--text-primary)' }}>
                           {c.origin_city} → {c.destination_city}

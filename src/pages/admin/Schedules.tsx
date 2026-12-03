@@ -7,6 +7,7 @@ import {
 import { supabase } from '../../services/supabase';
 import toast from 'react-hot-toast';
 import { format, startOfDay } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { useLatestRequest } from '@/hooks/useLatestRequest';
 
 function toLocalDatetimeInput(iso: string): string {
@@ -15,13 +16,6 @@ function toLocalDatetimeInput(iso: string): string {
   if (isNaN(d.getTime())) return '';
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-// One bad date in the base (e.g. a year typed as 20269) used to blank the whole page (03/12/2026)
-function safeFormat(value: string | null | undefined, pattern: string): string {
-  if (!value) return '—';
-  const d = new Date(value);
-  return isNaN(d.getTime()) ? 'Date invalide' : format(d, pattern);
 }
 
 interface RouteData {

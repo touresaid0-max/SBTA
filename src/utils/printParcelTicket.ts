@@ -1,4 +1,4 @@
-import { format } from 'date-fns'
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale'
 import React from 'react'
 import { createRoot } from 'react-dom/client'
@@ -446,7 +446,7 @@ export function buildReceiptData(
   const busReg  = selectedBus?.registration_number ?? parcel.bus_registration ?? null
   const driver  = driverNameOverride ?? selectedBus?.driver_name ?? null
   const depTime = selectedBus?.departure_datetime
-    ? format(new Date(selectedBus.departure_datetime), 'HH:mm — dd/MM/yyyy', { locale: fr })
+    ? safeFormat(selectedBus.departure_datetime, 'HH:mm — dd/MM/yyyy', { locale: fr })
     : null
 
   return {

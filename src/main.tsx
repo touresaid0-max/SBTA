@@ -3,6 +3,10 @@ import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
 import { setupAppUpdates } from './utils/appUpdate';
+import { installDateInputGuard } from './utils/dateInputGuard';
+
+// Every date field of the app: year limited to 1900–2100 (a year typed 20269 blanked pages)
+installDateInputGuard();
 
 // Counter tabs stay open all day: each new version is shown (banner) as soon as it is deployed
 setupAppUpdates();

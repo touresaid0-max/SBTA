@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { supabase } from '../../services/supabase';
 import toast from 'react-hot-toast';
 import { DollarSign, CheckCircle, XCircle, Eye, RefreshCw, Filter } from 'lucide-react';
-import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { formatCurrency } from '../../utils/formatCurrency';
 
 interface Refund {
@@ -301,10 +301,10 @@ export default function Refunds() {
                   <tr key={refund.id} className="border-t hover:bg-gray-50">
                     <td className="p-4">
                       <p className="text-sm">
-                        {format(new Date(refund.created_at), 'dd/MM/yyyy')}
+                        {safeFormat(refund.created_at, 'dd/MM/yyyy')}
                       </p>
                       <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                        {format(new Date(refund.created_at), 'HH:mm')}
+                        {safeFormat(refund.created_at, 'HH:mm')}
                       </p>
                     </td>
                     <td className="p-4">
@@ -321,7 +321,7 @@ export default function Refunds() {
                         {refund.schedules.routes.origin_station.name} → {refund.schedules.routes.destination_station.name}
                       </p>
                       <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                        {format(new Date(refund.schedules.departure_datetime), 'dd/MM/yyyy')}
+                        {safeFormat(refund.schedules.departure_datetime, 'dd/MM/yyyy')}
                       </p>
                     </td>
                     <td className="p-4">
@@ -434,7 +434,7 @@ export default function Refunds() {
                 <div>
                   <p className="text-sm mb-1" style={{ color: 'var(--text-secondary)' }}>Date de réservation</p>
                   <p className="font-semibold">
-                    {format(new Date(selectedRefund.created_at), 'dd/MM/yyyy à HH:mm')}
+                    {safeFormat(selectedRefund.created_at, 'dd/MM/yyyy à HH:mm')}
                   </p>
                 </div>
                 <div>
@@ -446,7 +446,7 @@ export default function Refunds() {
                 <div>
                   <p className="text-sm mb-1" style={{ color: 'var(--text-secondary)' }}>Date de voyage</p>
                   <p className="font-semibold">
-                    {format(new Date(selectedRefund.schedules.departure_datetime), 'dd/MM/yyyy')}
+                    {safeFormat(selectedRefund.schedules.departure_datetime, 'dd/MM/yyyy')}
                   </p>
                 </div>
                 <div>

@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import { Plus, Search, X, ArrowDownCircle, Droplets as DropletsIcon, Timer, Printer, Ruler, AlertTriangle } from 'lucide-react';
 import { formatCurrency } from '../../utils/formatCurrency';
 import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { usePompisteTanks } from '../../hooks/usePompisteTanks';
 import { printDepotageBordereau, type DepotageBordereauData } from '../../utils/printDepotageBordereau';
 
@@ -316,7 +317,7 @@ export default function Depotages() {
           <div key={d.id} className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3" style={{ borderColor: '#FCD34D', backgroundColor: '#FEF3C7' }}>
             <p className="text-sm" style={{ color: '#92400E' }}>
               <Timer className="mr-1.5 inline h-4 w-4" />
-              <b>Mesure en attente</b> — {d.tanks?.name ?? 'Cuve'}, {d.fuel_suppliers?.name ?? ''} : {L(d.announced_quantity)} annoncés, dépotage fini à {format(new Date(d.arrival_at || d.created_at), 'HH:mm')}.
+              <b>Mesure en attente</b> — {d.tanks?.name ?? 'Cuve'}, {d.fuel_suppliers?.name ?? ''} : {L(d.announced_quantity)} annoncés, dépotage fini à {safeFormat(d.arrival_at || d.created_at, 'HH:mm')}.
               {' '}{due.getTime() > Date.now() ? `Mesure possible à partir de ${format(due, 'HH:mm')}.` : 'Mesure à faire maintenant.'}
             </p>
             <button onClick={() => setMeasuring(d)} className="flex items-center gap-1.5 rounded-xl border-2 bg-white px-4 py-2 text-sm font-bold" style={{ borderColor: '#FCD34D', color: '#92400E' }}>
@@ -364,7 +365,7 @@ export default function Depotages() {
                 const measured = d.measure_status === 'mesure';
                 return (
                   <tr key={d.id} className="border-t hover:bg-gray-50" style={{ borderColor: 'var(--border)' }}>
-                    <td className="px-3 py-3 whitespace-nowrap" style={{ color: 'var(--text-secondary)' }}>{format(new Date(d.arrival_at || d.created_at), 'dd/MM/yyyy HH:mm')}</td>
+                    <td className="px-3 py-3 whitespace-nowrap" style={{ color: 'var(--text-secondary)' }}>{safeFormat(d.arrival_at || d.created_at, 'dd/MM/yyyy HH:mm')}</td>
                     <td className="px-3 py-3 font-semibold" style={{ color: 'var(--text-primary)' }}>{d.tanks?.name || '—'}</td>
                     <td className="px-3 py-3" style={{ color: 'var(--text-secondary)' }}>
                       {d.fuel_suppliers?.name || '—'}

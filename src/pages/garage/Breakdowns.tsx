@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { supabase } from '../../services/supabase';
 import toast from 'react-hot-toast';
 import { AlertTriangle, CheckCircle, Eye, RefreshCw, Filter, Search } from 'lucide-react';
-import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { useNavigate } from 'react-router-dom';
 
 interface BreakdownReport {
@@ -182,8 +182,8 @@ export default function GarageBreakdowns() {
                           {breakdown.location && <span>{breakdown.location}</span>}
                         </div>
                         <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
-                          Signalé le {format(new Date(breakdown.reported_at), 'dd/MM/yyyy à HH:mm')}
-                          {breakdown.received_at && ` · Reçu le ${format(new Date(breakdown.received_at), 'dd/MM/yyyy')}`}
+                          Signalé le {safeFormat(breakdown.reported_at, 'dd/MM/yyyy à HH:mm')}
+                          {breakdown.received_at && ` · Reçu le ${safeFormat(breakdown.received_at, 'dd/MM/yyyy')}`}
                         </p>
                       </div>
                     </div>

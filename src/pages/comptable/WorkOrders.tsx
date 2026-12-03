@@ -4,7 +4,7 @@ import { useAuthStore } from '../../store/authStore';
 import { useComptableCompanies } from '../../hooks/useComptableCompanies';
 import toast from 'react-hot-toast';
 import { Wrench, Eye, RefreshCw, Filter } from 'lucide-react';
-import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { useNavigate } from 'react-router-dom';
 import { formatCurrency } from '../../utils/formatCurrency';
 
@@ -235,9 +235,9 @@ export default function ComptableWorkOrders() {
                         </p>
                       </td>
                       <td className="px-4 py-3">
-                        <p className="text-sm">{format(new Date(wo.created_at), 'dd/MM/yyyy')}</p>
+                        <p className="text-sm">{safeFormat(wo.created_at, 'dd/MM/yyyy')}</p>
                         <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                          {format(new Date(wo.created_at), 'HH:mm')}
+                          {safeFormat(wo.created_at, 'HH:mm')}
                         </p>
                       </td>
                       <td className="px-4 py-3 text-center">

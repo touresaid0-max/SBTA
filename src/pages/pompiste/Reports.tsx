@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import { BarChart2, ArrowDownCircle, ArrowUpCircle, Building2, Bus, Droplets, Calendar, Filter, X } from 'lucide-react';
 import { formatCurrency } from '../../utils/formatCurrency';
 import { format, startOfWeek, endOfWeek, startOfDay, endOfDay } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 import { usePompisteTanks } from '../../hooks/usePompisteTanks';
@@ -126,7 +127,7 @@ export default function Reports() {
     (depRes.data || []).forEach((d: any) => { if (days[d.depot_date]) days[d.depot_date].in += Number(d.quantity_liters); });
     (enlRes.data || []).forEach((e: any) => { if (days[e.enlevement_date]) days[e.enlevement_date].out += Number(e.quantity_liters); });
 
-    setWeeklyData(Object.entries(days).map(([date, v]) => ({ date: format(new Date(date), 'EEE dd/MM', { locale: fr }), Entrées: v.in, Sorties: v.out })));
+    setWeeklyData(Object.entries(days).map(([date, v]) => ({ date: safeFormat(date, 'EEE dd/MM', { locale: fr }), Entrées: v.in, Sorties: v.out })));
   };
 
   const loadCompanyReport = async () => {
@@ -470,7 +471,7 @@ export default function Reports() {
                     <tbody>
                       {varianceRows.map(r => (
                         <tr key={r.id} className="border-t" style={{ borderColor: 'var(--border)' }}>
-                          <td className="px-4 py-2.5 whitespace-nowrap">{format(new Date(r.arrival_at), 'dd/MM HH:mm')}</td>
+                          <td className="px-4 py-2.5 whitespace-nowrap">{safeFormat(r.arrival_at, 'dd/MM HH:mm')}</td>
                           <td className="px-4 py-2.5">{r.tank}</td>
                           <td className="px-4 py-2.5">{r.supplier}</td>
                           <td className="px-4 py-2.5 text-right">{Math.round(r.announced).toLocaleString('fr-FR')} L</td>

@@ -4,6 +4,7 @@ import { useAuthStore } from '../../store/authStore';
 import { loadChefGareScope } from '../../utils/chefGareScope';
 import { formatCurrency } from '../../utils/formatCurrency';
 import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 import {
   Calendar, Plus, Trash2, Lock, FileText, Printer, AlertCircle,
@@ -308,7 +309,7 @@ export default function DailyBaggageReport() {
 
     win.document.write(`
       <!DOCTYPE html><html><head><meta charset="utf-8">
-      <title>Rapport Bagage — ${stationName} — ${format(new Date(selectedDate), 'dd/MM/yyyy', { locale: fr })}</title>
+      <title>Rapport Bagage — ${stationName} — ${safeFormat(selectedDate, 'dd/MM/yyyy', { locale: fr })}</title>
       <style>
         * { font-family: Arial, sans-serif; font-size: 12px; color: #000; }
         body { margin: 20px; }
@@ -333,7 +334,7 @@ export default function DailyBaggageReport() {
       </style></head><body>
         <div class="header">
           <div class="station">SBTA — ${stationName}</div>
-          <div class="date">Rapport Bagage du ${format(new Date(selectedDate), 'dd/MM/yyyy', { locale: fr })}</div>
+          <div class="date">Rapport Bagage du ${safeFormat(selectedDate, 'dd/MM/yyyy', { locale: fr })}</div>
         </div>
         <div class="status ${isLocked ? 'validated' : 'pending'}">
           ${isLocked ? 'JOURNÉE VALIDÉE' : 'JOURNÉE NON VALIDÉE'}
@@ -518,7 +519,7 @@ export default function DailyBaggageReport() {
           <div className="rounded-xl overflow-hidden" style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)' }}>
             <div className="px-4 py-3 flex items-center gap-2" style={{ borderBottom: '1px solid var(--border)' }}>
               <Package className="w-5 h-5" style={{ color: 'var(--success, #16a34a)' }} />
-              <h2 className="font-bold" style={{ color: 'var(--text-primary)' }}>Recettes bagages — {format(new Date(selectedDate), 'dd/MM/yyyy', { locale: fr })}</h2>
+              <h2 className="font-bold" style={{ color: 'var(--text-primary)' }}>Recettes bagages — {safeFormat(selectedDate, 'dd/MM/yyyy', { locale: fr })}</h2>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full" style={{ borderCollapse: 'collapse' }}>
@@ -718,7 +719,7 @@ export default function DailyBaggageReport() {
                 <div>
                   <p className="font-bold text-sm" style={{ color: 'var(--text-primary)' }}>Journée validée</p>
                   <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                    Validée le {report?.validated_at ? format(new Date(report.validated_at), 'dd/MM/yyyy à HH:mm', { locale: fr }) : '—'}
+                    Validée le {report?.validated_at ? safeFormat(report.validated_at, 'dd/MM/yyyy à HH:mm', { locale: fr }) : '—'}
                   </p>
                 </div>
               </div>

@@ -5,7 +5,8 @@ import {
   Plus, X, Loader2, RefreshCw, FileText, ChevronDown, ChevronUp,
   Utensils, Fuel, Route, MoreHorizontal, Lock,
 } from 'lucide-react'
-import { format, addDays, subDays, startOfDay } from 'date-fns'
+import { format, addDays, subDays, startOfDay } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale'
 import { supabase } from '@/services/supabase'
 import { createCounterCharge, fetchScheduleCharges, checkChargeExists } from '@/services/counter.service'
@@ -122,7 +123,7 @@ function DepartureRow({ dep, counterId, stationId, locked, onChargesChange }: De
           <div className="flex-shrink-0 min-w-[80px]">
             <div className="flex items-center gap-1 text-[#1A2E22] font-bold text-base">
               <Clock className="w-3.5 h-3.5 text-[#8AA898]" />
-              {format(new Date(dep.departure_datetime), 'HH:mm')}
+              {safeFormat(dep.departure_datetime, 'HH:mm')}
             </div>
             <p className="text-xs text-[#8AA898] mt-0.5 font-mono">{dep.registration_number}</p>
           </div>

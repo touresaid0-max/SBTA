@@ -3,6 +3,7 @@ import { supabase } from '../../services/supabase';
 import { useAuthStore } from '../../store/authStore';
 import toast from 'react-hot-toast';
 import { format } from 'date-fns';
+import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 import {
   startOfDay, endOfDay, startOfWeek, endOfWeek,
@@ -105,7 +106,7 @@ export default function BagagisteBaggageReport() {
 
   const exportRows = () => rows.map(r => ({
     'N° Bagage': r.baggage_number,
-    Date: format(new Date(r.created_at), 'dd/MM/yyyy HH:mm'),
+    Date: safeFormat(r.created_at, 'dd/MM/yyyy HH:mm'),
     Destination: r.destination,
     Type: r.has_ticket ? 'Avec ticket' : 'Sans siège',
     Siège: r.seat_number || '—',
@@ -141,7 +142,7 @@ export default function BagagisteBaggageReport() {
     const periodName = PERIODS.find(p => p.key === period)?.label ?? '';
     const body = rows.map(r => `<tr>
       <td>${esc(r.baggage_number)}</td>
-      <td>${esc(format(new Date(r.created_at), 'dd/MM HH:mm'))}</td>
+      <td>${esc(safeFormat(r.created_at, 'dd/MM HH:mm'))}</td>
       <td>${esc(r.destination)}</td>
       <td>${esc(r.has_ticket ? 'Avec ticket' : 'Sans siège')}</td>
       <td>${esc(r.seat_number)}</td>
@@ -321,7 +322,7 @@ export default function BagagisteBaggageReport() {
                 {rows.map(r => (
                   <tr key={r.id}>
                     <td className="px-4 py-3 font-medium whitespace-nowrap" style={{ color: 'var(--text-primary)' }}>{r.baggage_number}</td>
-                    <td className="px-4 py-3 whitespace-nowrap" style={{ color: 'var(--text-secondary)' }}>{format(new Date(r.created_at), 'dd/MM HH:mm')}</td>
+                    <td className="px-4 py-3 whitespace-nowrap" style={{ color: 'var(--text-secondary)' }}>{safeFormat(r.created_at, 'dd/MM HH:mm')}</td>
                     <td className="px-4 py-3" style={{ color: 'var(--text-secondary)' }}>{r.destination}</td>
                     <td className="px-4 py-3" style={{ color: 'var(--text-secondary)' }}>{r.has_ticket ? 'Avec ticket' : 'Sans siège'}</td>
                     <td className="px-4 py-3" style={{ color: 'var(--text-secondary)' }}>{r.seat_number || '—'}</td>
