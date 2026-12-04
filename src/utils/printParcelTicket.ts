@@ -130,7 +130,10 @@ export async function printParcelTicket(data: ParcelReceiptData, copyType: 'clie
   }
   .header-right {
     flex: 1;
-    text-align: right;
+    /* VILLE EXP / VILLE DES (agents' phones) start next to the logo: aligned to the right, the
+       numbers ran to the edge of the paper (04/12/2026) */
+    text-align: left;
+    padding-left: 3mm;
     font-size: 10px;
     line-height: 1.8;
   }
@@ -318,7 +321,7 @@ ${copies.map(copyNum => `
   </div>
 
   <div class="station-row">
-    <span class="station-name">${escHtml(data.agency_name)}</span>
+    <span class="station-name">GARE : ${escHtml(data.agency_name)}</span>
     <span class="station-date">${escHtml(data.print_date)}</span>
   </div>
 
