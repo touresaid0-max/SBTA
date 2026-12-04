@@ -76,7 +76,8 @@ export function useAutoSync(stationId?: string, courrierEnabled = false) {
       const visible = typeof document === 'undefined' || document.visibilityState === 'visible';
       if (force || (visible && now - lastPullRef.current >= PULL_INTERVAL_MS)) {
         lastPullRef.current = now;
-        await syncDepartsAndTicketsFromServer(stationRef.current);
+        // force (start, reconnection): everything read again in full; else only what changed
+        await syncDepartsAndTicketsFromServer(stationRef.current, undefined, undefined, { full: force });
       }
 
       // 3. Reference data (lines, buses, drivers, fares, stations) changes rarely

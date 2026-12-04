@@ -298,6 +298,45 @@ const SCHEDULE_ID_CHUNK = 100;
 // 100 departures, Yopougon's reading ran over the server's time limit (16/11/2026).
 const ROW_SCHEDULE_CHUNK = 25;
 
+// ── Reading only the departures that changed (04/12/2026) ──
+// Every device read again, every 30 s, ALL the tickets, baggage and expenses of its departures:
+// 76 % of the database's time. The server now gives first a short fingerprint per departure and
+// table (pos_sync_digest), which changes as soon as a row is added, changed or deleted; only the
+// departures whose fingerprint changed since this device's last reading are read in full.
+// Everything is read in full once a day, at start / reconnection and on « Recharger depuis le serveur ».
+type PullDigest = { t?: string; b?: string; c?: string };
+const PULL_DIGEST_KEY = 'sbta_pull_digest_v1';
+const PULL_DIGEST_MAX = 3000;
+
+function readPullDigests(): Record<string, PullDigest> {
+  try {
+    const raw = localStorage.getItem(PULL_DIGEST_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' ? parsed as Record<string, PullDigest> : {};
+  } catch {
+    return {};
+  }
+}
+
+function writePullDigests(digests: Record<string, PullDigest>): void {
+  try {
+    localStorage.setItem(PULL_DIGEST_KEY, JSON.stringify(digests));
+  } catch { /* storage full or unavailable: everything is simply read again next time */ }
+}
+
+/** The server's fingerprints of these departures, or null (server without the function, error). */
+async function fetchPullDigests(scheduleIds: string[]): Promise<Map<string, Required<PullDigest>> | null> {
+  const out = new Map<string, Required<PullDigest>>();
+  for (let i = 0; i < scheduleIds.length; i += SCHEDULE_ID_CHUNK) {
+    const { data, error } = await supabase.rpc('pos_sync_digest', { p_schedule_ids: scheduleIds.slice(i, i + SCHEDULE_ID_CHUNK) });
+    if (error) return null;
+    for (const row of (data ?? []) as { schedule_id: string; tickets: string | null; baggage: string | null; charges: string | null }[]) {
+      out.set(row.schedule_id, { t: row.tickets ?? '', b: row.baggage ?? '', c: row.charges ?? '' });
+    }
+  }
+  return out;
+}
+
 /**
  * Reads every row of `table` attached to the given departures, page by page.
  * Returns null if any request fails, so that callers never work from a partial list.
@@ -528,7 +567,11 @@ function markServerSyncDone(stationId: string | undefined): void {
 }
 
 /** counterId: the departures this counter made at another station before being moved are pulled too */
-export async function syncDepartsAndTicketsFromServer(stationId?: string, sinceDate?: string, counterId?: string): Promise<ServerSyncResult> {
+/**
+ * options.full: tickets, baggage and expenses of every departure read again, whatever their
+ * fingerprint (start, reconnection, « Recharger depuis le serveur », an older period).
+ */
+export async function syncDepartsAndTicketsFromServer(stationId?: string, sinceDate?: string, counterId?: string, options?: { full?: boolean }): Promise<ServerSyncResult> {
   // A failure used to be swallowed: the Départs screen kept showing the figures of the last
   // reading (0 seat sold) without saying that they were not up to date
   if (!isOnline()) return { ok: false, reason: 'offline' };
@@ -749,6 +792,8 @@ export async function syncDepartsAndTicketsFromServer(stationId?: string, sinceD
         }
       } catch { /* allocations kept on the device */ }
 
+      // Departures new on this device: their tickets, baggage and expenses are read whatever the fingerprints
+      const freshDeparts = new Set<string>();
       for (const s of remoteSchedules) {
         const localRecord = mapRemoteScheduleToLocal(s as unknown as Record<string, unknown>);
         const plate = s.bus_id ? plates.get(s.bus_id) : undefined;
@@ -806,6 +851,7 @@ export async function syncDepartsAndTicketsFromServer(stationId?: string, sinceD
             breakdown_transfer: existing.breakdown_transfer ?? 0,
           });
         } else {
+          freshDeparts.add(s.id);
           const allocations = serverAllocations.get(s.id);
           // A departure of another station shared with this one: named after its main station
           const mainAlloc = allocations?.find(a => a.station_id === s.departure_station_id);
@@ -864,10 +910,29 @@ export async function syncDepartsAndTicketsFromServer(stationId?: string, sinceD
       // Only columns that exist on `reservations`: the former list also asked for
       // loyalty_card_number (a column of `users`), so the request always failed and no ticket
       // sold on another counter ever reached this device — MT Ticket, Solde and Caisse stayed at 0.
+      //
+      // Only the departures whose tickets / baggage / expenses changed since the last reading are
+      // read (see pos_sync_digest). The fingerprints are asked BEFORE the rows: a change made in
+      // between is read now and seen again as a change next time, never missed.
+      const digests = await fetchPullDigests(scheduleIds);
+      const fullRead = withHistory || options?.full === true || !digests;
+      const storedDigests = readPullDigests();
+      const changedFor = (kind: keyof PullDigest) => (fullRead
+        ? scheduleIds
+        : scheduleIds.filter(id => {
+          if (freshDeparts.has(id)) return true;
+          const now = digests?.get(id);
+          return !now || storedDigests[id]?.[kind] !== now[kind];
+        }));
+      const ticketIds = changedFor('t');
+      const baggageIds = changedFor('b');
+      const chargeIds = changedFor('c');
+      const ticketDeparts = new Set(ticketIds);
+
       const remoteReservations = await fetchRowsForSchedules(
         'reservations',
         'id, schedule_id, seat_numbers, total_price, total_seats, passenger_name, passenger_phone, status, booking_reference, destination_city_name, created_at',
-        scheduleIds,
+        ticketIds,
       );
 
       if (remoteReservations) {
@@ -876,7 +941,7 @@ export async function syncDepartsAndTicketsFromServer(stationId?: string, sinceD
         // Tickets deleted on the server (deletion request executed by the admin): removed here too.
         // All the tickets of these departures were just read: one missing is no longer on the server.
         const remoteTicketIds = new Set(remoteReservations.map(r => String(r.id)));
-        const pulledDeparts = new Set(scheduleIds);
+        const pulledDeparts = ticketDeparts;
         // Not on a departure of the counter's former station: a server where the guichetier cannot
         // read the tickets other accounts sold there (migration 20261118200000 not run) would
         // have them taken for deleted
@@ -928,7 +993,7 @@ export async function syncDepartsAndTicketsFromServer(stationId?: string, sinceD
         // Shared departures: the station that sold each ticket (the ticket counts for it in the
         // bordereaux and the clôture). A database without the function: the seat rule, as before.
         const sharedIds = remoteSchedules
-          .filter(s => Array.isArray(serverAllocations.get(s.id)) && (serverAllocations.get(s.id)?.length ?? 0) > 0)
+          .filter(s => ticketDeparts.has(s.id) && Array.isArray(serverAllocations.get(s.id)) && (serverAllocations.get(s.id)?.length ?? 0) > 0)
           .map(s => s.id);
         for (let i = 0; i < sharedIds.length; i += SCHEDULE_ID_CHUNK) {
           const { data: sellers, error: sellersError } = await supabase
@@ -954,6 +1019,24 @@ export async function syncDepartsAndTicketsFromServer(stationId?: string, sinceD
         }
 
         for (const sid of scheduleIds) {
+          if (!ticketDeparts.has(sid)) {
+            // Tickets unchanged (not read again): only a change of the breakdown transfer applies
+            const existing = await (db.departs as any).get(sid);
+            const breakdownTransfer = breakdownMap.get(sid) ?? 0;
+            const before = Number(existing?.breakdown_transfer ?? 0);
+            if (existing && before !== breakdownTransfer) {
+              const mtTicket = Number(existing.mt_ticket ?? 0) + before - breakdownTransfer;
+              await (db.departs as any).put({
+                ...existing,
+                mt_ticket: mtTicket,
+                breakdown_transfer: breakdownTransfer,
+                solde: mtTicket + existing.mt_bagage - existing.tot_depense,
+                caisse: mtTicket + existing.mt_bagage - existing.tot_depense,
+                updated_at: trustedNowIso(),
+              });
+            }
+            continue;
+          }
           const activeTickets = remoteReservations
             .filter(r => r.schedule_id === sid && r.status !== 'annulee');
           // Seats, not reservations: a grouped reservation holds several seats
@@ -976,8 +1059,25 @@ export async function syncDepartsAndTicketsFromServer(stationId?: string, sinceD
         }
       }
 
-      const baggageOk = await syncBaggageFromServer(scheduleIds);
-      const chargesOk = await syncChargesFromServer(scheduleIds);
+      const baggageOk = await syncBaggageFromServer(baggageIds);
+      const chargesOk = await syncChargesFromServer(chargeIds);
+
+      // Fingerprints kept for the next reading: those of the tables read without error only (a
+      // failed table keeps its former fingerprint and is read again next time)
+      if (digests) {
+        const next: Record<string, PullDigest> = Object.keys(storedDigests).length > PULL_DIGEST_MAX ? {} : { ...storedDigests };
+        for (const id of scheduleIds) {
+          const now = digests.get(id);
+          if (!now) continue;
+          const before = storedDigests[id] ?? {};
+          next[id] = {
+            t: remoteReservations ? now.t : before.t,
+            b: baggageOk ? now.b : before.b,
+            c: chargesOk ? now.c : before.c,
+          };
+        }
+        writePullDigests(next);
+      }
 
       const complete = Boolean(remoteReservations && baggageOk && chargesOk);
       if (!complete) return { ok: false, reason: 'incomplete' };
