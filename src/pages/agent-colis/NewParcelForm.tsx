@@ -457,7 +457,7 @@ export default function NewParcelForm() {
           .eq('id', myStation.id)
           .maybeSingle()
         const receiptData = buildReceiptData(
-          { ...parcel, origin_station_name: myStation.name } as Parcel,
+          { ...parcel, origin_station_name: myStation.name, destination_station_name: parcel.destination_station_name || (stations.find(s => s.id === form.destination_station_id)?.name ?? '') } as Parcel,
           myStation.name,
           stationPhone,
           null,

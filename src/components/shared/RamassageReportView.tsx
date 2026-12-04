@@ -9,6 +9,8 @@ import { format, subDays, startOfWeek, startOfYear } from 'date-fns';
 import { safeFormat } from '@/utils/safeFormat';
 import toast from 'react-hot-toast';
 import { printRamassageReportThermal } from '@/services/pos/printService';
+import ChangeRequestButton from '@/components/shared/ChangeRequestButton';
+import { ramassageRouteLabel } from '@/utils/ramassageDirect';
 import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
 
@@ -69,9 +71,15 @@ interface Props {
    * (model rapport_ventes_ramassage_thermique.pdf). Elsewhere it stays the A4 table.
    */
   thermalPrint?: boolean;
+  /**
+   * Guichet: « Demander » (modification / suppression) on each validated ramassage, as for the
+   * tickets and baggage (04/12/2026). Once collected, a ramassage left the « Collecte » list and no
+   * request could be made on it any more. Not shown in the chef de gare's and admin's reports.
+   */
+  withChangeRequests?: boolean;
 }
 
-export default function RamassageReportView({ stationId, stationName, title = 'Rapport des ventes de ramassage', layout, withDevice = false, thermalPrint = false }: Props) {
+export default function RamassageReportView({ stationId, stationName, title = 'Rapport des ventes de ramassage', layout, withDevice = false, thermalPrint = false, withChangeRequests = false }: Props) {
   const [periodId, setPeriodId] = useState('today');
   const [customFrom, setCustomFrom] = useState('');
   const [customTo, setCustomTo] = useState('');
@@ -267,7 +275,7 @@ export default function RamassageReportView({ stationId, stationName, title = 'R
     const win = window.open('', '_blank');
     if (!win) return;
     win.document.write(`<!DOCTYPE html><html><head><title>${title}</title>
-    <style>body{font-family:Arial;font-size:11px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #ccc;padding:4px 6px}th{background:#f0f0f0}h1{font-size:16px}h2{font-size:13px}.summary{margin:10px 0}.summary span{margin-right:20px}</style>
+    <style>body{font-family:Arial;font-size:11px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #ccc;padding:4px 6px}th{background:#f0f0f0}.no-print{display:none}h1{font-size:16px}h2{font-size:13px}.summary{margin:10px 0}.summary span{margin-right:20px}</style>
     </head><body><h1>${title}</h1><h2>Gare: ${stationName ?? '—'} · Période: ${dateFrom} → ${dateTo}</h2>
     <div class="summary"><b>Ramassages:</b> ${rows.length} <b>Sièges:</b> ${totals.places} <b>Montant:</b> ${fmtFCFA(totals.amount)}</div>`);
     if (tableRef.current) win.document.write(tableRef.current.innerHTML);
@@ -387,12 +395,16 @@ export default function RamassageReportView({ stationId, stationName, title = 'R
                     <th key={h} className="px-3 py-3 text-left text-xs font-medium whitespace-nowrap"
                       style={{ color: 'var(--text-secondary)' }}>{h}</th>
                   ))}
+                  {withChangeRequests && (
+                    <th data-html2canvas-ignore className="no-print px-3 py-3 text-left text-xs font-medium whitespace-nowrap"
+                      style={{ color: 'var(--text-secondary)' }}>Action</th>
+                  )}
                 </tr>
               </thead>
               <tbody style={{ backgroundColor: 'var(--surface)' }}>
                 {rows.length === 0 ? (
                   <tr>
-                    <td colSpan={12} className="px-4 py-8 text-center" style={{ color: 'var(--text-muted)' }}>
+                    <td colSpan={withChangeRequests ? 13 : 12} className="px-4 py-8 text-center" style={{ color: 'var(--text-muted)' }}>
                       Aucun ramassage validé sur cette période.
                     </td>
                   </tr>
@@ -426,6 +438,24 @@ export default function RamassageReportView({ stationId, stationName, title = 'R
                     <td className="px-3 py-2.5 text-sm font-bold" style={{ color: 'var(--text-primary)' }}>{r.collected_places ?? 0}</td>
                     <td className="px-3 py-2.5 text-sm font-bold" style={{ color: '#15803D' }}>{fmtFCFA(Number(r.collected_amount ?? 0))}</td>
                     <td className="px-3 py-2.5 text-sm" style={{ color: 'var(--text-secondary)' }}>{r.collected_by_name ?? '—'}</td>
+                    {withChangeRequests && (
+                      <td data-html2canvas-ignore className="no-print px-3 py-2.5 text-sm whitespace-nowrap">
+                        {r.not_sent ? (
+                          <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>Après l&apos;envoi</span>
+                        ) : (
+                          <ChangeRequestButton
+                            compact
+                            operationType="paiement_recette"
+                            operationId={r.id}
+                            operationTable="ramassage_notifications"
+                            operationReference={`Ramassage ${r.bus_registration ?? ''} — ${r.is_direct ? ramassageRouteLabel(r.route_name) : `Départ N°${r.departure_number ?? ''}`}`}
+                            operationSnapshot={r as unknown as Record<string, unknown>}
+                            stationId={stationId ?? undefined}
+                            stationName={stationName ?? undefined}
+                          />
+                        )}
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -436,6 +466,7 @@ export default function RamassageReportView({ stationId, stationName, title = 'R
                     <td className="px-3 py-3 text-sm font-bold" style={{ color: 'var(--text-primary)' }}>{fmtN(totals.places)}</td>
                     <td className="px-3 py-3 text-sm font-bold" style={{ color: '#15803D' }}>{fmtFCFA(totals.amount)}</td>
                     <td></td>
+                    {withChangeRequests && <td data-html2canvas-ignore className="no-print"></td>}
                   </tr>
                 </tfoot>
               )}
