@@ -431,7 +431,7 @@ export default function POSDeparts() {
     if (reloading) return;
     setReloading(true);
     try {
-      const res = await syncDepartsAndTicketsFromServer(session?.station_id, range.from, session?.counter_id);
+      const res = await syncDepartsAndTicketsFromServer(session?.station_id, range.from, session?.counter_id, { full: true });
       setServerSync(res);
       if (res.ok && range.from) pulledSinceRef.current = range.from;
       await showLocalDeparts();
@@ -461,7 +461,7 @@ export default function POSDeparts() {
     if (!isOnline()) return;
     let cancelled = false;
     setPeriodLoading(true);
-    syncDepartsAndTicketsFromServer(session?.station_id, since, session?.counter_id)
+    syncDepartsAndTicketsFromServer(session?.station_id, since, session?.counter_id, { full: true })
       .then(res => {
         // Pulled again at the next change of period if the reading failed
         if (res.ok) pulledSinceRef.current = since;
