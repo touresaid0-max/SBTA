@@ -263,6 +263,7 @@ export default function POSRamassage() {
           title="Rapport des ventes de ramassage"
           withDevice
           thermalPrint
+          withChangeRequests
         />
       ) : (
       <div className="max-w-3xl mx-auto p-4 sm:p-6 space-y-4">
