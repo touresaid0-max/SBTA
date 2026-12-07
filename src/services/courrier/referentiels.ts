@@ -2,6 +2,7 @@ import { db } from './db';
 import { supabase } from '@/services/supabase';
 import { isOnline } from './syncEngine';
 import { removeReservedParcelCodes } from './parcelCodeGenerator';
+import { refreshMyCourierDestinations } from './agentDestinations';
 
 function nowIso(): string {
   return new Date().toISOString();
@@ -39,6 +40,9 @@ export async function refreshAllReferentiels(stationId?: string): Promise<void> 
         await db.referentiels.put({ key: 'station_extras', type: 'stations', data: extras, updated_at: nowIso() });
       }
     } catch { /* receipts then print without the station phone */ }
+
+    // Destinations of a courier agent (lines of their station, settings of the admin)
+    try { await refreshMyCourierDestinations(); } catch { /* the list already kept stays */ }
 
     // Companies
     const { data: companies } = await supabase

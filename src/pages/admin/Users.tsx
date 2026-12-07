@@ -9,6 +9,7 @@ import { callEdgeFunction, edgeErrorMessage, SESSION_EXPIRED_MESSAGE } from '../
 import DataTable from '../../components/shared/DataTable';
 import StatusBadge from '../../components/shared/StatusBadge';
 import CreateAccountModal from '../../components/admin/CreateAccountModal';
+import CourierDestinationsEditor, { loadCourierDestinations, saveCourierDestinations, type CourierDestinationOverrides } from '../../components/admin/CourierDestinationsEditor';
 import { fetchPendingEmployees, createAccountByAdmin, type PendingEmployee } from '../../services/employeeAccount.service';
 import { deleteEmployeePermanently, reactivateEmployee } from '../../services/hr.service';
 import { generateSecurePassword } from '../../utils/generatePassword';
@@ -94,7 +95,7 @@ const CAN_HAVE_STATION: UserRole[] = [...OPERATIONAL_ROLES, 'guichetier', 'bagag
 const LICENSE_CATEGORIES = ['A', 'B', 'C', 'D', 'E', 'F'];
 
 interface Company { id: string; name: string }
-interface Station { id: string; name: string }
+interface Station { id: string; name: string; city_name?: string }
 interface Counter { id: string; station_id: string; counter_number: string; is_active: boolean }
 interface Route { id: string; name: string; base_price: number }
 
@@ -169,6 +170,9 @@ export default function Users() {
   const [users, setUsers] = useState<UserRow[]>([]);
   const [companies, setCompanies] = useState<Company[]>([]);
   const [stations, setStations] = useState<Station[]>([]);
+  // Courier agent destinations: differences set by the admin (agent_colis_destinations). null: not
+  // read (loading failed), then nothing is saved so as not to erase the agent's settings.
+  const [courierOverrides, setCourierOverrides] = useState<CourierDestinationOverrides | null>({});
   const [counters, setCounters] = useState<Counter[]>([]);
   const [techTypes, setTechTypes] = useState<GarageTypeTechnicien[]>([]);
   const [loading, setLoading] = useState(true);
@@ -217,7 +221,7 @@ export default function Users() {
           .order('id')
           .range(from, to)),
         supabase.from('companies').select('id, name').order('name'),
-        supabase.from('stations').select('id, name').eq('is_active', true).order('name'),
+        supabase.from('stations').select('id, name, cities(name)').eq('is_active', true).order('name'),
         supabase.from('counters').select('id, station_id, counter_number, is_active').eq('is_active', true).order('counter_number'),
         supabase.from('routes').select('id, name, base_price').eq('is_active', true).order('name'),
         fetchTypesTechniciens(),
@@ -225,7 +229,7 @@ export default function Users() {
 
       if (usersRes.error) throw usersRes.error;
       setCompanies(companiesRes.data ?? []);
-      if (stationsRes.data) setStations(stationsRes.data);
+      if (stationsRes.data) setStations((stationsRes.data as any[]).map(s => ({ id: s.id, name: s.name, city_name: s.cities?.name ?? '' })));
       if (countersRes.data) setCounters(countersRes.data as Counter[]);
       if (routesRes.data) setRoutes(routesRes.data as Route[]);
       if (techTypesRes) setTechTypes(techTypesRes);
@@ -367,6 +371,11 @@ export default function Users() {
 
         const created = await callEdgeFunction('create-user', { body: payload });
         if (!created.ok) throw new Error(edgeErrorMessage(created));
+        const createdId = (created.data as { user_id?: string } | null)?.user_id;
+        if (formData.role === 'agent_colis' && createdId && courierOverrides && Object.keys(courierOverrides).length > 0) {
+          await saveCourierDestinations(createdId, courierOverrides)
+            .catch((err: { message?: string }) => toast.error(`Destinations du courrier non enregistrées : ${err?.message ?? 'erreur'}`));
+        }
 
         // Comptable company assignments are saved by the edge function (service role)
         toast.success(formData.send_invitation ? 'Invitation envoyée' : 'Utilisateur créé');
@@ -444,6 +453,15 @@ export default function Users() {
           }
         }
 
+        // Courier agent destinations (none kept when the user is no longer a courier agent)
+        if (courierOverrides && (formData.role === 'agent_colis' || editingUser.role === 'agent_colis')) {
+          try {
+            await saveCourierDestinations(editingUser.id, formData.role === 'agent_colis' ? courierOverrides : null);
+          } catch (err) {
+            toast.error(`Destinations du courrier non enregistrées : ${(err as { message?: string })?.message ?? 'erreur'}`);
+          }
+        }
+
         toast.success('Utilisateur mis à jour');
       }
       setShowModal(false); setEditingUser(null); setFormData(emptyForm());
@@ -494,6 +512,16 @@ export default function Users() {
         const existingIds = existing ? new Set(existing.map(r => r.id as string)) : null;
         const validIds = existingIds ? savedIds.filter(id => existingIds.has(id)) : savedIds;
         setFormData(prev => ({ ...prev, assigned_route_ids: validIds }));
+      }
+    }
+    // Courier agent destinations set by the admin
+    setCourierOverrides({});
+    if (user.role === 'agent_colis') {
+      try {
+        setCourierOverrides(await loadCourierDestinations(user.id));
+      } catch {
+        setCourierOverrides(null);
+        toast.error('Destinations du courrier non lues : elles ne seront pas modifiées.');
       }
     }
     // Load comptable company assignments if role is comptable
@@ -844,7 +872,7 @@ export default function Users() {
           </p>
         </div>
         <button
-          onClick={() => { setEditingUser(null); setFormData(emptyForm()); setComptableAssignedCompanies([]); setShowModal(true); }}
+          onClick={() => { setEditingUser(null); setFormData(emptyForm()); setComptableAssignedCompanies([]); setCourierOverrides({}); setShowModal(true); }}
           className="px-4 py-2 rounded-lg flex items-center gap-2 font-medium"
           style={{ backgroundColor: 'var(--primary)', color: 'var(--text-on-primary)' }}
         >
@@ -1431,7 +1459,7 @@ export default function Users() {
                       Gare d'affectation{REQUIRES_STATION.includes(formData.role) ? ' *' : ''}
                     </label>
                   </div>
-                  <select value={formData.station_id} onChange={(e) => setFormData({ ...formData, station_id: e.target.value })} required={REQUIRES_STATION.includes(formData.role)} className="w-full px-3 py-2 rounded-lg border bg-white" style={{ borderColor: '#0B7439' }}>
+                  <select value={formData.station_id} onChange={(e) => { if (formData.role === 'agent_colis' && e.target.value !== formData.station_id && courierOverrides) setCourierOverrides({}); setFormData({ ...formData, station_id: e.target.value }); }} required={REQUIRES_STATION.includes(formData.role)} className="w-full px-3 py-2 rounded-lg border bg-white" style={{ borderColor: '#0B7439' }}>
                     <option value="">{REQUIRES_STATION.includes(formData.role) ? '— Sélectionner une gare —' : '— Aucune (non affecté) —'}</option>
                     {stations.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
                   </select>
@@ -1549,6 +1577,20 @@ export default function Users() {
                     ))}
                   </div>
                 </div>
+              )}
+              {formData.role === 'agent_colis' && (
+                courierOverrides ? (
+                  <CourierDestinationsEditor
+                    stationId={formData.station_id}
+                    stations={stations}
+                    overrides={courierOverrides}
+                    onChange={setCourierOverrides}
+                  />
+                ) : (
+                  <div className="p-4 rounded-lg text-sm" style={{ backgroundColor: '#FFF8EC', border: '1px solid #F5C77E', color: '#92400E' }}>
+                    Les destinations du courrier de cet agent n'ont pas pu être lues : elles ne seront pas modifiées. Rouvrez la fiche pour les régler.
+                  </div>
+                )
               )}
               {formData.role === 'mecanicien' && (
                 <div className="p-4 rounded-lg" style={{ backgroundColor: 'var(--surface-raised)' }}>

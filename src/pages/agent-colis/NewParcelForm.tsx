@@ -12,6 +12,7 @@ import { generateOfflineParcelCodes, stationAgencyCode } from '@/services/courri
 import { useConnection } from '@/services/courrier/ConnectionContext'
 import { usePOSSession } from '@/services/pos/POSSessionContext'
 import { counterDestinationStationIds } from '@/services/courrier/counterDestinations'
+import { loadMyCourierDestinations } from '@/services/courrier/agentDestinations'
 import { CourrierOfflineBanner } from '@/components/parcel/CourrierOfflineBanner'
 import { CourrierSyncQueueModal } from '@/components/parcel/CourrierSyncQueueModal'
 import { sendCourierCreatedSms } from '@/services/emisSms.service'
@@ -67,8 +68,9 @@ export default function NewParcelForm() {
   }
 
   const [stations, setStations] = useState<Station[]>([])
-  // Guichet (caisse): only the stations served by the lines assigned to the guichet. null: no
-  // filter (agent colis, or the guichet's lines not known on this device)
+  // Guichet (caisse): only the stations served by the lines assigned to the guichet. Agent colis: the
+  // stations of the lines of their station's guichets, with the admin's additions and removals.
+  // null: no filter (the list not known on this device)
   const { session: posSession } = usePOSSession()
   const [allowedStationIds, setAllowedStationIds] = useState<Set<string> | null>(null)
   const [noLinesAssigned, setNoLinesAssigned] = useState(false)
@@ -135,10 +137,29 @@ export default function NewParcelForm() {
     return () => { cancelled = true }
   }, [isPosCourrier, posSession?.counter_id, posSession?.assigned_route_ids])
 
+  useEffect(() => {
+    if (isPosCourrier || !user.id) return
+    let cancelled = false
+    loadMyCourierDestinations(user.id, courrierIsOnline())
+      .then(ids => { if (!cancelled) setAllowedStationIds(ids) })
+      .catch(() => { /* list not readable: no filter */ })
+    return () => { cancelled = true }
+  }, [isPosCourrier, user.id])
+
   const arrivalStations = stations.filter(s =>
     s.id !== myStation?.id && (allowedStationIds === null || allowedStationIds.has(s.id)))
   // The guichet's lines serve no station of the platform (a destination city without a station)
-  const noArrivalStation = !noLinesAssigned && allowedStationIds !== null && stations.length > 0 && arrivalStations.length === 0
+  const noArrivalStation = isPosCourrier && !noLinesAssigned && allowedStationIds !== null && stations.length > 0 && arrivalStations.length === 0
+  // Agent colis with no destination (station without lines and nothing added by the admin)
+  const noAgentDestination = !isPosCourrier && allowedStationIds !== null && stations.length > 0 && arrivalStations.length === 0
+  // Agent colis: the stations grouped by city
+  const arrivalGroups = isPosCourrier ? [] : Object.entries(
+    arrivalStations.reduce<Record<string, Station[]>>((acc, s) => {
+      const city = (s.city_name || 'Autres').toUpperCase()
+      ;(acc[city] ??= []).push(s)
+      return acc
+    }, {}),
+  ).sort(([a], [b]) => a.localeCompare(b, 'fr'))
 
   function set(field: string, value: unknown) {
     setForm(prev => ({ ...prev, [field]: value }))
@@ -618,11 +639,22 @@ export default function NewParcelForm() {
                 const station = stations.find(s => s.id === stationId)
                 setForm(prev => ({ ...prev, destination_station_id: stationId, recipient_city: station?.city_name ?? '' }))
               }} required>
-                <option value="">{noLinesAssigned ? 'Aucune ligne affectée à votre guichet' : noArrivalStation ? 'Aucune gare sur vos lignes' : 'Sélectionner une gare'}</option>
-                {arrivalStations.map(s => (
-                  <option key={s.id} value={s.id}>{s.name}</option>
-                ))}
+                <option value="">{noLinesAssigned ? 'Aucune ligne affectée à votre guichet' : noArrivalStation ? 'Aucune gare sur vos lignes' : noAgentDestination ? 'Aucune destination affectée' : 'Sélectionner une gare'}</option>
+                {isPosCourrier
+                  ? arrivalStations.map(s => (
+                      <option key={s.id} value={s.id}>{s.name}</option>
+                    ))
+                  : arrivalGroups.map(([city, items]) => (
+                      <optgroup key={city} label={city}>
+                        {items.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+                      </optgroup>
+                    ))}
               </select>
+              {noAgentDestination && (
+                <p className="text-xs mt-1" style={{ color: 'var(--danger, #dc2626)' }}>
+                  Aucune gare de destination n'est affectée à votre compte : demandez à l'administrateur d'en ajouter (Utilisateurs › votre fiche).
+                </p>
+              )}
               {noLinesAssigned && (
                 <p className="text-xs mt-1" style={{ color: 'var(--danger, #dc2626)' }}>
                   Aucune ligne n'est affectée à votre guichet : demandez au chef de gare de vous en affecter une.
