@@ -277,10 +277,10 @@ export default function GestionAgbovilleDashboard() {
           {kpiCard('Total dépenses', kpis.totalDepensesPr + kpis.totalDepensesAo + kpis.totalDepensesHao, <Receipt className="w-4 h-4" />, false)}
           {kpiCard('Total charges', kpis.totalCharges, <Receipt className="w-4 h-4" />, false)}
           {kpiCard('Résultat net', kpis.resultatNet, kpis.resultatNet >= 0 ? <TrendingUp className="w-4 h-4" /> : <TrendingDown className="w-4 h-4" />, kpis.resultatNet >= 0)}
-          {kpiCard('Nombre de cars', kpis.nbCars, <Bus className="w-4 h-4" />)}
-          {kpiCard('Nombre de départs', kpis.nbDeparts, <Calendar className="w-4 h-4" />)}
-          {kpiCard('Billets vendus', kpis.nbBillets, <Ticket className="w-4 h-4" />)}
-          {kpiCard('Sièges vendus', kpis.nbSieges, <Ticket className="w-4 h-4" />)}
+          {kpiCard('Nombre de cars', fmtN(kpis.nbCars), <Bus className="w-4 h-4" />)}
+          {kpiCard('Nombre de départs', fmtN(kpis.nbDeparts), <Calendar className="w-4 h-4" />)}
+          {kpiCard('Billets vendus', fmtN(kpis.nbBillets), <Ticket className="w-4 h-4" />)}
+          {kpiCard('Sièges vendus', fmtN(kpis.nbSieges), <Ticket className="w-4 h-4" />)}
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-6">

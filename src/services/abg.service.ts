@@ -459,13 +459,65 @@ const STATION_MIRADOR = '5b5a48ba-06a8-4cda-8be1-0f80e9a6d54e'
 const STATION_YOPOUGON = '232639e7-86ef-4506-a46f-b0a36868859a'
 const STATION_GAGNOA = '6e4fbaa3-836a-4a94-883e-42e6330cd4f0'
 
+// Les 8 trajets de Gestion Agboville (08/12/2026) : seuls ceux-ci sont comptés, partout.
 export const ABG_SEGMENTS: AbgSegmentPair[] = [
-  { code: 'YOPOUGON_AGBOVILLE', label: 'Yopougon → Agboville', departureStationIds: [STATION_YOPOUGON], arrivalStationIds: [STATION_AGBOVILLE] },
-  { code: 'AGBOVILLE_YOPOUGON', label: 'Agboville → Yopougon', departureStationIds: [STATION_AGBOVILLE], arrivalStationIds: [STATION_YOPOUGON] },
-  { code: 'ADJAME_MIRADOR_AGBOVILLE', label: 'Adjamé Mirador → Agboville', departureStationIds: [STATION_ADJAME, STATION_MIRADOR], arrivalStationIds: [STATION_AGBOVILLE] },
-  { code: 'AGBOVILLE_ADJAME', label: 'Agboville → Adjamé', departureStationIds: [STATION_AGBOVILLE], arrivalStationIds: [STATION_ADJAME, STATION_ABOBO] },
-  { code: 'AGBOVILLE_GAGNOA_AGBOVILLE', label: 'Agboville → Gagnoa → Agboville', departureStationIds: [STATION_AGBOVILLE, STATION_GAGNOA], arrivalStationIds: [STATION_GAGNOA, STATION_AGBOVILLE] },
+  { code: 'AGBOVILLE_ADJAME', label: 'Agboville → Adjamé', departureStationIds: [], arrivalStationIds: [] },
+  { code: 'ADJAME_MIRADOR_AGBOVILLE', label: 'Adjamé → Agboville', departureStationIds: [], arrivalStationIds: [] },
+  { code: 'AGBOVILLE_YOPOUGON', label: 'Agboville → Yopougon', departureStationIds: [], arrivalStationIds: [] },
+  { code: 'YOPOUGON_AGBOVILLE', label: 'Yopougon → Agboville', departureStationIds: [], arrivalStationIds: [] },
+  { code: 'AGBOVILLE_GAGNOA', label: 'Agboville → Gagnoa', departureStationIds: [], arrivalStationIds: [] },
+  { code: 'GAGNOA_AGBOVILLE', label: 'Gagnoa → Agboville', departureStationIds: [], arrivalStationIds: [] },
+  { code: 'AGBOVILLE_DIVO', label: 'Agboville → Divo', departureStationIds: [], arrivalStationIds: [] },
+  { code: 'DIVO_AGBOVILLE', label: 'Divo → Agboville', departureStationIds: [], arrivalStationIds: [] },
 ]
+
+// Les gares d'Agboville : nom qui commence par AGBOVILLE (AGBOVILLE-ADJAME, AGBOVILLE-YOPOUGON…)
+type StationInfo = { id: string; name: string }
+let stationInfoCache: Promise<StationInfo[]> | null = null
+function loadStations(): Promise<StationInfo[]> {
+  stationInfoCache ??= (async () => {
+    const { data, error } = await supabase.from('stations').select('id, name')
+    if (error) { stationInfoCache = null; throw error }
+    return ((data ?? []) as { id: string; name: string | null }[]).map(st => ({ id: st.id, name: st.name ?? '' }))
+  })()
+  return stationInfoCache
+}
+const norm = (v: string) => v.normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase()
+async function agbovilleStationIds(): Promise<Set<string>> {
+  const ids = new Set<string>([STATION_AGBOVILLE])
+  for (const st of await loadStations()) if (norm(st.name).startsWith('AGBOVILLE')) ids.add(st.id)
+  return ids
+}
+
+/** Le trajet d'un départ, ou null s'il ne fait pas partie des 8 trajets. */
+function classifyAgboville(
+  s: { departure_station_id: string | null; arrival_station_id: string | null; route_name: string | null },
+  agbo: Set<string>, names: Map<string, string>,
+): AbgSegmentPair | null {
+  const dep = s.departure_station_id, arr = s.arrival_station_id
+  const fromAgbo = !!dep && agbo.has(dep), toAgbo = !!arr && agbo.has(arr)
+  if (fromAgbo === toAgbo) return null
+  const seg = (code: string) => ABG_SEGMENTS.find(x => x.code === code) ?? null
+  const depName = norm(dep ? names.get(dep) ?? '' : ''), arrName = norm(arr ? names.get(arr) ?? '' : '')
+  const route = norm(s.route_name ?? '')
+  const yop = (id: string | null, n: string) => id === STATION_YOPOUGON || /^(GARE )?YOP/.test(n)
+  const gagnoa = (id: string | null, n: string) => id === STATION_GAGNOA || n.includes('GAGNOA')
+  const divo = (n: string) => n.includes('DIVO')
+  const abidjan = (id: string | null, n: string) => id === STATION_ADJAME || id === STATION_ABOBO || id === STATION_MIRADOR
+    || n.includes('ADJAME') || n.includes('ABOBO') || n.includes('MIRADOR')
+  if (fromAgbo) {
+    if (gagnoa(arr, arrName)) return seg('AGBOVILLE_GAGNOA')
+    if (divo(arrName)) return seg('AGBOVILLE_DIVO')
+    if (depName.includes('YOP') || yop(arr, arrName)) return seg('AGBOVILLE_YOPOUGON')
+    if (abidjan(arr, arrName) || (!arr && (route.includes('ABIDJAN') || route.includes('ADJAME')))) return seg('AGBOVILLE_ADJAME')
+    return null
+  }
+  if (gagnoa(dep, depName)) return seg('GAGNOA_AGBOVILLE')
+  if (divo(depName)) return seg('DIVO_AGBOVILLE')
+  if (yop(dep, depName)) return seg('YOPOUGON_AGBOVILLE')
+  if (abidjan(dep, depName)) return seg('ADJAME_MIRADOR_AGBOVILLE')
+  return null
+}
 
 export async function fetchPosSchedules(filters?: {
   dateFrom?: string
@@ -474,26 +526,13 @@ export async function fetchPosSchedules(filters?: {
   counterIds?: string[]
   segmentCodes?: string[]
 }): Promise<PosScheduleRow[]> {
-  const activeSegments = filters?.segmentCodes && filters.segmentCodes.length > 0
-    ? ABG_SEGMENTS.filter(s => filters.segmentCodes!.includes(s.code))
-    : ABG_SEGMENTS
-
-  const allDepStationIds = [...new Set(activeSegments.flatMap(s => s.departureStationIds))]
-  const allArrivalStationIds = [...new Set(activeSegments.flatMap(s => s.arrivalStationIds))]
-  const segmentByDeparture = new Map<string, AbgSegmentPair[]>()
-  for (const seg of activeSegments) {
-    for (const depId of seg.departureStationIds) {
-      const list = segmentByDeparture.get(depId) ?? []
-      list.push(seg)
-      segmentByDeparture.set(depId, list)
-    }
-  }
-
-  function matchSegment(s: { departure_station_id: string | null; arrival_station_id: string | null }): AbgSegmentPair | null {
-    if (!s.departure_station_id || !s.arrival_station_id) return null
-    const candidates = segmentByDeparture.get(s.departure_station_id)
-    if (!candidates || candidates.length === 0) return null
-    return candidates.find(c => c.arrivalStationIds.includes(s.arrival_station_id!)) ?? null
+  const activeCodes = filters?.segmentCodes && filters.segmentCodes.length > 0 ? new Set(filters.segmentCodes) : null
+  const [agbo, allStations] = await Promise.all([agbovilleStationIds(), loadStations()])
+  const allStationNames = new Map(allStations.map(st => [st.id, st.name]))
+  const agboList = [...agbo].join(',')
+  function matchSegment(s: { departure_station_id: string | null; arrival_station_id: string | null; route_name: string | null }): AbgSegmentPair | null {
+    const seg = classifyAgboville(s, agbo, allStationNames)
+    return !seg || (activeCodes && !activeCodes.has(seg.code)) ? null : seg
   }
 
   type ScheduleSelect = {
@@ -514,12 +553,9 @@ export async function fetchPosSchedules(filters?: {
 
     if (filters?.dateFrom) q = q.gte('departure_datetime', filters.dateFrom)
     if (filters?.dateTo) q = q.lte('departure_datetime', filters.dateTo + 'T23:59:59')
-    if (filters?.stationIds && filters.stationIds.length > 0) {
-      q = q.in('departure_station_id', filters.stationIds)
-    } else {
-      const queryStationIds = [...new Set([...allDepStationIds, ...allArrivalStationIds])]
-      q = q.in('departure_station_id', queryStationIds)
-    }
+    // Seulement les départs qui partent d'une gare d'Agboville ou y arrivent (le serveur trie)
+    q = q.or(`departure_station_id.in.(${agboList}),arrival_station_id.in.(${agboList})`)
+    if (filters?.stationIds && filters.stationIds.length > 0) q = q.in('departure_station_id', filters.stationIds)
     if (filters?.counterIds && filters.counterIds.length > 0) q = q.in('counter_id', filters.counterIds)
     return q.range(rangeFrom, rangeTo)
   })
@@ -704,15 +740,13 @@ export function classifyCharge(chargeType: string, description: string | null): 
   return 'autres'
 }
 
+/** Les gares des 8 trajets : celles d'où part au moins un départ de ces trajets (90 derniers jours). */
 export async function fetchAgbovilleStations(): Promise<{ id: string; name: string }[]> {
-  const stationIds = [...new Set(ABG_SEGMENTS.flatMap(s => [...s.departureStationIds, ...s.arrivalStationIds]))]
-  const { data, error } = await supabase
-    .from('stations')
-    .select('id, name')
-    .in('id', stationIds)
-    .order('name')
-  if (error) throw error
-  return (data ?? []) as { id: string; name: string }[]
+  const since = new Date(Date.now() - 90 * 86_400_000).toISOString().slice(0, 10)
+  const rows = await fetchPosSchedules({ dateFrom: since })
+  const m = new Map<string, string>()
+  for (const r of rows) if (r.departure_station_id) m.set(r.departure_station_id, r.departure_station_name ?? 'Gare')
+  return [...m].map(([id, name]) => ({ id, name })).sort((x, y) => x.name.localeCompare(y.name))
 }
 
 export async function fetchCountersByStations(stationIds?: string[]): Promise<{ id: string; counter_number: string; station_id: string }[]> {

@@ -258,6 +258,7 @@ const GestionAgbovilleDepenses = lazyPage(() => import('./pages/gestion_agbovill
 const GestionAgbovilleParametrage = lazyPage(() => import('./pages/gestion_agboville/Parametrage'));
 const GestionAgbovilleSuiviRecettes = lazyPage(() => import('./pages/gestion_agboville/SuiviRecettes'));
 const GestionAgbovilleRapportConsolide = lazyPage(() => import('./pages/gestion_agboville/RapportConsolide'));
+const GestionAgbovilleVoyageReport = lazyPage(() => import('./pages/gestion_agboville/VoyageReport'));
 
 // POS module (LOT 0 — additive, no existing route modified)
 const POSConnexion = lazyPage(() => import('./pages/pos/Connexion'));
@@ -640,6 +641,7 @@ function App() {
             <Route path="gestion-agboville/dashboard" element={<ProtectedRoute roles={['gestion_agboville']}><GestionAgbovilleDashboard /></ProtectedRoute>} />
             <Route path="gestion-agboville/depenses" element={<ProtectedRoute roles={['gestion_agboville']}><GestionAgbovilleDepenses /></ProtectedRoute>} />
             <Route path="gestion-agboville/parametrage" element={<ProtectedRoute roles={['gestion_agboville']}><GestionAgbovilleParametrage /></ProtectedRoute>} />
+            <Route path="gestion-agboville/voyage-report" element={<ProtectedRoute roles={['gestion_agboville']}><GestionAgbovilleVoyageReport /></ProtectedRoute>} />
             <Route path="gestion-agboville/suivi-recettes" element={<ProtectedRoute roles={['gestion_agboville']}><GestionAgbovilleSuiviRecettes /></ProtectedRoute>} />
             <Route path="gestion-agboville/rapport-consolide" element={<ProtectedRoute roles={['gestion_agboville']}><GestionAgbovilleRapportConsolide /></ProtectedRoute>} />
           </Route>
