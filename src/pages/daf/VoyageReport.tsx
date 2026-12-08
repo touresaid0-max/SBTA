@@ -206,10 +206,11 @@ function groupBy(rows: Depart[], key: (d: Depart) => string, label: (d: Depart) 
  * Who reads the report: the DAF (every company), or the gestionnaire (his company and its
  * subsidiaries, chosen by the server: get_gestionnaire_voyage_report, 27/11/2026).
  */
-export type VoyageReportScope = 'daf' | 'gestionnaire';
+export type VoyageReportScope = 'daf' | 'gestionnaire' | 'agboville';
 const REPORT_RPC: Record<VoyageReportScope, string> = {
   daf: 'get_daf_voyage_report',
   gestionnaire: 'get_gestionnaire_voyage_report',
+  agboville: 'get_agboville_voyage_report',
 };
 
 // The server answers 1 000 rows at most per request: read page by page
@@ -618,7 +619,7 @@ export default function DAFVoyageReport({ scope = 'daf' }: { scope?: VoyageRepor
         <div>
           <h1 className="text-2xl font-bold" style={{ color: 'var(--text-primary)' }}>Rapports détaillés voyage</h1>
           <p className="text-sm mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-            {allCompanies ? 'Données consolidées de toutes les gares' : 'Données de votre société'} · {periodLabel}
+            {allCompanies ? 'Données consolidées de toutes les gares' : scope === 'agboville' ? "Lignes d'Agboville" : 'Données de votre société'} · {periodLabel}
           </p>
         </div>
         <div className="flex items-center gap-2">

@@ -97,9 +97,11 @@ export default function SuiviRecettes() {
   useEffect(() => {
     (async () => {
       try {
-        const [hier, busList, stationList, counterList] = await Promise.all([
-          fetchCompaniesHierarchy(), fetchBusesForAbg(), fetchAgbovilleStations(), fetchCountersByStations(),
+        const [hier, busList, stationList] = await Promise.all([
+          fetchCompaniesHierarchy(), fetchBusesForAbg(), fetchAgbovilleStations(),
         ])
+        // Seulement les guichets des gares de ses trajets
+        const counterList = stationList.length > 0 ? await fetchCountersByStations(stationList.map(st => st.id)) : []
         setCompanies(hier.companies)
         setGroups(hier.groups)
         setSubGroups(hier.subGroups)
