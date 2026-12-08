@@ -1,6 +1,6 @@
-import { useState, useEffect, useCallback } from 'react'
-import { BarChart3, Loader2, FileText, FileSpreadsheet, Building2, Hash, Banknote, MessageSquare, Wallet, TrendingDown, Calculator } from 'lucide-react'
-import { format } from 'date-fns'
+import { useState, useEffect, useCallback, useMemo } from 'react'
+import { BarChart3, Loader2, FileText, FileSpreadsheet, Building2, Hash, Banknote, MessageSquare, Wallet, TrendingDown, Calculator, Filter } from 'lucide-react'
+import { format, startOfDay, endOfDay, startOfMonth, endOfMonth, startOfYear, endOfYear, subMonths } from 'date-fns'
 import { supabase } from '@/services/supabase'
 import jsPDF from 'jspdf'
 import toast from 'react-hot-toast'
@@ -8,15 +8,34 @@ import { useLatestRequest } from '@/hooks/useLatestRequest';
 
 const SMS_UNIT_COST = 100
 
-type PeriodType = 'daily' | 'monthly' | 'quarterly' | 'yearly' | 'custom'
+// The same periods as the Rapport Bagage (08/12/2026): the month, the quarter or the year
+// around a reference date, written in English in the PDF (« monthly | 2026-12-08 »), were not.
+type PeriodType = 'jour' | 'mois' | 'semestre' | 'annee' | 'custom'
 
 const PERIOD_OPTIONS: { value: PeriodType; label: string }[] = [
-  { value: 'daily', label: 'Journalier' },
-  { value: 'monthly', label: 'Mensuel' },
-  { value: 'quarterly', label: 'Trimestriel' },
-  { value: 'yearly', label: 'Annuel' },
-  { value: 'custom', label: 'Periode personnalisee' },
+  { value: 'jour', label: 'Jour' },
+  { value: 'mois', label: 'Mois' },
+  { value: 'semestre', label: 'Semestre' },
+  { value: 'annee', label: 'Année' },
+  { value: 'custom', label: 'Personnalisé' },
 ]
+
+interface CourierAgent {
+  user_id: string
+  full_name: string | null
+  role: string | null
+  station_name: string | null
+  parcel_count: number
+}
+
+const ROLE_LABELS: Record<string, string> = {
+  guichetier: 'guichetier',
+  agent_colis: 'agent courrier',
+  superviseur_colis: 'superviseur courrier',
+  admin: 'admin',
+}
+
+const frDate = (d: Date) => format(d, 'dd/MM/yyyy')
 
 interface StationDetail {
   stationId: string
@@ -30,39 +49,55 @@ interface StationDetail {
   soldeNet: number
 }
 
-function getDateRange(period: PeriodType, refDate: string, customFrom: string, customTo: string) {
-  const d = new Date(refDate)
-  if (period === 'custom') {
-    return { from: customFrom, to: customTo, isoFrom: new Date(customFrom).toISOString(), isoTo: new Date(customTo + 'T23:59:59').toISOString() }
-  }
-  let from: string, to: string
+// Same computation as the Rapport Bagage: the current day, month or year, the last 6 months, or the dates chosen
+function getDateRange(period: PeriodType, customFrom: string, customTo: string) {
+  const now = new Date()
+  let start: Date, end: Date
   switch (period) {
-    case 'daily': from = refDate; to = refDate; break
-    case 'monthly': {
-      const start = new Date(d.getFullYear(), d.getMonth(), 1)
-      const end = new Date(d.getFullYear(), d.getMonth() + 1, 0)
-      from = format(start, 'yyyy-MM-dd'); to = format(end, 'yyyy-MM-dd'); break
-    }
-    case 'quarterly': {
-      const q = Math.floor(d.getMonth() / 3)
-      const start = new Date(d.getFullYear(), q * 3, 1)
-      const end = new Date(d.getFullYear(), q * 3 + 3, 0)
-      from = format(start, 'yyyy-MM-dd'); to = format(end, 'yyyy-MM-dd'); break
-    }
-    case 'yearly': from = `${d.getFullYear()}-01-01`; to = `${d.getFullYear()}-12-31`; break
+    case 'jour': start = startOfDay(now); end = endOfDay(now); break
+    case 'mois': start = startOfMonth(now); end = endOfMonth(now); break
+    case 'semestre': start = subMonths(now, 6); end = now; break
+    case 'annee': start = startOfYear(now); end = endOfYear(now); break
+    case 'custom': start = startOfDay(new Date(customFrom)); end = endOfDay(new Date(customTo)); break
   }
-  return { from: from!, to: to!, isoFrom: new Date(from!).toISOString(), isoTo: new Date(to! + 'T23:59:59').toISOString() }
+  return {
+    start, end,
+    from: format(start, 'yyyy-MM-dd'), to: format(end, 'yyyy-MM-dd'),
+    isoFrom: start.toISOString(), isoTo: end.toISOString(),
+  }
 }
 
 export default function ConsolidatedReport() {
-  const [period, setPeriod] = useState<PeriodType>('monthly')
-  const [refDate, setRefDate] = useState(format(new Date(), 'yyyy-MM-dd'))
+  const [period, setPeriod] = useState<PeriodType>('mois')
   const [customFrom, setCustomFrom] = useState(format(new Date(), 'yyyy-MM-dd'))
   const [customTo, setCustomTo] = useState(format(new Date(), 'yyyy-MM-dd'))
   const [loading, setLoading] = useState(true)
   const [details, setDetails] = useState<StationDetail[]>([])
   const [stationFilter, setStationFilter] = useState('')
   const [stations, setStations] = useState<{ id: string; name: string }[]>([])
+  const [agentFilter, setAgentFilter] = useState('')
+  const [agents, setAgents] = useState<CourierAgent[]>([])
+
+  const range = useMemo(() => getDateRange(period, customFrom, customTo), [period, customFrom, customTo])
+  // Kept when the agent has no courier in a new period, so his name stays in the list and the PDF
+  const [agentInfo, setAgentInfo] = useState<CourierAgent | null>(null)
+  const selectedAgent = agents.find(a => a.user_id === agentFilter) ?? (agentInfo?.user_id === agentFilter ? agentInfo : undefined)
+  const selectedStation = stations.find(s => s.id === stationFilter)
+
+  // The agents who registered couriers in the period (and the station), with their number of couriers
+  const beginAgentsRequest = useLatestRequest();
+  useEffect(() => {
+    const isCurrent = beginAgentsRequest();
+    supabase.rpc('courier_report_agents', {
+      p_from: range.isoFrom,
+      p_to: range.isoTo,
+      p_station_id: stationFilter || null,
+    }).then(({ data, error }) => {
+      if (!isCurrent()) return
+      if (error) { console.warn('[ConsolidatedReport] agents', error.message); setAgents([]); return }
+      setAgents(((data ?? []) as CourierAgent[]).map(a => ({ ...a, parcel_count: Number(a.parcel_count) || 0 })))
+    })
+  }, [range.isoFrom, range.isoTo, stationFilter, beginAgentsRequest])
 
   useEffect(() => {
     supabase.from('stations').select('id, name').eq('is_active', true).order('name').then(({ data }) => {
@@ -75,8 +110,6 @@ export default function ConsolidatedReport() {
   const fetchData = useCallback(async () => {
     const isCurrent = beginRequest();
     setLoading(true)
-    const range = getDateRange(period, refDate, customFrom, customTo)
-    if (!range) { setLoading(false); return }
 
     let parcelsQ = supabase
       .from('parcels')
@@ -93,6 +126,11 @@ export default function ConsolidatedReport() {
     if (stationFilter) {
       parcelsQ = parcelsQ.eq('origin_station_id', stationFilter)
       expQ = expQ.eq('station_id', stationFilter)
+    }
+    // One agent: his couriers, and the expenses he entered
+    if (agentFilter) {
+      parcelsQ = parcelsQ.eq('registered_by', agentFilter)
+      expQ = expQ.eq('agent_id', agentFilter)
     }
 
     const [parcelsRes, expRes] = await Promise.all([parcelsQ, expQ])
@@ -126,7 +164,7 @@ export default function ConsolidatedReport() {
 
     setDetails(Array.from(map.values()).sort((a, b) => b.revenue - a.revenue))
     if (isCurrent()) setLoading(false)
-  }, [period, refDate, customFrom, customTo, stationFilter, beginRequest])
+  }, [range, stationFilter, agentFilter, beginRequest])
 
   useEffect(() => { fetchData() }, [fetchData])
 
@@ -143,30 +181,37 @@ export default function ConsolidatedReport() {
 
   const fmt = (n: number) => n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ')
 
+  const periodLabel = PERIOD_OPTIONS.find(o => o.value === period)?.label ?? ''
+  const rangeLabel = `du ${frDate(range.start)} au ${frDate(range.end)}`
+  const agentLabel = selectedAgent?.full_name || (agentFilter ? 'Agent choisi' : 'Tous les agents courrier')
+  const fileDate = format(new Date(), 'dd-MM-yyyy')
+
   const exportPdf = () => {
     const doc = new jsPDF('landscape')
     doc.setFontSize(14)
-    doc.text('Rapport Global Consolide - Service Courrier', 14, 16)
+    doc.text('Rapport Global Consolidé - Service Courrier', 14, 16)
     doc.setFontSize(9)
-    doc.text(`Periode: ${period} | Date: ${refDate}`, 14, 23)
+    doc.text(`Période : ${periodLabel} — ${rangeLabel}`, 14, 23)
+    doc.text(`Gare : ${selectedStation?.name ?? 'Toutes les gares'} | Agent : ${agentLabel}`, 14, 28)
+    doc.text(`Édité le ${format(new Date(), "dd/MM/yyyy 'à' HH:mm")}`, 14, 33)
 
-    let y = 32
+    let y = 42
     doc.setFont('helvetica', 'bold')
-    doc.text(`Gares: ${totals.stations} | Operations: ${totals.operations} | Recettes: ${fmt(totals.revenue)} FCFA`, 14, y)
-    doc.text(`SMS: ${fmt(totals.smsFees)} | Depenses: ${fmt(totals.depenses)} | Ratios: ${fmt(totals.ratios)} | Solde: ${fmt(totals.soldeNet)} FCFA`, 14, y + 6)
+    doc.text(`Gares : ${totals.stations} | Opérations : ${totals.operations} | Recettes : ${fmt(totals.revenue)} FCFA`, 14, y)
+    doc.text(`SMS : ${fmt(totals.smsFees)} | Dépenses : ${fmt(totals.depenses)} | Ratios : ${fmt(totals.ratios)} | Solde : ${fmt(totals.soldeNet)} FCFA`, 14, y + 6)
     y += 16
 
     const cols = [14, 22, 68, 88, 113, 138, 158, 183, 208, 243]
     doc.setFontSize(8)
-    doc.text('N', cols[0], y)
+    doc.text('N°', cols[0], y)
     doc.text('Gare', cols[1], y)
     doc.text('Ops', cols[2], y)
     doc.text('Recettes', cols[3], y)
     doc.text('SMS', cols[4], y)
-    doc.text('Depenses', cols[5], y)
+    doc.text('Dépenses', cols[5], y)
     doc.text('Ratios', cols[6], y)
-    doc.text('Deductions', cols[7], y)
-    doc.text('Solde Net', cols[8], y)
+    doc.text('Déductions', cols[7], y)
+    doc.text('Solde net', cols[8], y)
     y += 6
     doc.setFont('helvetica', 'normal')
 
@@ -184,8 +229,8 @@ export default function ConsolidatedReport() {
       y += 5.5
     })
 
-    doc.save(`rapport_consolide_courrier_${refDate}.pdf`)
-    toast.success('PDF exporte')
+    doc.save(`rapport_consolide_courrier_${fileDate}.pdf`)
+    toast.success('PDF exporté')
   }
 
   const exportExcel = async () => {
@@ -214,8 +259,8 @@ export default function ConsolidatedReport() {
     const ws = XLSX.utils.json_to_sheet(data)
     const wb = XLSX.utils.book_new()
     XLSX.utils.book_append_sheet(wb, ws, 'Consolide')
-    XLSX.writeFile(wb, `rapport_consolide_courrier_${refDate}.xlsx`)
-    toast.success('Excel exporte')
+    XLSX.writeFile(wb, `rapport_consolide_courrier_${fileDate}.xlsx`)
+    toast.success('Excel exporté')
   }
 
   return (
@@ -224,8 +269,8 @@ export default function ConsolidatedReport() {
         <div className="flex items-center gap-3">
           <div className="p-2 bg-indigo-100 rounded-lg"><BarChart3 className="w-6 h-6 text-indigo-600" /></div>
           <div>
-            <h1 className="text-2xl font-bold text-gray-900">Rapport Global Consolide</h1>
-            <p className="text-sm text-gray-500">Synthese de toutes les gares - Service courrier</p>
+            <h1 className="text-2xl font-bold text-gray-900">Rapport Global Consolidé</h1>
+            <p className="text-sm text-gray-500">Synthèse de toutes les gares — Service courrier</p>
           </div>
         </div>
         <div className="flex gap-2">
@@ -235,40 +280,74 @@ export default function ConsolidatedReport() {
       </div>
 
       {/* Filters */}
-      <div className="bg-white rounded-xl border p-4 shadow-sm">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div>
-            <label className="block text-xs text-gray-500 mb-1">Periode</label>
-            <select value={period} onChange={e => setPeriod(e.target.value as PeriodType)} className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-indigo-500">
-              {PERIOD_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-            </select>
-          </div>
-          {period !== 'custom' && (
-            <div>
-              <label className="block text-xs text-gray-500 mb-1">Date de reference</label>
-              <input type="date" value={refDate} onChange={e => setRefDate(e.target.value)} className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-indigo-500" />
-            </div>
-          )}
-          {period === 'custom' && (
-            <>
-              <div>
-                <label className="block text-xs text-gray-500 mb-1">Du</label>
-                <input type="date" value={customFrom} onChange={e => setCustomFrom(e.target.value)} className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-indigo-500" />
-              </div>
-              <div>
-                <label className="block text-xs text-gray-500 mb-1">Au</label>
-                <input type="date" value={customTo} onChange={e => setCustomTo(e.target.value)} className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-indigo-500" />
-              </div>
-            </>
-          )}
-          <div>
-            <label className="block text-xs text-gray-500 mb-1">Gare</label>
-            <select value={stationFilter} onChange={e => setStationFilter(e.target.value)} className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-indigo-500">
-              <option value="">Toutes les gares</option>
-              {stations.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </select>
-          </div>
+      <div className="rounded-xl p-4 flex flex-wrap items-center gap-4" style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)' }}>
+        <div className="flex items-center gap-2">
+          <Filter className="w-5 h-5" style={{ color: 'var(--text-muted)' }} />
+          <span className="text-sm font-bold" style={{ color: 'var(--text-secondary)' }}>Filtres :</span>
         </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {PERIOD_OPTIONS.map(opt => (
+            <button
+              key={opt.value}
+              onClick={() => setPeriod(opt.value)}
+              className="px-3 py-1.5 rounded-lg text-sm font-bold transition-colors"
+              style={{
+                backgroundColor: period === opt.value ? 'var(--primary)' : 'var(--surface-2, #f5f5f5)',
+                color: period === opt.value ? 'white' : 'var(--text-secondary)',
+              }}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+
+        {period === 'custom' && (
+          <div className="flex items-center gap-2">
+            <input type="date" value={customFrom} onChange={e => setCustomFrom(e.target.value)}
+              className="px-3 py-1.5 rounded-lg border-2 text-sm outline-none"
+              style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--text-primary)' }} />
+            <span style={{ color: 'var(--text-muted)' }}>→</span>
+            <input type="date" value={customTo} onChange={e => setCustomTo(e.target.value)}
+              className="px-3 py-1.5 rounded-lg border-2 text-sm outline-none"
+              style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--text-primary)' }} />
+          </div>
+        )}
+
+        <select
+          value={stationFilter}
+          onChange={e => { setStationFilter(e.target.value); setAgentFilter(''); setAgentInfo(null) }}
+          className="px-3 py-1.5 rounded-lg border-2 text-sm outline-none"
+          style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--text-primary)' }}
+        >
+          <option value="">Toutes les gares</option>
+          {stations.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+        </select>
+
+        <select
+          value={agentFilter}
+          onChange={e => {
+            const id = e.target.value
+            setAgentFilter(id)
+            setAgentInfo(agents.find(a => a.user_id === id) ?? null)
+          }}
+          className="px-3 py-1.5 rounded-lg border-2 text-sm outline-none max-w-xs"
+          style={{ borderColor: agentFilter ? 'var(--primary)' : 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--text-primary)' }}
+        >
+          <option value="">Tous les agents courrier</option>
+          {agents.map(a => (
+            <option key={a.user_id} value={a.user_id}>
+              {a.full_name || 'Agent sans nom'}{a.station_name ? ` · ${a.station_name}` : ''}{a.role ? ` · ${ROLE_LABELS[a.role] ?? a.role}` : ''} ({a.parcel_count})
+            </option>
+          ))}
+          {agentFilter && !agents.some(a => a.user_id === agentFilter) && (
+            <option value={agentFilter}>{selectedAgent?.full_name || 'Agent choisi'} (0)</option>
+          )}
+        </select>
+
+        <p className="w-full text-xs" style={{ color: 'var(--text-muted)' }}>
+          Période affichée : <span className="font-bold" style={{ color: 'var(--primary)' }}>{rangeLabel}</span>
+        </p>
       </div>
 
       {loading ? (
@@ -278,19 +357,19 @@ export default function ConsolidatedReport() {
           {/* KPI cards */}
           <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
             <KpiMini icon={<Building2 className="w-4 h-4 text-gray-600" />} label="Gares" value={String(totals.stations)} />
-            <KpiMini icon={<Hash className="w-4 h-4 text-blue-600" />} label="Operations" value={fmt(totals.operations)} />
+            <KpiMini icon={<Hash className="w-4 h-4 text-blue-600" />} label="Opérations" value={fmt(totals.operations)} />
             <KpiMini icon={<Banknote className="w-4 h-4 text-green-600" />} label="Recettes" value={`${fmt(totals.revenue)}`} />
             <KpiMini icon={<MessageSquare className="w-4 h-4 text-sky-600" />} label="Frais SMS" value={`${fmt(totals.smsFees)}`} />
-            <KpiMini icon={<Wallet className="w-4 h-4 text-red-600" />} label="Depenses" value={`${fmt(totals.depenses)}`} />
+            <KpiMini icon={<Wallet className="w-4 h-4 text-red-600" />} label="Dépenses" value={`${fmt(totals.depenses)}`} />
             <KpiMini icon={<TrendingDown className="w-4 h-4 text-orange-600" />} label="Ratios" value={`${fmt(totals.ratios)}`} />
-            <KpiMini icon={<Calculator className="w-4 h-4 text-red-700" />} label="Deductions" value={`${fmt(totals.deductions)}`} />
+            <KpiMini icon={<Calculator className="w-4 h-4 text-red-700" />} label="Déductions" value={`${fmt(totals.deductions)}`} />
             <KpiMini icon={<Banknote className="w-4 h-4 text-emerald-600" />} label="Solde" value={`${fmt(totals.soldeNet)}`} highlight={totals.soldeNet >= 0} />
           </div>
 
           {/* Detail table */}
           <div className="bg-white rounded-xl border shadow-sm overflow-hidden">
             <div className="px-5 py-3 border-b bg-gray-50">
-              <h2 className="font-semibold text-gray-800">Detail par gare</h2>
+              <h2 className="font-semibold text-gray-800">Détail par gare</h2>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
@@ -301,10 +380,10 @@ export default function ConsolidatedReport() {
                     <th className="px-3 py-3 text-right font-semibold text-gray-600">Ops</th>
                     <th className="px-3 py-3 text-right font-semibold text-gray-600">Recettes</th>
                     <th className="px-3 py-3 text-right font-semibold text-gray-600">SMS</th>
-                    <th className="px-3 py-3 text-right font-semibold text-gray-600">Depenses</th>
+                    <th className="px-3 py-3 text-right font-semibold text-gray-600">Dépenses</th>
                     <th className="px-3 py-3 text-right font-semibold text-gray-600">Ratios</th>
-                    <th className="px-3 py-3 text-right font-semibold text-gray-600">Deductions</th>
-                    <th className="px-3 py-3 text-right font-semibold text-gray-600">Solde Net</th>
+                    <th className="px-3 py-3 text-right font-semibold text-gray-600">Déductions</th>
+                    <th className="px-3 py-3 text-right font-semibold text-gray-600">Solde net</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y">
@@ -329,7 +408,7 @@ export default function ConsolidatedReport() {
                   <tfoot>
                     <tr className="bg-indigo-50 border-t-2 border-indigo-200">
                       <td className="px-3 py-3" />
-                      <td className="px-3 py-3 font-bold text-indigo-800">TOTAL GENERAL</td>
+                      <td className="px-3 py-3 font-bold text-indigo-800">TOTAL GÉNÉRAL</td>
                       <td className="px-3 py-3 text-right font-bold text-indigo-800">{fmt(totals.operations)}</td>
                       <td className="px-3 py-3 text-right font-bold text-green-700">{fmt(totals.revenue)}</td>
                       <td className="px-3 py-3 text-right font-bold text-sky-700">{fmt(totals.smsFees)}</td>
