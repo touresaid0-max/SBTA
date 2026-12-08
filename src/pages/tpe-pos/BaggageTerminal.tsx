@@ -13,8 +13,8 @@ import {
   getAllDeparts, getDepartById, type DepartRecord,
 } from '@/services/pos/departService';
 import {
-  getStations, getTicketsForDepart, searchTicketsBySuffix,
-  type StationRef, type TicketRecord, type TicketSearchResult,
+  getStations, getRouteCityStops, getTicketsForDepart, searchTicketsBySuffix,
+  type StationRef, type TicketRecord, type TicketSearchResult, type RouteCityStopRef,
 } from '@/services/pos/ticketService';
 import {
   registerBagage, getBagagesForDepart, findTicketByNumber,
@@ -25,6 +25,7 @@ import { getAll } from '@/services/pos/offlineStore';
 import { formatCurrency } from '@/utils/formatCurrency';
 import { getTarifForDestination } from '@/services/pos/ticketService';
 import { supabase } from '@/services/supabase';
+import { lineDestinations, matchDestination } from '@/services/pos/baggageDestinations';
 
 type View = 'home' | 'register' | 'search' | 'link' | 'history' | 'detail';
 
@@ -340,9 +341,15 @@ function RegisterView({ departs, session, onDone }: RegisterViewProps) {
   const [departTickets, setDepartTickets] = useState<TicketRecord[]>([]);
   const [ticketSearching, setTicketSearching] = useState(false);
 
+  const [cityStops, setCityStops] = useState<RouteCityStopRef[]>([]);
   useEffect(() => {
     getStations().then(setStations).catch(() => {});
+    getRouteCityStops().then(setCityStops).catch(() => {});
   }, []);
+  const destinationOptions = useMemo(
+    () => (selectedDepart ? lineDestinations(selectedDepart.route_id, selectedDepart.station_id, cityStops, stations) : []),
+    [selectedDepart, cityStops, stations],
+  );
 
   // Load cached tickets for the selected departure; online search supplements this list.
   useEffect(() => {
@@ -351,17 +358,13 @@ function RegisterView({ departs, session, onDone }: RegisterViewProps) {
   }, [selectedDepart]);
 
   useEffect(() => {
-    if (!linkedTicket || !stations.length) return;
-    const matchingStation = stations.find(station =>
-      linkedTicket.destination_id === station.id ||
-      station.name.toLowerCase() === linkedTicket.destination.trim().toLowerCase() ||
-      station.name.toLowerCase().includes(linkedTicket.destination.trim().toLowerCase()),
-    );
-    if (matchingStation) {
-      setDestinationId(matchingStation.id);
-      setDestinationName(matchingStation.name);
+    if (!linkedTicket || !destinationOptions.length) return;
+    const match = matchDestination(destinationOptions, stations, linkedTicket.destination, linkedTicket.destination_id);
+    if (match) {
+      setDestinationId(match.id);
+      setDestinationName(match.name);
     }
-  }, [linkedTicket, stations]);
+  }, [linkedTicket, destinationOptions, stations]);
 
   // Auto-calculate price when destination changes
   useEffect(() => {
@@ -407,13 +410,9 @@ function RegisterView({ departs, session, onDone }: RegisterViewProps) {
     setTicketResults([]);
     setOwnerName(ticket.passenger_name || ownerName);
     setOwnerPhone(ticket.passenger_phone || ownerPhone);
-    const matchingStation = stations.find(station =>
-      ticket.destination_id === station.id ||
-      station.name.toLowerCase() === ticket.destination.trim().toLowerCase() ||
-      station.name.toLowerCase().includes(ticket.destination.trim().toLowerCase()),
-    );
-    setDestinationId(ticket.destination_id ?? matchingStation?.id ?? '');
-    setDestinationName(matchingStation?.name ?? ticket.destination);
+    const match = matchDestination(destinationOptions, stations, ticket.destination, ticket.destination_id);
+    setDestinationId(match?.id ?? ticket.destination_id ?? '');
+    setDestinationName(match?.name ?? ticket.destination);
   };
 
   const handleSubmit = async () => {
@@ -426,8 +425,8 @@ function RegisterView({ departs, session, onDone }: RegisterViewProps) {
     setSuccess('');
     setSaving(true);
     try {
-      const station = stations.find(s => s.id === destinationId);
-      const destName = station?.name ?? destinationName;
+      // The name shown in the list (the city), else the station's
+      const destName = destinationName || stations.find(s => s.id === destinationId)?.name || '';
       const isDeferred = session?.tpe_mode === 'avec_guichet';
       const bagage = await registerBagage({
         departId: selectedDepart.id,
@@ -658,17 +657,14 @@ function RegisterView({ departs, session, onDone }: RegisterViewProps) {
               value={destinationId}
               onChange={e => {
                 setDestinationId(e.target.value);
-                const st = stations.find(s => s.id === e.target.value);
-                setDestinationName(st?.name ?? '');
+                setDestinationName(destinationOptions.find(o => o.id === e.target.value)?.name ?? '');
               }}
               disabled={Boolean(linkedTicket)}
               className={fieldInput}
               style={{ ...fieldStyle, opacity: linkedTicket ? 0.7 : 1 }}
             >
               <option value="">{destinationName || 'Sélectionner...'}</option>
-              {stations
-                .filter(s => s.id !== selectedDepart.station_id)
-                .map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+              {destinationOptions.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
             </select>
           </div>
 
@@ -960,23 +956,26 @@ function LinkView({ result, session, onDone, onBack }: LinkViewProps) {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
+  const [cityStops, setCityStops] = useState<RouteCityStopRef[]>([]);
   useEffect(() => {
     getStations().then(setStations).catch(() => {});
+    getRouteCityStops().then(setCityStops).catch(() => {});
   }, []);
+  const destinationOptions = useMemo(
+    () => lineDestinations(routeId, depart?.station_id ?? session?.station_id, cityStops, stations),
+    [routeId, depart?.station_id, session?.station_id, cityStops, stations],
+  );
 
   // Try to pre-select destination matching the ticket destination text
   useEffect(() => {
-    if (ticket.destination && stations.length > 0) {
-      const match = stations.find(s =>
-        s.name.toLowerCase().includes(ticket.destination.toLowerCase()) ||
-        ticket.destination.toLowerCase().includes(s.name.toLowerCase()),
-      );
+    if (ticket.destination && destinationOptions.length > 0) {
+      const match = matchDestination(destinationOptions, stations, ticket.destination, ticket.destination_id);
       if (match) {
         setDestinationId(match.id);
         setDestinationName(match.name);
       }
     }
-  }, [stations, ticket.destination]);
+  }, [destinationOptions, stations, ticket.destination, ticket.destination_id]);
 
   // Auto-calculate baggage price from tarif when destination changes
   useEffect(() => {
@@ -997,8 +996,8 @@ function LinkView({ result, session, onDone, onBack }: LinkViewProps) {
     setSuccess('');
     setSaving(true);
     try {
-      const station = stations.find(s => s.id === destinationId);
-      const destName = station?.name ?? destinationName;
+      // The name shown in the list (the city), else the station's
+      const destName = destinationName || stations.find(s => s.id === destinationId)?.name || '';
 
       // Ensure a local depart record exists so registerBagage can proceed.
       // For online tickets the depart may not be cached locally.
@@ -1121,14 +1120,13 @@ function LinkView({ result, session, onDone, onBack }: LinkViewProps) {
               value={destinationId}
               onChange={e => {
                 setDestinationId(e.target.value);
-                const st = stations.find(s => s.id === e.target.value);
-                setDestinationName(st?.name ?? '');
+                setDestinationName(destinationOptions.find(o => o.id === e.target.value)?.name ?? '');
               }}
               className={fieldInput}
               style={fieldStyle}
             >
               <option value="">{ticket.destination || 'Sélectionner...'}</option>
-              {stations.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+              {destinationOptions.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
             </select>
           </div>
 

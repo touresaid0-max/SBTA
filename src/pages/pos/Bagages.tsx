@@ -3,7 +3,8 @@ import { useNavigate, useParams } from 'react-router-dom';
 import POSLayout from '@/components/pos/POSLayout';
 import { usePOSSession } from '@/services/pos/POSSessionContext';
 import { getDepartById, getSeatRangeForStation, ticketsOfStation, isDepartForCounter, type DepartRecord } from '@/services/pos/departService';
-import { getStations, getTicketsForDepart, type StationRef, type TicketRecord } from '@/services/pos/ticketService';
+import { getStations, getRouteCityStops, getTicketsForDepart, type StationRef, type TicketRecord, type RouteCityStopRef } from '@/services/pos/ticketService';
+import { lineDestinations, matchDestination } from '@/services/pos/baggageDestinations';
 import {
   registerBagage, getBagagesForDepart, findTicketByNumber,
   type BagageRecord,
@@ -31,6 +32,7 @@ export default function POSBagages() {
   const [bagages, setBagages] = useState<BagageRecord[]>([]);
   const [tickets, setTickets] = useState<TicketRecord[]>([]);
   const [stations, setStations] = useState<StationRef[]>([]);
+  const [cityStops, setCityStops] = useState<RouteCityStopRef[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -64,14 +66,16 @@ export default function POSBagages() {
         return;
       }
       setDepart(d);
-      const [b, t, s] = await Promise.all([
+      const [b, t, s, stops] = await Promise.all([
         getBagagesForDepart(departId),
         getTicketsForDepart(departId),
         getStations(),
+        getRouteCityStops().catch(() => [] as RouteCityStopRef[]),
       ]);
       setBagages(b);
       setTickets(t);
       setStations(s);
+      setCityStops(stops);
     } catch {
       // non-critical
     } finally {
@@ -97,6 +101,12 @@ export default function POSBagages() {
     });
   }, [bagages, tickets, hasAllocations, stationRange, session?.station_id, depart?.station_id]);
 
+  // The cities of the departure's line, in the order of the trip, as for the tickets (08/12/2026)
+  const destinationOptions = useMemo(
+    () => (depart ? lineDestinations(depart.route_id, depart.station_id, cityStops, stations) : []),
+    [depart, cityStops, stations],
+  );
+
   const bagageTotal = useMemo(() => {
     return scopedBagages.filter(b => b.payment_status !== 'en_attente').reduce((sum, b) => sum + b.price, 0);
   }, [scopedBagages]);
@@ -107,7 +117,7 @@ export default function POSBagages() {
     const ticket = await findTicketByNumber(departId, ticketNumber.trim());
     if (ticket) {
       setLinkedTicketInfo(`Ticket ${ticket.ticket_number} — Siège ${ticket.seat_number} — ${ticket.destination} — ${formatCurrency(ticket.price)}`);
-      setDestination(ticket.destination_id ?? '');
+      setDestination(matchDestination(destinationOptions, stations, ticket.destination, ticket.destination_id)?.id ?? ticket.destination_id ?? '');
       setOwnerName(ticket.passenger_name || ownerName);
       // The ticket's phone may be stored as 225 + 10 digits: the field keeps the 10 digits
       setOwnerPhone(ticket.passenger_phone ? normalizePhoneCI(ticket.passenger_phone) : ownerPhone);
@@ -153,14 +163,15 @@ export default function POSBagages() {
 
     setSaving(true);
     try {
-      const station = stations.find(s => s.id === destination);
+      // The name shown in the list (the city), else the station's
+      const destName = destinationOptions.find(o => o.id === destination)?.name ?? stations.find(s => s.id === destination)?.name ?? destination;
       const bagage = await registerBagage({
         departId,
         withTicket,
         withTicketReport,
         ticketNumber: ticketNumber.trim() || undefined,
         price,
-        destination: station?.name ?? destination,
+        destination: destName,
         // Cleaned and limited as saved (audit m2)
         description: cleanText(description, TEXT_LIMITS.description),
         ownerName: cleanText(ownerName, TEXT_LIMITS.name),
@@ -436,9 +447,7 @@ export default function POSBagages() {
                     style={fieldStyle}
                   >
                     <option value="">Sélectionner...</option>
-                    {stations
-                      .filter(s => s.id !== depart.station_id)
-                      .map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+                    {destinationOptions.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
                   </select>
                 </div>
 
