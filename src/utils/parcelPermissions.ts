@@ -16,9 +16,10 @@ export type ParcelActionPermission =
   | { allowed: true; nextStatus: ParcelStatus; label: string; labelShort: string }
   | { allowed: false; reason: string }
 
-// No « Mettre en paquet » on a single parcel (04/12/2026): parcels are packed by destination, with
-// « Tout mettre en paquet » in the « Par destination » view of the dashboard.
+// « Mettre en paquet » on each parcel is back (08/12/2026), after its removal on 04/12/2026.
+// « Tout mettre en paquet » in the « Par destination » view of the dashboard stays.
 const ACTION_META: Partial<Record<ParcelStatus, { label: string; labelShort: string; next: ParcelStatus }>> = {
+  enregistre:    { label: 'Mettre en paquet', labelShort: 'En paquet', next: 'mis_en_paquet' },
   mis_en_paquet: { label: 'Marquer Expédié',  labelShort: 'Expédier',  next: 'expedie'       },
   expedie:       { label: 'Confirmer Arrivée',labelShort: 'Arrivé',    next: 'arrive'         },
   arrive:        { label: 'Retiré par le client', labelShort: 'Retirer', next: 'livre'          },
