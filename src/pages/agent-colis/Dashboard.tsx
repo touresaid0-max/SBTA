@@ -24,6 +24,7 @@ import {
   isOutgoingInPeriod,
   isIncomingInPeriod,
   type ParcelPeriod,
+  type ParcelDateRange,
 } from '@/services/parcel.service'
 import { getParcelActionPermission } from '@/utils/parcelPermissions'
 import { printBordereauCourrier } from '@/utils/printBordereau'
@@ -63,7 +64,10 @@ const PERIOD_LABELS: Record<ParcelPeriod, string> = {
   week:  'Cette semaine',
   month: 'Ce mois',
   all:   'Tous',
+  custom: 'Personnalisé',
 }
+
+const frDay = (d: string) => d.split('-').reverse().join('/')
 
 type StatusFilter = 'all' | ParcelStatus
 
@@ -103,6 +107,16 @@ export default function AgentColisDashboard() {
   // Tabs / filters
   const [tab,            setTab]            = useState<'sortants' | 'entrants'>('sortants')
   const [period,         setPeriod]         = useState<ParcelPeriod>('today')
+  // Plage personnalisée (09/12/2026) : du … au …, bornes incluses
+  const [customFrom, setCustomFrom] = useState(() => trustedNowIso().slice(0, 10))
+  const [customTo,   setCustomTo]   = useState(() => trustedNowIso().slice(0, 10))
+  const customRange: ParcelDateRange | undefined = useMemo(
+    () => (period === 'custom' ? { from: customFrom, to: customTo } : undefined),
+    [period, customFrom, customTo],
+  )
+  const periodLabel = period === 'custom'
+    ? (customFrom === customTo ? `le ${frDay(customFrom)}` : `du ${frDay(customFrom)} au ${frDay(customTo)}`)
+    : PERIOD_LABELS[period]
   const [outStatusFilter, setOutStatusFilter] = useState<StatusFilter>('all')
   const [incStatusFilter, setIncStatusFilter] = useState<StatusFilter>('all')
   const [pickupCodeSearch, setPickupCodeSearch] = useState('')
@@ -175,8 +189,8 @@ export default function AgentColisDashboard() {
       if (!courrierIsOnline()) {
         const localParcels = await getAllLocalParcels()
         const parcels = localParcels.map(parcelRecordToParcel)
-        const out = parcels.filter(p => p.origin_station_id === stationId && isOutgoingInPeriod(p, period))
-        const inc = parcels.filter(p => p.destination_station_id === stationId && isIncomingInPeriod(p, period))
+        const out = parcels.filter(p => p.origin_station_id === stationId && isOutgoingInPeriod(p, period, customRange))
+        const inc = parcels.filter(p => p.destination_station_id === stationId && isIncomingInPeriod(p, period, customRange))
         setOutgoing(out)
         setIncoming(inc)
         prevIncomingIds.current = new Set(inc.map(p => p.id))
@@ -185,8 +199,8 @@ export default function AgentColisDashboard() {
 
       // Online mode: fetch from Supabase + merge local unsynced parcels
       const [out, inc] = await Promise.all([
-        fetchOutgoingParcelsPeriod(stationId, period),
-        fetchIncomingParcelsPeriod(stationId, period),
+        fetchOutgoingParcelsPeriod(stationId, period, undefined, customRange),
+        fetchIncomingParcelsPeriod(stationId, period, undefined, customRange),
       ])
 
       // Merge any local-only parcels (created offline and not yet synced)
@@ -195,10 +209,10 @@ export default function AgentColisDashboard() {
       if (unsyncedLocal.length > 0) {
         const localOut = unsyncedLocal
           .map(parcelRecordToParcel)
-          .filter(p => p.origin_station_id === stationId && isOutgoingInPeriod(p, period))
+          .filter(p => p.origin_station_id === stationId && isOutgoingInPeriod(p, period, customRange))
         const localInc = unsyncedLocal
           .map(parcelRecordToParcel)
-          .filter(p => p.destination_station_id === stationId && isIncomingInPeriod(p, period))
+          .filter(p => p.destination_station_id === stationId && isIncomingInPeriod(p, period, customRange))
         const existingIds = new Set([...out.map(p => p.id), ...inc.map(p => p.id)])
         const mergedOut = [...out, ...localOut.filter(p => !existingIds.has(p.id))]
         const mergedInc = [...inc, ...localInc.filter(p => !existingIds.has(p.id))]
@@ -229,8 +243,8 @@ export default function AgentColisDashboard() {
         try {
           const localParcels = await getAllLocalParcels()
           const parcels = localParcels.map(parcelRecordToParcel)
-          setOutgoing(parcels.filter(p => p.origin_station_id === stationId && isOutgoingInPeriod(p, period)))
-          setIncoming(parcels.filter(p => p.destination_station_id === stationId && isIncomingInPeriod(p, period)))
+          setOutgoing(parcels.filter(p => p.origin_station_id === stationId && isOutgoingInPeriod(p, period, customRange)))
+          setIncoming(parcels.filter(p => p.destination_station_id === stationId && isIncomingInPeriod(p, period, customRange)))
         } catch {
           toast.error('Erreur chargement courriers')
         }
@@ -240,7 +254,7 @@ export default function AgentColisDashboard() {
     } finally {
       setLoading(false)
     }
-  }, [stationId, period])
+  }, [stationId, period, customRange])
 
   useEffect(() => {
     if (stationId) loadParcels()
@@ -397,25 +411,56 @@ export default function AgentColisDashboard() {
   // ── KPI counters — always based on TODAY regardless of list period filter ──
   const todayStr = trustedNowIso().slice(0, 10)
 
+  // Plage personnalisée : la liste peut ne pas contenir aujourd'hui, les cartes du jour lisent donc la journée à part
+  const [todayLists, setTodayLists] = useState<{ out: Parcel[]; inc: Parcel[] } | null>(null)
+  useEffect(() => {
+    if (period !== 'custom' || !stationId) { setTodayLists(null); return }
+    let alive = true
+    ;(async () => {
+      try {
+        const isOut = (p: Parcel) => p.origin_station_id === stationId && isOutgoingInPeriod(p, 'today')
+        const isInc = (p: Parcel) => p.destination_station_id === stationId && isIncomingInPeriod(p, 'today')
+        const local = (await getAllLocalParcels())
+        if (!courrierIsOnline()) {
+          const ps = local.map(parcelRecordToParcel)
+          if (alive) setTodayLists({ out: ps.filter(isOut), inc: ps.filter(isInc) })
+          return
+        }
+        const [out, inc] = await Promise.all([
+          fetchOutgoingParcelsPeriod(stationId, 'today'),
+          fetchIncomingParcelsPeriod(stationId, 'today'),
+        ])
+        const ids = new Set([...out, ...inc].map(p => p.id))
+        const unsynced = local.filter(p => !p.synced).map(parcelRecordToParcel).filter(p => !ids.has(p.id))
+        if (alive) setTodayLists({ out: [...out, ...unsynced.filter(isOut)], inc: [...inc, ...unsynced.filter(isInc)] })
+      } catch {
+        if (alive) setTodayLists(null)
+      }
+    })()
+    return () => { alive = false }
+  }, [period, stationId, outgoing, incoming])
+  const kpiOutgoing = todayLists?.out ?? outgoing
+  const kpiIncoming = todayLists?.inc ?? incoming
+
   // Sortants du jour = enregistrés aujourd'hui depuis cette gare
   const kpiSortants = useMemo(
-    () => outgoing.filter(p => p.registered_at?.startsWith(todayStr)),
-    [outgoing, todayStr],
+    () => kpiOutgoing.filter(p => p.registered_at?.startsWith(todayStr)),
+    [kpiOutgoing, todayStr],
   )
 
   // Entrants du jour = arrivés/expédiés vers cette gare, non encore livrés
   const kpiEntrants = useMemo(
-    () => incoming.filter(p =>
+    () => kpiIncoming.filter(p =>
       p.status !== 'livre' &&
       (p.shipped_at?.startsWith(todayStr) || p.arrived_at?.startsWith(todayStr) || p.registered_at?.startsWith(todayStr))
     ),
-    [incoming, todayStr],
+    [kpiIncoming, todayStr],
   )
 
   // Livrés du jour = livrés aujourd'hui à cette gare
   const kpiLivres = useMemo(
-    () => incoming.filter(p => p.status === 'livre' && p.delivered_at?.startsWith(todayStr)),
-    [incoming, todayStr],
+    () => kpiIncoming.filter(p => p.status === 'livre' && p.delivered_at?.startsWith(todayStr)),
+    [kpiIncoming, todayStr],
   )
 
   // Recettes du jour = colis sortants enregistrés aujourd'hui, frais SMS exclus (comptés à part)
@@ -940,6 +985,33 @@ export default function AgentColisDashboard() {
             ))}
           </div>
 
+          {/* Plage personnalisée */}
+          {period === 'custom' && (
+            <div className="flex items-center gap-1.5 text-xs flex-wrap" style={{ color: 'var(--text-secondary)' }}>
+              <span>Du</span>
+              <input
+                type="date"
+                aria-label="Du"
+                value={customFrom}
+                max={customTo}
+                onChange={e => { if (e.target.value) setCustomFrom(e.target.value) }}
+                className="px-2 py-1 rounded-md text-xs"
+                style={{ border: '1px solid var(--border)', backgroundColor: 'var(--surface)', color: 'var(--text-primary)' }}
+              />
+              <span>au</span>
+              <input
+                type="date"
+                aria-label="Au"
+                value={customTo}
+                min={customFrom}
+                max={todayStr}
+                onChange={e => { if (e.target.value) setCustomTo(e.target.value) }}
+                className="px-2 py-1 rounded-md text-xs"
+                style={{ border: '1px solid var(--border)', backgroundColor: 'var(--surface)', color: 'var(--text-primary)' }}
+              />
+            </div>
+          )}
+
           {/* Séparateur */}
           <div className="w-px h-4 mx-1 flex-shrink-0" style={{ backgroundColor: 'var(--border)' }} />
 
@@ -1042,7 +1114,7 @@ export default function AgentColisDashboard() {
             <p className="text-xs mt-1">
               {tab === 'entrants' && pickupCodeSearch.trim()
                 ? `Code recherché : ${pickupCodeSearch.trim()}`
-                : <>Période : {PERIOD_LABELS[period]}
+                : <>Période : {periodLabel}
               {(tab === 'sortants' ? outStatusFilter : incStatusFilter) !== 'all'
                 ? ` · Statut : ${STATUS_CONFIG[tab === 'sortants' ? outStatusFilter as ParcelStatus : incStatusFilter as ParcelStatus]?.label}`
                 : ''}</>}
