@@ -5,6 +5,7 @@ import { supabase } from '@/services/supabase'
 import jsPDF from 'jspdf'
 import toast from 'react-hot-toast'
 import { useLatestRequest } from '@/hooks/useLatestRequest';
+import { parcelRevenue } from '@/utils/parcelRevenue'
 
 const SMS_UNIT_COST = 100
 
@@ -113,7 +114,7 @@ export default function ConsolidatedReport() {
 
     let parcelsQ = supabase
       .from('parcels')
-      .select('origin_station_id, total_amount, delivery_fee, origin_station:stations!origin_station_id(id, name)')
+      .select('origin_station_id, total_amount, delivery_fee, sms_tracking_fee, origin_station:stations!origin_station_id(id, name)')
       .gte('created_at', range.isoFrom)
       .lte('created_at', range.isoTo)
 
@@ -146,7 +147,7 @@ export default function ConsolidatedReport() {
       const st = (p as any).origin_station
       const row = ensure(p.origin_station_id || 'x', st?.name || 'Inconnue')
       row.operations++
-      row.revenue += (p.total_amount || 0)
+      row.revenue += parcelRevenue(p)
     }
 
     for (const e of expRes.data || []) {
