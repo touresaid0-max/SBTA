@@ -1,7 +1,7 @@
 import { supabase } from './supabase'
 import { sendCourierArrivedSms } from './emisSms.service'
 import type { Parcel, ParcelTrackingEvent, ParcelKPIs } from '@/types/parcel.types'
-import { trustedNow } from '@/services/offline/deviceClock'
+import { trustedNow, trustedNowIso } from '@/services/offline/deviceClock'
 
 export async function createParcel(
   data: Omit<Parcel, 'id' | 'parcel_code' | 'reference' | 'daily_sequence' | 'tracking_url' | 'status' | 'registered_at' | 'origin_station_name' | 'destination_station_name' | 'bus_registration' | 'registered_by_name' | 'company_name' | 'total_amount'>
@@ -289,7 +289,28 @@ function startOfMonth(): string {
   return d.toISOString()
 }
 
-export type ParcelPeriod = 'today' | 'week' | 'month' | 'all'
+export type ParcelPeriod = 'today' | 'week' | 'month' | 'all' | 'custom'
+
+/** Plage personnalisée (09/12/2026) : jours « AAAA-MM-JJ », les deux bornes incluses. */
+export type ParcelDateRange = { from: string; to: string }
+
+/** Début (heure locale) du jour `day`, décalé de `addDays` jours. */
+function dayStartIso(day: string, addDays = 0): string {
+  const [y, m, d] = day.split('-').map(Number)
+  return new Date(y, m - 1, d + addDays).toISOString()
+}
+
+/** Bornes de la période : `from` inclus, `to` exclu (null : pas de limite). */
+export function getPeriodBounds(period: ParcelPeriod, range?: ParcelDateRange): { from: string | null; to: string | null } {
+  if (period === 'custom') {
+    const today = trustedNowIso().slice(0, 10)
+    let a = range?.from || today
+    let b = range?.to || a
+    if (a > b) [a, b] = [b, a]
+    return { from: dayStartIso(a), to: dayStartIso(b, 1) }
+  }
+  return { from: getPeriodStart(period), to: null }
+}
 
 export function getPeriodStart(period: ParcelPeriod): string | null {
   switch (period) {
@@ -297,6 +318,7 @@ export function getPeriodStart(period: ParcelPeriod): string | null {
     case 'week':  return startOfWeek()
     case 'month': return startOfMonth()
     case 'all':   return null
+    case 'custom': return null
   }
 }
 
@@ -304,40 +326,44 @@ export function getPeriodStart(period: ParcelPeriod): string | null {
 // the courrier screen showed every parcel of the device whatever the period chosen when offline
 // (« Aujourd'hui » listed yesterday's parcels), and a parcel not yet sent was added to any period.
 
-/** Instant `iso` is at or after `from` (null `from`: no limit). */
-function since(iso: string | null | undefined, from: string | null): boolean {
-  if (!from) return true
+/** Instant `iso` is at or after `from` and before `to` (null bound: no limit). */
+function since(iso: string | null | undefined, from: string | null, to: string | null = null): boolean {
+  if (!from && !to) return true
   const at = iso ? Date.parse(iso) : NaN
-  return Number.isFinite(at) && at >= Date.parse(from)
+  return Number.isFinite(at) && (!from || at >= Date.parse(from)) && (!to || at < Date.parse(to))
 }
 
 /** Outgoing parcel in the period: registered during it (as fetchOutgoingParcelsPeriod). */
-export function isOutgoingInPeriod(p: Pick<Parcel, 'registered_at'>, period: ParcelPeriod): boolean {
-  return since(p.registered_at, getPeriodStart(period))
+export function isOutgoingInPeriod(p: Pick<Parcel, 'registered_at'>, period: ParcelPeriod, range?: ParcelDateRange): boolean {
+  const { from, to } = getPeriodBounds(period, range)
+  return since(p.registered_at, from, to)
 }
 
 /** Incoming parcel in the period: shipped, arrived or delivered, and shipped, arrived or registered during it (as fetchIncomingParcelsPeriod). */
 export function isIncomingInPeriod(
   p: Pick<Parcel, 'status' | 'registered_at' | 'shipped_at' | 'arrived_at'>,
   period: ParcelPeriod,
+  range?: ParcelDateRange,
 ): boolean {
   if (!['expedie', 'arrive', 'livre'].includes(p.status)) return false
-  const from = getPeriodStart(period)
-  return since(p.shipped_at, from) || since(p.arrived_at, from) || since(p.registered_at, from)
+  const { from, to } = getPeriodBounds(period, range)
+  return since(p.shipped_at, from, to) || since(p.arrived_at, from, to) || since(p.registered_at, from, to)
 }
 
 export async function fetchOutgoingParcelsPeriod(
   stationId: string,
   period: ParcelPeriod,
   statusFilter?: string[],
+  range?: ParcelDateRange,
 ): Promise<Parcel[]> {
   let q = supabase
     .from('parcels')
     .select('*, dest_station:stations!destination_station_id(name)')
     .eq('origin_station_id', stationId)
 
-  const from = getPeriodStart(period)
+  const { from, to } = getPeriodBounds(period, range)
   if (from) q = q.gte('registered_at', from)
+  if (to) q = q.lt('registered_at', to)
   if (statusFilter && statusFilter.length > 0) q = q.in('status', statusFilter)
 
   const { data, error } = await q.order('registered_at', { ascending: false })
@@ -374,6 +400,7 @@ export async function fetchIncomingParcelsPeriod(
   stationId: string,
   period: ParcelPeriod,
   statusFilter?: string[],
+  range?: ParcelDateRange,
 ): Promise<Parcel[]> {
   let q = supabase
     .from('parcels')
@@ -384,8 +411,11 @@ export async function fetchIncomingParcelsPeriod(
   // For incoming, filter by shipped_at or arrived_at rather than registered_at
   // so that parcels registered at origin yesterday but arrived today still show up.
   // We use registered_at as fallback since that's the most reliably set timestamp.
-  const from = getPeriodStart(period)
-  if (from && period !== 'all') {
+  const { from, to } = getPeriodBounds(period, range)
+  if (from && to) {
+    // Plage personnalisée : expédié, arrivé ou enregistré pendant la plage
+    q = q.or(['shipped_at', 'arrived_at', 'registered_at'].map(c => `and(${c}.gte.${from},${c}.lt.${to})`).join(','))
+  } else if (from && period !== 'all') {
     // Use OR: shipped today OR arrived today OR registered today at this destination
     q = q.or(`shipped_at.gte.${from},arrived_at.gte.${from},registered_at.gte.${from}`)
   }
