@@ -8,6 +8,7 @@ import toast from 'react-hot-toast'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
 import { fetchParcelKPIs, fetchAllParcels } from '@/services/parcel.service'
 import type { Parcel, ParcelKPIs, ParcelAgencyStat, ParcelStatus } from '@/types/parcel.types'
+import { parcelRevenue } from '@/utils/parcelRevenue'
 
 type Period = 'today' | 'month' | 'quarter' | 'year'
 
@@ -74,12 +75,12 @@ export default function SuperviseurColisDashboard() {
       if (['expedie','arrive','livre'].includes(p.status)) map[sid].total_shipped++
       if (['arrive','livre'].includes(p.status)) map[sid].total_arrived++
       if (p.status === 'livre') map[sid].total_delivered++
-      map[sid].period_revenue += Number(p.total_amount ?? 0)
+      map[sid].period_revenue += parcelRevenue(p)
     }
 
     for (const p of allParcels) {
       if (map[p.origin_station_id]) {
-        map[p.origin_station_id].total_revenue += Number(p.total_amount ?? 0)
+        map[p.origin_station_id].total_revenue += parcelRevenue(p)
       }
     }
 
@@ -324,7 +325,7 @@ export default function SuperviseurColisDashboard() {
                                         <td className="px-4 py-2" style={{ color: 'var(--text-primary)' }}>{p.sender_name}</td>
                                         <td className="px-4 py-2" style={{ color: 'var(--text-primary)' }}>{p.recipient_name}</td>
                                         <td className="px-4 py-2" style={{ color: 'var(--text-secondary)' }}>{p.destination_station_name}</td>
-                                        <td className="px-4 py-2 font-semibold" style={{ color: '#0B7439' }}>{Number(p.total_amount ?? 0).toLocaleString('fr-CI')} F</td>
+                                        <td className="px-4 py-2 font-semibold" style={{ color: '#0B7439' }}>{parcelRevenue(p).toLocaleString('fr-CI')} F</td>
                                         <td className="px-4 py-2">
                                           <span className="px-2 py-0.5 rounded-full text-xs font-semibold" style={{ backgroundColor: psc.bg, color: psc.color }}>{psc.label}</span>
                                         </td>

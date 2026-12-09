@@ -35,6 +35,7 @@ import { getAllLocalParcels, localAdvanceParcel, parcelRecordToParcel, syncParce
 import { CourrierOfflineBanner } from '@/components/parcel/CourrierOfflineBanner'
 import { CourrierSyncQueueModal } from '@/components/parcel/CourrierSyncQueueModal'
 import { trustedNow, trustedNowIso } from '@/services/offline/deviceClock'
+import { parcelRevenue } from '@/utils/parcelRevenue'
 
 // A bordereau group = all parcels sharing the same bus + destination
 interface BordereauGroup {
@@ -417,9 +418,13 @@ export default function AgentColisDashboard() {
     [incoming, todayStr],
   )
 
-  // Recettes du jour = total des colis sortants enregistrés aujourd'hui
+  // Recettes du jour = colis sortants enregistrés aujourd'hui, frais SMS exclus (comptés à part)
   const kpiRevenue = useMemo(
-    () => kpiSortants.reduce((s, p) => s + Number(p.total_amount ?? 0), 0),
+    () => kpiSortants.reduce((s, p) => s + parcelRevenue(p), 0),
+    [kpiSortants],
+  )
+  const kpiSmsFees = useMemo(
+    () => kpiSortants.reduce((s, p) => s + Number(p.sms_tracking_fee ?? 0), 0),
     [kpiSortants],
   )
 
@@ -854,7 +859,7 @@ export default function AgentColisDashboard() {
           },
           canSortant && {
             label: 'Recettes du jour',
-            subtitle: '',
+            subtitle: kpiSmsFees > 0 ? `Frais SMS à part : ${kpiSmsFees.toLocaleString('fr-CI')} F` : '',
             value: kpiRevenue.toLocaleString('fr-CI') + ' F',
             icon: <Banknote className="w-4 h-4 sm:w-5 sm:h-5" />,
             color: '#D97706', bg: '#FEF3C7',
@@ -1205,7 +1210,7 @@ export default function AgentColisDashboard() {
                         </p>
                       </div>
                       <p className="text-sm font-semibold flex-shrink-0" style={{ color: 'var(--text-primary)' }}>
-                        {Number(parcel.total_amount ?? 0).toLocaleString('fr-CI')} F
+                        {parcelRevenue(parcel).toLocaleString('fr-CI')} F
                       </p>
                     </div>
                     <div className="flex items-center gap-2 pt-1">
@@ -1295,7 +1300,7 @@ export default function AgentColisDashboard() {
                           {tab === 'sortants' ? parcel.recipient_city : (parcel as any).origin_station?.name ?? '—'}
                         </td>
                         <td className="px-4 py-3 font-medium" style={{ color: 'var(--text-primary)' }}>
-                          {Number(parcel.total_amount ?? 0).toLocaleString('fr-CI')} F
+                          {parcelRevenue(parcel).toLocaleString('fr-CI')} F
                         </td>
                         <td className="px-4 py-3">
                           <span className="px-2 py-1 rounded-full text-xs font-semibold" style={{ backgroundColor: sc.bg, color: sc.color }}>

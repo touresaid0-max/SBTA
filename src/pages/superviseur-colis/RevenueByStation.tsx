@@ -6,6 +6,7 @@ import { supabase } from '@/services/supabase'
 import jsPDF from 'jspdf'
 import toast from 'react-hot-toast'
 import { useLatestRequest } from '@/hooks/useLatestRequest';
+import { parcelRevenue } from '@/utils/parcelRevenue'
 
 function fmtNum(n: number): string {
   return n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ')
@@ -84,7 +85,7 @@ export default function RevenueByStation() {
 
     let query = supabase
       .from('parcels')
-      .select('origin_station_id, total_amount, origin_station:stations!origin_station_id(id, name)')
+      .select('origin_station_id, total_amount, sms_tracking_fee, origin_station:stations!origin_station_id(id, name)')
       .gte('created_at', range.from)
       .lte('created_at', range.to)
 
@@ -102,7 +103,7 @@ export default function RevenueByStation() {
       if (!map.has(sid)) map.set(sid, { stationId: sid, stationName: sname, operationCount: 0, totalRevenue: 0 })
       const row = map.get(sid)!
       row.operationCount++
-      row.totalRevenue += (p.total_amount || 0)
+      row.totalRevenue += parcelRevenue(p)
     }
     setRows(Array.from(map.values()).sort((a, b) => b.totalRevenue - a.totalRevenue))
     if (isCurrent()) setLoading(false)

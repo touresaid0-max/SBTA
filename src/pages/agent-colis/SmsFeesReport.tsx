@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { Navigate } from 'react-router-dom'
-import { MessageSquare, Calendar, Hash, Banknote, TrendingUp, Loader2 } from 'lucide-react'
+import { MessageSquare, Calendar, Hash, TrendingUp, Loader2 } from 'lucide-react'
 import { format, startOfDay, endOfDay, startOfMonth, endOfMonth, startOfQuarter, endOfQuarter, startOfYear, endOfYear } from 'date-fns'
 import { fr } from 'date-fns/locale'
 import { useAuthStore } from '@/store/authStore'
@@ -57,7 +57,6 @@ export default function SmsFeesReport() {
   const [refDate, setRefDate] = useState(format(new Date(), 'yyyy-MM-dd'))
   const [loading, setLoading] = useState(true)
   const [operationCount, setOperationCount] = useState(0)
-  const [totalRevenue, setTotalRevenue] = useState(0)
 
   const stationId = user?.station_id
 
@@ -73,7 +72,7 @@ export default function SmsFeesReport() {
 
     const { data, error } = await supabase
       .from('parcels')
-      .select('id, total_amount')
+      .select('id')
       .eq('origin_station_id', stationId)
       .gte('created_at', from)
       .lte('created_at', to)
@@ -81,10 +80,8 @@ export default function SmsFeesReport() {
 
     if (!error && data) {
       setOperationCount(data.length)
-      setTotalRevenue(data.reduce((sum, p) => sum + (p.total_amount || 0), 0))
     } else {
       setOperationCount(0)
-      setTotalRevenue(0)
     }
     if (isCurrent()) setLoading(false)
   }, [stationId, period, refDate, beginRequest])
@@ -142,13 +139,7 @@ export default function SmsFeesReport() {
       ) : (
         <>
           {/* KPI Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <KpiCard
-              icon={<Banknote className="w-5 h-5 text-green-600" />}
-              iconBg="bg-green-100"
-              label="Recettes"
-              value={`${totalRevenue.toLocaleString('fr-FR')} FCFA`}
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <KpiCard
               icon={<Hash className="w-5 h-5 text-blue-600" />}
               iconBg="bg-blue-100"
@@ -185,16 +176,8 @@ export default function SmsFeesReport() {
                 </thead>
                 <tbody className="divide-y">
                   <tr>
-                    <td className="px-5 py-3 text-gray-700">Recettes totales</td>
-                    <td className="px-5 py-3 text-right font-medium text-gray-900">{totalRevenue.toLocaleString('fr-FR')} FCFA</td>
-                  </tr>
-                  <tr>
                     <td className="px-5 py-3 text-gray-700">Nombre d'operations courrier</td>
                     <td className="px-5 py-3 text-right font-medium text-gray-900">{operationCount}</td>
-                  </tr>
-                  <tr>
-                    <td className="px-5 py-3 text-gray-700">Cout unitaire SMS</td>
-                    <td className="px-5 py-3 text-right font-medium text-gray-900">{SMS_UNIT_COST.toLocaleString('fr-FR')} FCFA</td>
                   </tr>
                   <tr className="bg-blue-50">
                     <td className="px-5 py-3 text-blue-800 font-semibold">Total Frais SMS</td>
