@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Package, Search, RefreshCw, Eye, Printer, Filter, X, ArrowUpDown, ChevronLeft, ChevronRight, CreditCard as Edit2, Trash2, Save, Truck } from 'lucide-react'
+import { Package, Search, RefreshCw, Eye, Printer, Filter, X, ArrowUpDown, ChevronLeft, ChevronRight, CreditCard as Edit2, Trash2, Save, Truck, Calendar } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { format } from 'date-fns';
 import { safeFormat } from '@/utils/safeFormat';
@@ -23,6 +23,25 @@ const STATUS_CONFIG: Record<ParcelStatus, { label: string; color: string; bg: st
 const PAGE_SIZE = 20
 
 type SortField = 'registered_at' | 'parcel_code' | 'total_amount' | 'status'
+
+// Filtre par date d'enregistrement (09/12/2026)
+type DateFilter = 'all' | 'today' | 'week' | 'month' | 'custom'
+const DATE_LABELS: Record<DateFilter, string> = {
+  all: 'Toutes les dates', today: "Aujourd'hui", week: 'Cette semaine', month: 'Ce mois', custom: 'Personnalisé',
+}
+const ymd = (d: Date) => format(d, 'yyyy-MM-dd')
+/** Premier et dernier jour (« AAAA-MM-JJ », inclus) du filtre ; null : toutes les dates. */
+function dateBounds(f: DateFilter, from: string, to: string): [string, string] | null {
+  const now = new Date()
+  const t = ymd(now)
+  switch (f) {
+    case 'all': return null
+    case 'today': return [t, t]
+    case 'week': { const d = new Date(now); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return [ymd(d), t] }
+    case 'month': return [ymd(new Date(now.getFullYear(), now.getMonth(), 1)), t]
+    case 'custom': return from <= to ? [from, to] : [to, from]
+  }
+}
 type SortDir   = 'asc' | 'desc'
 
 interface Station { id: string; name: string; city_name: string }
@@ -80,6 +99,9 @@ export default function SuperviseurParcelsList() {
   const [page, setPage]           = useState(1)
   const [sortField, setSortField] = useState<SortField>('registered_at')
   const [sortDir, setSortDir]     = useState<SortDir>('desc')
+  const [dateFilter, setDateFilter] = useState<DateFilter>('all')
+  const [dateFrom, setDateFrom]     = useState(() => ymd(new Date()))
+  const [dateTo, setDateTo]         = useState(() => ymd(new Date()))
   const today = format(new Date(), 'dd/MM/yyyy', { locale: fr })
 
   const [stations, setStations] = useState<Station[]>([])
@@ -145,8 +167,17 @@ export default function SuperviseurParcelsList() {
     return () => document.removeEventListener('mousedown', handler)
   }, [])
 
+  // Filtre par date d'enregistrement : il s'applique aussi aux compteurs par statut
+  const bounds = dateBounds(dateFilter, dateFrom, dateTo)
+  const dated = !bounds ? parcels : parcels.filter(p => {
+    const at = p.registered_at ? Date.parse(p.registered_at) : NaN
+    if (!Number.isFinite(at)) return false
+    const d = ymd(new Date(at))
+    return d >= bounds[0] && d <= bounds[1]
+  })
+
   // Filter
-  const filtered = parcels.filter(p => {
+  const filtered = dated.filter(p => {
     const q = search.toLowerCase()
     const matchSearch = !q
       || p.parcel_code.toLowerCase().includes(q)
@@ -281,7 +312,7 @@ export default function SuperviseurParcelsList() {
   )
 
   const statusCounts: Partial<Record<ParcelStatus, number>> = {}
-  for (const p of parcels) {
+  for (const p of dated) {
     statusCounts[p.status] = (statusCounts[p.status] ?? 0) + 1
   }
 
@@ -321,7 +352,7 @@ export default function SuperviseurParcelsList() {
             borderColor: !statusFilter ? '#0B7439' : 'var(--border)',
           }}
         >
-          Tous ({parcels.length})
+          Tous ({dated.length})
         </button>
         {(Object.entries(STATUS_CONFIG) as [ParcelStatus, typeof STATUS_CONFIG[ParcelStatus]][]).map(([key, cfg]) =>
           (statusCounts[key] ?? 0) > 0 ? (
@@ -339,6 +370,50 @@ export default function SuperviseurParcelsList() {
               {cfg.label} ({statusCounts[key]})
             </button>
           ) : null
+        )}
+      </div>
+
+      {/* Filtre par date */}
+      <div className="flex items-center gap-1.5 flex-wrap">
+        <Calendar className="w-3.5 h-3.5 mr-0.5" style={{ color: 'var(--text-muted)' }} />
+        {(Object.keys(DATE_LABELS) as DateFilter[]).map(k => (
+          <button
+            key={k}
+            onClick={() => { setDateFilter(k); setPage(1) }}
+            className="px-2.5 py-1 rounded-md text-xs font-medium transition-colors"
+            style={{
+              backgroundColor: dateFilter === k ? '#0B7439' : 'var(--surface)',
+              color: dateFilter === k ? '#fff' : 'var(--text-secondary)',
+              border: '1px solid',
+              borderColor: dateFilter === k ? '#0B7439' : 'var(--border)',
+            }}
+          >
+            {DATE_LABELS[k]}
+          </button>
+        ))}
+        {dateFilter === 'custom' && (
+          <div className="flex items-center gap-1.5 text-xs ml-1" style={{ color: 'var(--text-secondary)' }}>
+            <span>Du</span>
+            <input
+              type="date"
+              aria-label="Du"
+              value={dateFrom}
+              max={dateTo}
+              onChange={e => { if (e.target.value) { setDateFrom(e.target.value); setPage(1) } }}
+              className="px-2 py-1 rounded-md text-xs"
+              style={{ border: '1px solid var(--border)', backgroundColor: 'var(--surface)', color: 'var(--text-primary)' }}
+            />
+            <span>au</span>
+            <input
+              type="date"
+              aria-label="Au"
+              value={dateTo}
+              min={dateFrom}
+              onChange={e => { if (e.target.value) { setDateTo(e.target.value); setPage(1) } }}
+              className="px-2 py-1 rounded-md text-xs"
+              style={{ border: '1px solid var(--border)', backgroundColor: 'var(--surface)', color: 'var(--text-primary)' }}
+            />
+          </div>
         )}
       </div>
 
@@ -385,7 +460,7 @@ export default function SuperviseurParcelsList() {
       </div>
 
       {/* Results count */}
-      {(search || statusFilter) && (
+      {(search || statusFilter || dateFilter !== 'all') && (
         <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
           {filtered.length} résultat{filtered.length !== 1 ? 's' : ''} trouvé{filtered.length !== 1 ? 's' : ''}
         </p>
