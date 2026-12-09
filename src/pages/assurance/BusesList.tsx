@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Search, Bus, ShieldCheck, ShieldAlert, ShieldX, Clock, Plus, Eye } from 'lucide-react'
+import { Search, Bus, ShieldCheck, ShieldAlert, ShieldX, Clock, Plus, Eye, Download } from 'lucide-react'
+import * as XLSX from 'xlsx'
 import toast from 'react-hot-toast'
 import {
   fetchBuses, fetchInsurances, fetchCompanies, effectiveStatus, daysUntil,
@@ -22,6 +23,19 @@ const STATE: Record<BusState, { label: string; bg: string; text: string; dot: st
   jamais:   { label: 'Jamais assuré',     bg: '#F3F4F6', text: '#4B5563', dot: '#9CA3AF' },
 }
 type Filter = 'all' | 'assures' | 'non_assures' | BusState
+// Échéance (09/12/2026) : déjà passée, ou dans les N jours qui viennent
+type DueFilter = 'all' | 'passee' | '7' | '15' | '30' | '60' | '90'
+const DUE_LABELS: Record<DueFilter, string> = {
+  all: 'Toutes les échéances', passee: 'Déjà expirée', '7': 'Dans 7 jours', '15': 'Dans 15 jours',
+  '30': 'Dans 30 jours', '60': 'Dans 60 jours', '90': 'Dans 90 jours',
+}
+// Ordre d'affichage fixé : les clés « 7 », « 15 »… seraient sinon rangées avant « all »
+const DUE_ORDER: DueFilter[] = ['all', 'passee', '7', '15', '30', '60', '90']
+type SortKey = 'etat' | 'echeance_proche' | 'echeance_loin' | 'immat' | 'societe'
+const SORT_LABELS: Record<SortKey, string> = {
+  etat: 'À assurer d\'abord', echeance_proche: 'Échéance la plus proche', echeance_loin: 'Échéance la plus lointaine',
+  immat: 'Immatriculation', societe: 'Société',
+}
 const inputCls = 'px-3 py-2 rounded-xl border border-[#D1DDD5] text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#0B7439]/30'
 const plate = (v: string | null | undefined) => (v ?? '').replace(/[\s-]/g, '').toUpperCase()
 
@@ -35,6 +49,8 @@ export default function BusesList() {
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
   const [companyId, setCompanyId] = useState('all')
+  const [due, setDue] = useState<DueFilter>('all')
+  const [sortKey, setSortKey] = useState<SortKey>('etat')
 
   useEffect(() => {
     (async () => {
@@ -80,14 +96,56 @@ export default function BusesList() {
       if (filter === 'assures' && !(r.state === 'assure' || r.state === 'echeance')) return false
       if (filter === 'non_assures' && !(r.state === 'expire' || r.state === 'jamais')) return false
       if (filter !== 'all' && filter !== 'assures' && filter !== 'non_assures' && r.state !== filter) return false
+      if (due !== 'all') {
+        // Un car jamais assuré n'a pas d'échéance : il ne sort que sur « Toutes les échéances »
+        if (!r.insurance) return false
+        const left = daysUntil(r.insurance.expiry_date)
+        if (due === 'passee' ? left >= 0 : left < 0 || left > Number(due)) return false
+      }
       if (q && !`${r.bus.registration_number} ${r.bus.brand ?? ''} ${r.bus.model ?? ''} ${r.company} ${r.insurance?.assureur ?? ''}`.toLowerCase().includes(q)) return false
       return true
     }).sort((a, b) => {
-      // Les cars à assurer d'abord, puis les échéances proches
-      const order: Record<BusState, number> = { jamais: 0, expire: 1, echeance: 2, assure: 3 }
-      return order[a.state] - order[b.state] || a.bus.registration_number.localeCompare(b.bus.registration_number)
+      const byPlate = a.bus.registration_number.localeCompare(b.bus.registration_number)
+      // Sans assurance : toujours en fin de liste quand on trie par échéance
+      const exp = (r: Row, none: string) => r.insurance?.expiry_date ?? none
+      switch (sortKey) {
+        case 'echeance_proche': return exp(a, '9999').localeCompare(exp(b, '9999')) || byPlate
+        case 'echeance_loin': return exp(b, '0000').localeCompare(exp(a, '0000')) || byPlate
+        case 'immat': return byPlate
+        case 'societe': return a.company.localeCompare(b.company) || byPlate
+        default: {
+          // Les cars à assurer d'abord, puis les échéances proches
+          const order: Record<BusState, number> = { jamais: 0, expire: 1, echeance: 2, assure: 3 }
+          return order[a.state] - order[b.state] || exp(a, '9999').localeCompare(exp(b, '9999')) || byPlate
+        }
+      }
     })
-  }, [rows, search, filter, companyId])
+  }, [rows, search, filter, companyId, due, sortKey])
+
+  // Excel : exactement la liste affichée (filtres et tri compris)
+  const exportExcel = () => {
+    const today = new Date()
+    const data = filtered.map(r => {
+      const left = r.insurance ? daysUntil(r.insurance.expiry_date) : null
+      return {
+        'Immatriculation': r.bus.registration_number,
+        'Marque / modèle': [r.bus.brand, r.bus.model].filter(Boolean).join(' '),
+        'Société': r.company,
+        'Assureur': r.insurance?.assureur ?? '',
+        'N° de police': r.insurance?.policy_number ?? '',
+        "Date d'effet": r.insurance ? new Date(r.insurance.effect_date).toLocaleDateString('fr-FR') : '',
+        "Date d'échéance": r.insurance ? new Date(r.insurance.expiry_date).toLocaleDateString('fr-FR') : '',
+        'Jours restants': left ?? '',
+        'Montant (FCFA)': r.insurance ? Number(r.insurance.amount ?? 0) : '',
+        'Assurance': STATE[r.state].label,
+      }
+    })
+    const ws = XLSX.utils.json_to_sheet(data)
+    ws['!cols'] = [{ wch: 16 }, { wch: 22 }, { wch: 18 }, { wch: 20 }, { wch: 16 }, { wch: 13 }, { wch: 14 }, { wch: 13 }, { wch: 15 }, { wch: 18 }]
+    const wb = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(wb, ws, 'Bus et assurances')
+    XLSX.writeFile(wb, `bus_assurances_${today.toISOString().slice(0, 10)}.xlsx`)
+  }
 
   const kpi = (label: string, value: number, icon: JSX.Element, color: string, f: Filter) => (
     <button onClick={() => setFilter(filter === f ? 'all' : f)}
@@ -102,9 +160,15 @@ export default function BusesList() {
 
   return (
     <div className="space-y-6 p-6">
-      <div>
-        <h1 className="text-2xl font-bold text-[#1A2E22]">Bus</h1>
-        <p className="text-sm text-[#6B7280] mt-1">Tous les cars de la flotte, assurés ou non — cliquez sur « Assurer » pour un car non assuré</p>
+      <div className="flex items-center justify-between flex-wrap gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-[#1A2E22]">Bus</h1>
+          <p className="text-sm text-[#6B7280] mt-1">Tous les cars de la flotte, assurés ou non — cliquez sur « Assurer » pour un car non assuré</p>
+        </div>
+        <button onClick={exportExcel} disabled={loading || filtered.length === 0}
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-[#0B7439] text-[#0B7439] bg-white text-sm font-semibold hover:bg-[#F0F7F2] disabled:opacity-50">
+          <Download className="w-4 h-4" /> Excel ({filtered.length} car{filtered.length > 1 ? 's' : ''})
+        </button>
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -127,9 +191,15 @@ export default function BusesList() {
           <option value="expire">Assurance expirée</option>
           <option value="jamais">Jamais assurés</option>
         </select>
+        <select value={due} onChange={e => setDue(e.target.value as DueFilter)} className={inputCls} aria-label="Échéance">
+          {DUE_ORDER.map(k => <option key={k} value={k}>{DUE_LABELS[k]}</option>)}
+        </select>
         <select value={companyId} onChange={e => setCompanyId(e.target.value)} className={inputCls}>
           <option value="all">Toutes les sociétés</option>
           {companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </select>
+        <select value={sortKey} onChange={e => setSortKey(e.target.value as SortKey)} className={inputCls} aria-label="Trier par">
+          {(Object.keys(SORT_LABELS) as SortKey[]).map(k => <option key={k} value={k}>Trier : {SORT_LABELS[k]}</option>)}
         </select>
       </div>
 
