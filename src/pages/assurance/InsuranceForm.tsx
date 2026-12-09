@@ -59,6 +59,8 @@ export default function InsuranceForm() {
   const { id } = useParams<{ id: string }>()
   const [searchParams] = useSearchParams()
   const isEdit = Boolean(id)
+  // Ouvert depuis la page « Bus » (09/12/2026) : on y revient après l'enregistrement ou l'annulation
+  const backTo = searchParams.get('from') === 'bus' ? '/assurance/bus' : '/assurance/insurances'
 
   const [buses, setBuses] = useState<InsuranceBus[]>([])
   const [companies, setCompanies] = useState<InsuranceCompany[]>([])
@@ -215,7 +217,7 @@ export default function InsuranceForm() {
         await createInsurance(form)
         toast.success('Assurance enregistrée')
       }
-      navigate('/assurance/insurances')
+      navigate(backTo)
     } catch (err) {
       console.error(err)
       toast.error("Échec de l'enregistrement")
@@ -236,7 +238,7 @@ export default function InsuranceForm() {
     <div className="max-w-4xl mx-auto p-6 space-y-6">
       <div className="flex items-center gap-3">
         <button
-          onClick={() => navigate('/assurance/insurances')}
+          onClick={() => navigate(backTo)}
           className="p-2 rounded-xl border border-[#E2EAE5] bg-white hover:bg-[#F8FAF8] transition-colors"
         >
           <ArrowLeft className="w-5 h-5 text-[#4A6B55]" />
@@ -475,7 +477,7 @@ export default function InsuranceForm() {
         <div className="flex justify-end gap-3">
           <button
             type="button"
-            onClick={() => navigate('/assurance/insurances')}
+            onClick={() => navigate(backTo)}
             className="px-5 py-2.5 rounded-xl bg-white border border-[#E2EAE5] text-[#4A6B55] text-sm font-medium hover:bg-[#F8FAF8] transition-colors"
           >
             Annuler

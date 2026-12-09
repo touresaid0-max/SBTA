@@ -228,6 +228,7 @@ const AssuranceInsuranceForm = lazyPage(() => import('./pages/assurance/Insuranc
 const AssuranceReports = lazyPage(() => import('./pages/assurance/Reports'));
 const AssuranceInsurersList = lazyPage(() => import('./pages/assurance/InsurersList'));
 const AssuranceInsurerForm = lazyPage(() => import('./pages/assurance/InsurerForm'));
+const AssuranceBusesList = lazyPage(() => import('./pages/assurance/BusesList'));
 const LogistiqueDashboard = lazyPage(() => import('./pages/logistique/Dashboard'));
 const LogistiqueVehiclesList = lazyPage(() => import('./pages/logistique/VehiclesList'));
 const FleetLines = lazyPage(() => import('./pages/shared/FleetLines'));
@@ -555,6 +556,7 @@ function App() {
 
             <Route path="assurance/dashboard"          element={<ProtectedRoute roles={['responsable_assurance', 'admin']}><AssuranceDashboard /></ProtectedRoute>} />
             <Route path="assurance/insurances"         element={<ProtectedRoute roles={['responsable_assurance', 'admin']}><AssuranceInsurancesList /></ProtectedRoute>} />
+            <Route path="assurance/bus"                element={<ProtectedRoute roles={['responsable_assurance', 'admin']}><AssuranceBusesList /></ProtectedRoute>} />
             <Route path="assurance/insurances/new"     element={<ProtectedRoute roles={['responsable_assurance', 'admin']}><AssuranceInsuranceForm /></ProtectedRoute>} />
             <Route path="assurance/insurances/:id/edit" element={<ProtectedRoute roles={['responsable_assurance', 'admin']}><AssuranceInsuranceForm /></ProtectedRoute>} />
             <Route path="assurance/insurers"           element={<ProtectedRoute roles={['responsable_assurance', 'admin']}><AssuranceInsurersList /></ProtectedRoute>} />

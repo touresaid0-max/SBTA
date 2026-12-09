@@ -358,6 +358,7 @@ const SIDEBAR_MENUS: Record<UserRole, NavEntry[]> = {
   responsable_assurance: [
     { label: 'Tableau de bord', path: '/assurance/dashboard',  icon: <LayoutDashboard className="w-5 h-5" /> },
     { label: 'Assurances',      path: '/assurance/insurances', icon: <Shield className="w-5 h-5" /> },
+    { label: 'Bus',             path: '/assurance/bus',        icon: <Bus className="w-5 h-5" /> },
     { label: 'Assureurs',       path: '/assurance/insurers',   icon: <Building2 className="w-5 h-5" /> },
     { label: 'Rapports',        path: '/assurance/reports',    icon: <FileText className="w-5 h-5" /> },
   ],
