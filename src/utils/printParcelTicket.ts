@@ -322,7 +322,7 @@ ${copies.map(copyNum => `
   </div>
 
   <div class="station-row">
-    <span class="station-name">GARE : ${escHtml(data.agency_name)}</span>
+    <span class="station-name">GARE : ${escHtml(stationPlace(data.agency_name) || data.agency_name)}</span>
     <span class="station-date">${escHtml(data.print_date)}</span>
   </div>
 
