@@ -122,6 +122,10 @@ export interface SessionRecord {
   station_name: string;
   login_at: string;
   offline: boolean;
+  /** Kept for the offline login (11/12/2026): the agent's screens need them without network */
+  phone?: string | null;
+  station_phone?: string | null;
+  colis_direction?: string[] | null;
   /** @deprecated Unsalted SHA-256 of earlier versions: never read, erased when found (audit M8). */
   password_hash?: string;
 }

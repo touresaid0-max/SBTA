@@ -48,76 +48,7 @@ export async function login(email: string, password: string): Promise<CourrierLo
   if (online) {
     try {
       await useAuthStore.getState().login(email, password);
-      const user = useAuthStore.getState().user;
-
-      if (!user) {
-        return { success: false, error: 'Profil introuvable. Contactez votre administrateur.' };
-      }
-
-      // Resolve station_id from station_agents junction
-      let stationId = user.station_id ?? '';
-      let stationName = 'Gare';
-
-      if (!stationId) {
-        try {
-          const { data: agentRow } = await supabase
-            .from('station_agents')
-            .select('station_id, station:stations!inner(id, name)')
-            .eq('agent_id', user.id)
-            .eq('is_primary', true)
-            .maybeSingle();
-
-          if (agentRow) {
-            const station = agentRow.station as { id?: string; name?: string } | null;
-            if (station?.id) {
-              stationId = station.id;
-              stationName = station.name ?? stationName;
-            }
-          }
-        } catch {
-          // non-critical
-        }
-      } else {
-        try {
-          const { data: station } = await supabase
-            .from('stations')
-            .select('name')
-            .eq('id', stationId)
-            .maybeSingle();
-          if (station?.name) stationName = station.name;
-        } catch {
-          // non-critical
-        }
-      }
-
-      const session: SessionRecord = {
-        id: uuidV4(),
-        user_id: user.id,
-        email: user.email,
-        full_name: user.full_name ?? `${user.first_name} ${user.last_name}`,
-        role: user.role,
-        station_id: stationId,
-        station_name: stationName,
-        login_at: new Date().toISOString(),
-        offline: false,
-      };
-
-      await db.session.clear();
-      await db.session.put(session);
-
-      if (!session.station_id) {
-        await db.session.delete(session.id);
-        return { success: false, error: 'Aucune gare assignée à ce compte.' };
-      }
-
-      // Allow this account to sign in again on this device without network
-      try {
-        const { id: _id, login_at: _at, offline: _off, ...stored } = session;
-        void _id; void _at; void _off;
-        await credentials.save(email, password, stored);
-      } catch { /* offline login unavailable */ }
-
-      return { success: true, session };
+      return await rememberCourrierLogin(email, password);
     } catch (err: any) {
       // No answer from the server: check the login saved on this device instead
       if (isNetworkError(err)) return offlineLogin(email, password);
@@ -128,6 +59,129 @@ export async function login(email: string, password: string): Promise<CourrierLo
   }
 
   return offlineLogin(email, password);
+}
+
+/**
+ * After an online login (page de connexion, 11/12/2026): the courrier session of this device and
+ * the login kept for 30 days, so that the agent can sign in again on this device without network.
+ */
+export async function rememberCourrierLogin(email: string, password: string): Promise<CourrierLoginResult> {
+  const user = useAuthStore.getState().user;
+
+  if (!user) {
+    return { success: false, error: 'Profil introuvable. Contactez votre administrateur.' };
+  }
+
+  // Resolve station_id from station_agents junction
+  let stationId = user.station_id ?? '';
+  let stationName = 'Gare';
+
+  if (!stationId) {
+    try {
+      const { data: agentRow } = await supabase
+        .from('station_agents')
+        .select('station_id, station:stations!inner(id, name)')
+        .eq('agent_id', user.id)
+        .eq('is_primary', true)
+        .maybeSingle();
+
+      if (agentRow) {
+        const station = agentRow.station as { id?: string; name?: string } | null;
+        if (station?.id) {
+          stationId = station.id;
+          stationName = station.name ?? stationName;
+        }
+      }
+    } catch {
+      // non-critical
+    }
+  } else {
+    try {
+      const { data: station } = await supabase
+        .from('stations')
+        .select('name')
+        .eq('id', stationId)
+        .maybeSingle();
+      if (station?.name) stationName = station.name;
+    } catch {
+      // non-critical
+    }
+  }
+
+  const session: SessionRecord = {
+    id: uuidV4(),
+    user_id: user.id,
+    email: user.email,
+    full_name: user.full_name ?? `${user.first_name} ${user.last_name}`,
+    role: user.role,
+    station_id: stationId,
+    station_name: stationName,
+    login_at: new Date().toISOString(),
+    offline: false,
+    phone: user.phone ?? null,
+    station_phone: user.station_phone ?? null,
+    colis_direction: user.colis_direction ?? null,
+  };
+
+  await db.session.clear();
+  await db.session.put(session);
+
+  if (!session.station_id) {
+    await db.session.delete(session.id);
+    return { success: false, error: 'Aucune gare assignée à ce compte.' };
+  }
+
+  // Allow this account to sign in again on this device without network
+  try {
+    const { id: _id, login_at: _at, offline: _off, ...stored } = session;
+    void _id; void _at; void _off;
+    await credentials.save(email, password, stored);
+  } catch { /* offline login unavailable */ }
+
+  return { success: true, session };
+}
+
+/**
+ * Login without network from the page de connexion (11/12/2026): the login kept on this device
+ * (30 days after the last online login), then the agent's profile restored for the screens.
+ */
+export async function loginCourrierOffline(email: string, password: string): Promise<CourrierLoginResult> {
+  const result = await offlineLogin(email, password);
+  if (result.success && result.session) await restoreAuthUser(result.session);
+  return result;
+}
+
+/** The agent's profile for the screens (route guard, station), from the login kept on the device. */
+async function restoreAuthUser(s: SessionRecord): Promise<void> {
+  // A server session of another account kept in this browser: removed on this device only
+  try {
+    const { data: { session: sb } } = await supabase.auth.getSession();
+    if (sb?.user && sb.user.id !== s.user_id) await supabase.auth.signOut({ scope: 'local' });
+  } catch { /* nothing kept */ }
+  const prev = useAuthStore.getState().user;
+  const base = (prev && prev.id === s.user_id ? prev : {}) as Record<string, unknown>;
+  useAuthStore.setState({
+    user: {
+      ...base,
+      id: s.user_id,
+      email: s.email,
+      full_name: s.full_name,
+      role: s.role,
+      station_id: s.station_id,
+      station_name: s.station_name,
+      phone: s.phone ?? (base.phone as string | undefined) ?? undefined,
+      station_phone: s.station_phone ?? (base.station_phone as string | null | undefined) ?? null,
+      colis_direction: s.colis_direction ?? (base.colis_direction as string[] | null | undefined) ?? null,
+      permissions: (base.permissions as string[] | undefined) ?? [],
+    } as never,
+    isAuthenticated: true,
+    initialized: true,
+  });
+}
+
+/** Password refused online (changed or wrong): it no longer opens the offline session either. */
+export function forgetCourrierLogin(email: string): void {
+  try { credentials.forget(email); } catch { /* nothing kept */ }
 }
 
 async function offlineLogin(email: string, password: string): Promise<CourrierLoginResult> {

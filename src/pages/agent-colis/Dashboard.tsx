@@ -248,17 +248,13 @@ export default function AgentColisDashboard() {
       }
       prevIncomingIds.current = new Set(inc.map(p => p.id))
     } catch {
-      // If online fetch fails, try local fallback
-      if (courrierIsOnline()) {
-        try {
-          const localParcels = await getAllLocalParcels()
-          const parcels = localParcels.map(parcelRecordToParcel)
-          setOutgoing(parcels.filter(p => p.origin_station_id === stationId && isOutgoingInPeriod(p, period, customRange)))
-          setIncoming(parcels.filter(p => p.destination_station_id === stationId && isIncomingInPeriod(p, period, customRange)))
-        } catch {
-          toast.error('Erreur chargement courriers')
-        }
-      } else {
+      // Online fetch failed (also when the connection dropped meanwhile): the parcels kept on the device
+      try {
+        const localParcels = await getAllLocalParcels()
+        const parcels = localParcels.map(parcelRecordToParcel)
+        setOutgoing(parcels.filter(p => p.origin_station_id === stationId && isOutgoingInPeriod(p, period, customRange)))
+        setIncoming(parcels.filter(p => p.destination_station_id === stationId && isIncomingInPeriod(p, period, customRange)))
+      } catch {
         toast.error('Erreur chargement courriers')
       }
     } finally {
