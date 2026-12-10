@@ -4,6 +4,7 @@ import { supabase } from '../../services/supabase';
 import toast from 'react-hot-toast';
 import Pagination from '../../components/pos/Pagination';
 import { usePagination } from '../../hooks/usePagination';
+import CourierDestinationsEditor, { loadCounterCourierDestinations, saveCounterCourierDestinations, type CourierDestinationOverrides } from '../../components/admin/CourierDestinationsEditor';
 
 interface Counter {
   id: string;
@@ -56,6 +57,8 @@ export default function Counters() {
   const [search, setSearch] = useState('');
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  // Courier destinations of the guichet (11/12/2026), like the agents' ones; null: not read
+  const [courierOverrides, setCourierOverrides] = useState<CourierDestinationOverrides | null>({});
 
   const [formData, setFormData] = useState({
     counter_number: '',
@@ -186,6 +189,7 @@ export default function Counters() {
         manager_id: stationChefs.length > 1 ? (formData.manager_id || null) : null
       };
 
+      let counterId = editingId;
       if (editingId) {
         const { error } = await supabase
           .from('counters')
@@ -193,15 +197,25 @@ export default function Counters() {
           .eq('id', editingId);
 
         if (error) throw error;
-        toast.success('Guichet mis à jour');
       } else {
-        const { error } = await supabase
+        const { data, error } = await supabase
           .from('counters')
-          .insert([dataToSubmit]);
+          .insert([dataToSubmit])
+          .select('id')
+          .single();
 
         if (error) throw error;
-        toast.success('Guichet créé');
+        counterId = (data as { id: string } | null)?.id ?? null;
       }
+      // Courier destinations of the guichet (only when they could be read: never erased by mistake)
+      if (counterId && formData.courrier_enabled && courierOverrides) {
+        try {
+          await saveCounterCourierDestinations(counterId, courierOverrides);
+        } catch {
+          toast.error('Guichet enregistré, mais ses destinations courrier n\'ont pas pu l\'être');
+        }
+      }
+      toast.success(editingId ? 'Guichet mis à jour' : 'Guichet créé');
 
       setShowForm(false);
       setEditingId(null);
@@ -223,6 +237,10 @@ export default function Counters() {
     });
     loadStationChefs(counter.station_id);
     setEditingId(counter.id);
+    setCourierOverrides(null);
+    loadCounterCourierDestinations(counter.id)
+      .then(setCourierOverrides)
+      .catch(() => { setCourierOverrides(null); toast.error('Destinations courrier du guichet non lues'); });
     setShowForm(true);
   };
 
@@ -255,6 +273,7 @@ export default function Counters() {
     setStationChefs([]);
     setStationSearch('');
     setStationOpen(false);
+    setCourierOverrides({});
   };
 
   const filtered = counters.filter((c) => {
@@ -482,6 +501,20 @@ export default function Counters() {
                   />
                   <label htmlFor="courrier_enabled" className="font-medium">COURRIER</label>
                 </div>
+
+                {formData.courrier_enabled && formData.station_id && (
+                  courierOverrides ? (
+                    <CourierDestinationsEditor
+                      stationId={formData.station_id}
+                      counterId={editingId}
+                      stations={stations.map(s => ({ id: s.id, name: s.name, city_name: (s as { cities?: { name?: string } | null }).cities?.name }))}
+                      overrides={courierOverrides}
+                      onChange={setCourierOverrides}
+                    />
+                  ) : (
+                    <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Chargement des destinations courrier…</p>
+                  )
+                )}
 
                 <div className="flex items-center gap-2">
                   <input
