@@ -37,6 +37,7 @@ import { CourrierOfflineBanner } from '@/components/parcel/CourrierOfflineBanner
 import { CourrierSyncQueueModal } from '@/components/parcel/CourrierSyncQueueModal'
 import { trustedNow, trustedNowIso } from '@/services/offline/deviceClock'
 import { parcelRevenue } from '@/utils/parcelRevenue'
+import { stationPlace } from '@/utils/stationPlace'
 import { ensureParcelPost, stationNameOfCode } from '@/services/courrier/parcelCodeGenerator'
 
 // A bordereau group = all parcels sharing the same bus + destination
@@ -58,6 +59,16 @@ const STATUS_CONFIG: Record<ParcelStatus, { label: string; color: string; bg: st
   livre:         { label: 'Retiré',        color: '#059669', bg: '#D1FAE5' },
   retourne:      { label: 'Retourné',      color: '#92400E', bg: '#FEF3C7' },
   perdu:         { label: 'Perdu',         color: '#AF3029', bg: '#f8d7d5' },
+}
+
+/**
+ * Destination shown for an outgoing parcel (11/12/2026): the place of the arrival station
+ * (stationPlace: ADJAME-BOUAKE → ADJAME), instead of its city, which was « ABIDJAN » for every
+ * station of Abidjan. The city when the station is not known.
+ */
+function destinationOf(p: Parcel): string {
+  const station = ((p as any).dest_station?.name ?? p.destination_station_name ?? '').trim()
+  return station ? stationPlace(station) : (p.recipient_city?.trim().toUpperCase() || '')
 }
 
 const PERIOD_LABELS: Record<ParcelPeriod, string> = {
@@ -507,7 +518,7 @@ export default function AgentColisDashboard() {
     const map = new Map<string, Parcel[]>()
     for (const p of displayList) {
       const dest = tab === 'sortants'
-        ? (p.recipient_city?.trim() || 'DESTINATION INCONNUE')
+        ? (destinationOf(p) || 'DESTINATION INCONNUE')
         : ((p as any).origin_station?.name?.trim() || 'ORIGINE INCONNUE')
       if (!map.has(dest)) map.set(dest, [])
       map.get(dest)!.push(p)
@@ -752,7 +763,7 @@ export default function AgentColisDashboard() {
       const schedId  = p.schedule_id ?? ''
       const busId    = (p as any).bus_id ?? ''
       const driverId = (p as any).driver_id ?? ''
-      const dest     = p.recipient_city?.trim() || 'DESTINATION INCONNUE'
+      const dest     = destinationOf(p) || 'DESTINATION INCONNUE'
       const groupKey = schedId || busId || ''
       const key      = `${groupKey}||${dest}`
 
@@ -1356,7 +1367,7 @@ export default function AgentColisDashboard() {
                         </p>
                         <p className="text-xs truncate" style={{ color: 'var(--text-muted)' }}>
                           {tab === 'sortants'
-                            ? parcel.recipient_city
+                            ? destinationOf(parcel)
                             : (parcel as any).origin_station?.name ?? '—'}
                         </p>
                       </div>
@@ -1448,7 +1459,7 @@ export default function AgentColisDashboard() {
                           {tab === 'sortants' ? parcel.recipient_name : parcel.sender_name}
                         </td>
                         <td className="px-4 py-3" style={{ color: 'var(--text-secondary)' }}>
-                          {tab === 'sortants' ? parcel.recipient_city : (parcel as any).origin_station?.name ?? '—'}
+                          {tab === 'sortants' ? destinationOf(parcel) || '—' : (parcel as any).origin_station?.name ?? '—'}
                         </td>
                         <td className="px-4 py-3 font-medium" style={{ color: 'var(--text-primary)' }}>
                           {parcelRevenue(parcel).toLocaleString('fr-CI')} F
