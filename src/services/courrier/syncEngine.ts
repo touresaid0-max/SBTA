@@ -561,22 +561,24 @@ async function executeInsert(store: StoreName, record: Record<string, unknown>):
   } else if (store === 'tracking_events') {
     // Tracking events are normally created by the DB trigger on parcel status change.
     // We only insert them directly for manual notes. The trigger handles status-change events.
-    const p = record;
-    const payload: Record<string, unknown> = {
-      id: p.id,
-      parcel_id: p.parcel_id,
-      event_type: p.event_type,
-      description: p.description ?? null,
-      location: p.location ?? null,
-      station_id: p.station_id ?? null,
-      performed_by: p.performed_by ?? null,
-      performer_name: p.performer_name ?? null,
-      event_at: p.event_at ?? trustedNowIso(),
-      metadata: p.metadata ?? {},
-    };
-    const { error } = await supabase.from(table).upsert(payload);
+    const { error } = await supabase.from(table).upsert(mapTrackingInsert(record));
     if (error) throw error;
   }
+}
+
+function mapTrackingInsert(p: Record<string, unknown>): Record<string, unknown> {
+  return {
+    id: p.id,
+    parcel_id: p.parcel_id,
+    event_type: p.event_type,
+    description: p.description ?? null,
+    location: p.location ?? null,
+    station_id: p.station_id ?? null,
+    performed_by: p.performed_by ?? null,
+    performer_name: p.performer_name ?? null,
+    event_at: p.event_at ?? trustedNowIso(),
+    metadata: p.metadata ?? {},
+  };
 }
 
 /**
@@ -641,6 +643,77 @@ export interface FlushConflict {
 // (queueRules): longer and longer waits, refusals by the server no longer sent by themselves.
 export { nextRetryAt };
 
+// ── Long queues (a whole day of parcels registered without network), as the guichet (11/12/2026) ──
+// The queue was sent one operation at a time, in the order made: parcel 1, its tracking, its SMS
+// (a gap of 1.2 s and the SMS service's answer), parcel 2… The parcels reached the server
+// slowly, each one behind the SMS of the one before. Now:
+// - the parcels first, then the other changes (tracking, statuses, withdrawals) in the order
+//   made, then the photos, then the SMS: the parcels no longer wait for the SMS;
+// - consecutive parcels (and consecutive tracking lines) go in batches, one request each; the size
+//   adapts to the server (25 to start, doubled when quick, halved when slow); a batch refused as a
+//   whole is sent again one by one, so that the others still go;
+// - every operation of the device is sent, also those of an agent who worked before on it (each
+//   keeps its author), when the account logged in on the server is of the device's station.
+//   They used to wait for their author's next online login on this device.
+const BATCH_MAX = 100;
+const BATCH_MIN = 5;
+const BATCH_QUICK_MS = 2_000;
+const BATCH_SLOW_MS = 5_000;
+let batchSize = 25;
+
+function adaptBatchSize(size: number, ms: number): number {
+  if (ms > BATCH_SLOW_MS) return Math.max(BATCH_MIN, Math.floor(size / 2));
+  if (ms < BATCH_QUICK_MS) return Math.min(BATCH_MAX, size * 2);
+  return size;
+}
+
+/** Order of sending: parcels, then other changes, then photos, then SMS (queue order within). */
+function sendRank(item: SyncQueueItem): number {
+  if (item.entity === 'parcels' && item.op === 'insert') return 0;
+  if (item.entity === PHOTO_ENTITY) return 2;
+  if (item.entity === SMS_ENTITY) return 3;
+  return 1;
+}
+
+function isBatchable(item: SyncQueueItem | undefined): item is SyncQueueItem {
+  return !!item?.id && item.op === 'insert' && (item.entity === 'parcels' || item.entity === 'tracking_events');
+}
+
+/** Rows of a batch already on the server (a batch not waited for may be saved): null when unknown. */
+async function idsOnServer(table: string, ids: string[]): Promise<Set<string> | null> {
+  try {
+    const { data, error } = await supabase.from(table).select('id').in('id', ids);
+    if (error) return null;
+    return new Set((data ?? []).map((r: { id: string }) => r.id));
+  } catch {
+    return null;
+  }
+}
+
+const accountStationCache = new Map<string, string | null>();
+
+/** The account of the server session works at the device's station (users.station_id or its counter). */
+async function serverAccountOfDeviceStation(serverUserId: string): Promise<boolean> {
+  try {
+    const deviceStation = (await db.session.toArray())[0]?.station_id
+      || (await posDb.session.toArray().catch(() => []))[0]?.station_id;
+    if (!deviceStation) return false;
+    if (!accountStationCache.has(serverUserId)) {
+      const { data, error } = await supabase.from('users').select('station_id').eq('id', serverUserId).maybeSingle();
+      if (error) return false;
+      let station = (data as { station_id?: string | null } | null)?.station_id ?? null;
+      if (station !== deviceStation) {
+        const { data: counters } = await supabase.from('counters').select('station_id').eq('assigned_user_id', serverUserId);
+        if ((counters ?? []).some((c: { station_id?: string | null }) => c.station_id === deviceStation)) station = deviceStation;
+      }
+      accountStationCache.set(serverUserId, station);
+    }
+    return accountStationCache.get(serverUserId) === deviceStation;
+  } catch {
+    return false;
+  }
+}
+
 let flushing = false;
 let lastSmsAt = 0;
 
@@ -656,12 +729,90 @@ export async function flushSyncQueue(): Promise<FlushResult> {
 
   try {
     const serverUserId = await serverSessionUserId();
-    const pending = (await db.sync_queue.where('status').anyOf(NOT_SENT_STATUSES).toArray())
-      .filter(isWaitingToSend)
-      .filter(item => sentBy(item, serverUserId));
+    const waiting = (await db.sync_queue.where('status').anyOf(NOT_SENT_STATUSES).toArray())
+      .filter(isWaitingToSend);
+    // Every operation of the device when the server account is of the device's station (each keeps
+    // its author); otherwise, as before, only those of the server account
+    const deviceUserId = await currentAuthorId();
+    const sameAccount = !serverUserId || !deviceUserId || deviceUserId === serverUserId
+      || await serverAccountOfDeviceStation(serverUserId);
+    const pending = sameAccount ? waiting : waiting.filter(item => sentBy(item, serverUserId));
     pending.sort(byQueueOrder);
+    pending.sort((a, b) => sendRank(a) - sendRank(b));
 
-    for (const listed of pending) {
+    // After a batch refused as a whole, its operations go one by one up to this position
+    let oneByOneUntil = 0;
+    for (let index = 0; index < pending.length;) {
+      const listed = pending[index];
+
+      // Consecutive parcels (or tracking lines): one request for a batch (size adapted to the server)
+      if (index >= oneByOneUntil && isBatchable(listed)) {
+        const batch: SyncQueueItem[] = [listed];
+        while (batch.length < batchSize) {
+          const next = pending[index + batch.length];
+          if (!isBatchable(next) || next.entity !== listed.entity) break;
+          batch.push(next);
+        }
+        if (batch.length > 1) {
+          const ids = batch.map(b => b.id!);
+          // Read again: an earlier send of this run may have changed them (new parcel code)
+          const fresh = (await db.sync_queue.bulkGet(ids)).filter((i): i is SyncQueueItem => !!i?.id && NOT_SENT_STATUSES.includes(i.status));
+          if (fresh.length !== batch.length) { oneByOneUntil = index + batch.length; continue; }
+          await db.sync_queue.where(':id').anyOf(ids).modify(i => {
+            i.status = 'syncing';
+            i.tries = (i.tries ?? 0) + 1;
+            i.sending_since = nowIso();
+          });
+          const table = TABLE_MAP[listed.entity as StoreName];
+          const rows = fresh.map(b => {
+            if (b.entity !== 'parcels') return mapTrackingInsert(b.payload);
+            const row = mapParcelInsert(b.payload);
+            if (!row.registered_by && (b.user_id || serverUserId)) row.registered_by = b.user_id || serverUserId;
+            return row;
+          });
+          const started = Date.now();
+          let error: { code?: string; message?: string } | null = null;
+          try {
+            ({ error } = await supabase.from(table).upsert(rows));
+          } catch (err) {
+            error = (err as { message?: string }) ?? { message: 'Erreur réseau' };
+          }
+          if (!error) {
+            batchSize = adaptBatchSize(batch.length, Date.now() - started);
+            await db.sync_queue.bulkDelete(ids);
+            processed += batch.length;
+            succeeded += batch.length;
+            index += batch.length;
+            continue;
+          }
+          // Batch refused: the rows the server has anyway leave the queue, the others go one by one
+          const onServer = await idsOnServer(table, fresh.map(b => String(b.payload.id ?? '')));
+          if (onServer === null) {
+            await db.sync_queue.where(':id').anyOf(ids).modify(i => {
+              i.status = 'error';
+              i.last_error = error?.message ?? 'Erreur réseau';
+            });
+            failed += batch.length;
+            break;
+          }
+          const arrived = fresh.filter(b => onServer.has(String(b.payload.id ?? '')));
+          if (arrived.length > 0) {
+            await db.sync_queue.bulkDelete(arrived.map(b => b.id!));
+            processed += arrived.length;
+            succeeded += arrived.length;
+          }
+          const rest = fresh.filter(b => !onServer.has(String(b.payload.id ?? '')));
+          if (rest.length > 0) {
+            await db.sync_queue.where(':id').anyOf(rest.map(b => b.id!)).modify(i => { i.status = 'pending'; i.sending_since = undefined; });
+          }
+          pending.splice(index, batch.length, ...rest);
+          if (!isPermanentError(error)) batchSize = Math.max(BATCH_MIN, Math.floor(batchSize / 2));
+          oneByOneUntil = index + rest.length;
+          continue;
+        }
+      }
+
+      index++;
       if (!listed.id) continue;
       // Read again: an earlier send of this run may have changed it (new parcel code in its SMS)
       const item = await db.sync_queue.get(listed.id);
