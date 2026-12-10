@@ -1,5 +1,31 @@
 import { getAssignedRouteIds, getGares, getLignes } from '@/services/pos/departService'
 import { getReferentiel } from '@/services/pos/referentiels'
+import { db as posDb } from '@/services/pos/db'
+import { supabase } from '@/services/supabase'
+
+type CounterDestinationMode = 'ajout' | 'retrait'
+
+/**
+ * Differences set by the admin for this guichet (Admin › Guichets › Destinations du courrier,
+ * 11/12/2026): stations removed from those of its lines, or added. From the server when online
+ * (kept on the device), otherwise the copy kept. Empty when none or never read.
+ */
+async function counterOverrides(counterId: string, online: boolean): Promise<Record<string, CounterDestinationMode>> {
+  const key = `counter_courier_destinations:${counterId}`
+  if (online) {
+    try {
+      const { data, error } = await supabase.from('counter_courier_destinations').select('station_id, mode').eq('counter_id', counterId)
+      if (!error && data) {
+        const overrides: Record<string, CounterDestinationMode> = {}
+        for (const r of data as { station_id: string; mode: CounterDestinationMode }[]) overrides[r.station_id] = r.mode
+        await posDb.referentiels.put({ key, type: 'counter_courier_destinations', data: overrides, updated_at: new Date().toISOString() }).catch(() => {})
+        return overrides
+      }
+    } catch { /* the copy kept on the device */ }
+  }
+  const kept = await posDb.referentiels.get(key).catch(() => undefined)
+  return (kept?.data as Record<string, CounterDestinationMode> | undefined) ?? {}
+}
 
 /**
  * Arrival stations a guichetier may choose for a parcel: those of the lines assigned to the
@@ -22,7 +48,10 @@ export async function counterDestinationStationIds(
     ? await Promise.race([fromServer, new Promise<string[]>(resolve => setTimeout(() => resolve([]), 3_000))])
     : await fromServer
   const routeIds = new Set(fresh.length > 0 ? fresh : knownRouteIds)
-  if (routeIds.size === 0) return { stationIds: new Set(), noLines: true }
+  const overrides = counterId ? await counterOverrides(counterId, online) : {}
+  const added = Object.entries(overrides).filter(([, mode]) => mode === 'ajout').map(([id]) => id)
+  // No line: only the stations the admin added
+  if (routeIds.size === 0) return added.length > 0 ? { stationIds: new Set(added), noLines: false } : { stationIds: new Set(), noLines: true }
 
   const [lignes, gares, cityStops, stationStops] = await Promise.all([
     getLignes().catch(() => []),
@@ -42,5 +71,10 @@ export async function counterDestinationStationIds(
   for (const s of cityStops) if (routeIds.has(s.route_id) && s.city_id) cityIds.add(s.city_id)
   for (const s of stationStops) if (routeIds.has(s.route_id) && s.station_id) stationIds.add(s.station_id)
   for (const g of gares) if (g.city_id && cityIds.has(g.city_id)) stationIds.add(g.id)
+  // The admin's differences: removed stations out, added ones in
+  for (const [id, mode] of Object.entries(overrides)) {
+    if (mode === 'retrait') stationIds.delete(id)
+    else stationIds.add(id)
+  }
   return { stationIds, noLines: false }
 }

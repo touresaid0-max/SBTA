@@ -21,6 +21,8 @@ interface Props {
   stations: CourierStation[];
   overrides: CourierDestinationOverrides;
   onChange: (next: CourierDestinationOverrides) => void;
+  /** A guichet (11/12/2026): the stations of its own lines are proposed, not those of the station */
+  counterId?: string | null;
 }
 
 const GREEN = '#0B7439';
@@ -49,7 +51,8 @@ export function courierDestinationIds(autoIds: Set<string>, overrides: CourierDe
   return ids;
 }
 
-export default function CourierDestinationsEditor({ stationId, stations, overrides, onChange }: Props) {
+export default function CourierDestinationsEditor({ stationId, stations, overrides, onChange, counterId }: Props) {
+  const forCounter = counterId !== undefined;
   const [routes, setRoutes] = useState<string[]>([]);
   const [autoIds, setAutoIds] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(false);
@@ -62,7 +65,12 @@ export default function CourierDestinationsEditor({ stationId, stations, overrid
     let cancelled = false;
     setLoading(true);
     setLoadError(false);
-    supabase.rpc('courier_line_destinations', { p_station_id: stationId }).then(({ data, error }) => {
+    // A new guichet has no lines yet: only the stations added by hand
+    if (forCounter && !counterId) { setLoading(false); setRoutes([]); setAutoIds(new Set()); return; }
+    const request = forCounter
+      ? supabase.rpc('courier_counter_line_destinations', { p_counter_id: counterId })
+      : supabase.rpc('courier_line_destinations', { p_station_id: stationId });
+    request.then(({ data, error }) => {
       if (cancelled) return;
       setLoading(false);
       if (error || !data) { setLoadError(true); setRoutes([]); setAutoIds(new Set()); return; }
@@ -71,7 +79,7 @@ export default function CourierDestinationsEditor({ stationId, stations, overrid
       setAutoIds(new Set(res.station_ids ?? []));
     });
     return () => { cancelled = true; };
-  }, [stationId]);
+  }, [stationId, counterId, forCounter]);
 
   const stationById = useMemo(() => new Map(stations.map(s => [s.id, s])), [stations]);
   const known = (id: string) => stationById.get(id);
@@ -161,7 +169,9 @@ export default function CourierDestinationsEditor({ stationId, stations, overrid
           {routes.length > 0 ? (
             <>
               <p className="text-xs mb-2" style={{ color: GREEN }}>
-                Gares que cet agent pourra choisir comme gare d'arrivée. Proposées à partir des lignes des guichets de {known(stationId)?.name ?? 'sa gare'} :
+                {forCounter
+                  ? <>Gares que ce guichet pourra choisir comme gare d'arrivée. Proposées à partir des lignes de ce guichet :</>
+                  : <>Gares que cet agent pourra choisir comme gare d'arrivée. Proposées à partir des lignes des guichets de {known(stationId)?.name ?? 'sa gare'} :</>}
               </p>
               <div className="flex flex-wrap gap-1.5 mb-3">
                 {routes.map(r => (
@@ -173,8 +183,10 @@ export default function CourierDestinationsEditor({ stationId, stations, overrid
             <div className="flex gap-2 text-xs rounded-lg p-3 my-2" style={{ color: '#92400E', backgroundColor: '#FFF8EC', border: '1px solid #F5C77E' }}>
               <AlertTriangle className="w-4 h-4 flex-shrink-0" />
               <span>
-                Aucune ligne n'est affectée aux guichets de cette gare.
-                {count === 0 ? ' Ajoutez au moins une destination, sinon l\'agent ne pourra enregistrer aucun courrier.' : ' Seules les gares ajoutées ci-dessous sont proposées à l\'agent.'}
+                {forCounter ? 'Aucune ligne n\'est affectée à ce guichet.' : 'Aucune ligne n\'est affectée aux guichets de cette gare.'}
+                {count === 0
+                  ? ` Ajoutez au moins une destination, sinon ${forCounter ? 'le guichet' : 'l\'agent'} ne pourra enregistrer aucun courrier.`
+                  : ` Seules les gares ajoutées ci-dessous sont proposées ${forCounter ? 'au guichet' : 'à l\'agent'}.`}
               </span>
             </div>
           )}
@@ -258,10 +270,10 @@ export default function CourierDestinationsEditor({ stationId, stations, overrid
           <div className="flex flex-wrap gap-3.5 text-[11px] mt-3" style={{ color: '#4B5563' }}>
             <span className="inline-flex items-center gap-1.5"><i className="inline-block w-3 h-3 rounded-sm" style={{ backgroundColor: '#F0FAF4', border: `1px solid ${GREEN}` }} />Proposée par les lignes</span>
             <span className="inline-flex items-center gap-1.5"><i className="inline-block w-3 h-3 rounded-sm" style={{ backgroundColor: '#EAF3FB', border: `1px solid ${BLUE}` }} />Ajoutée par l'administrateur</span>
-            <span className="inline-flex items-center gap-1.5"><i className="inline-block w-3 h-3 rounded-sm" style={{ backgroundColor: '#F3F4F6', border: '1px dashed #9CA3AF' }} />Retirée (l'agent ne la voit pas)</span>
+            <span className="inline-flex items-center gap-1.5"><i className="inline-block w-3 h-3 rounded-sm" style={{ backgroundColor: '#F3F4F6', border: '1px dashed #9CA3AF' }} />Retirée ({forCounter ? 'le guichet' : "l'agent"} ne la voit pas)</span>
           </div>
           <p className="text-[11px] rounded-md px-2.5 py-1.5 mt-2" style={{ color: '#3d5a48', backgroundColor: '#F7FBF8' }}>
-            Si une ligne est ajoutée plus tard à un guichet de la gare, ses gares s'ajoutent toutes seules ici (sauf celles que vous avez retirées).
+            Si une ligne est ajoutée plus tard {forCounter ? 'à ce guichet' : 'à un guichet de la gare'}, ses gares s'ajoutent toutes seules ici (sauf celles que vous avez retirées).
           </p>
         </>
       )}
@@ -277,6 +289,24 @@ export async function saveCourierDestinations(userId: string, overrides: Courier
   if (rows.length === 0) return;
   const { error } = await supabase.from('agent_colis_destinations').insert(rows);
   if (error) throw error;
+}
+
+/** A guichet's differences (11/12/2026), saved apart from the agents' ones. */
+export async function saveCounterCourierDestinations(counterId: string, overrides: CourierDestinationOverrides | null): Promise<void> {
+  const { error: delError } = await supabase.from('counter_courier_destinations').delete().eq('counter_id', counterId);
+  if (delError) throw delError;
+  const rows = Object.entries(overrides ?? {}).map(([station_id, mode]) => ({ counter_id: counterId, station_id, mode }));
+  if (rows.length === 0) return;
+  const { error } = await supabase.from('counter_courier_destinations').insert(rows);
+  if (error) throw error;
+}
+
+export async function loadCounterCourierDestinations(counterId: string): Promise<CourierDestinationOverrides> {
+  const { data, error } = await supabase.from('counter_courier_destinations').select('station_id, mode').eq('counter_id', counterId);
+  if (error) throw error;
+  const overrides: CourierDestinationOverrides = {};
+  for (const r of data ?? []) overrides[r.station_id as string] = r.mode as CourierDestinationMode;
+  return overrides;
 }
 
 /** The agent's saved differences, for the admin form. */
