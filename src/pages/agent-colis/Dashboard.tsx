@@ -71,6 +71,12 @@ function destinationOf(p: Parcel): string {
   return station ? stationPlace(station) : (p.recipient_city?.trim().toUpperCase() || '')
 }
 
+/** Origin shown for an incoming parcel: the place of the departure station (ADJAME-AGBOVILLE → ADJAME) */
+function originOf(p: Parcel): string {
+  const station = ((p as any).origin_station?.name ?? p.origin_station_name ?? '').trim()
+  return station ? stationPlace(station) : ''
+}
+
 const PERIOD_LABELS: Record<ParcelPeriod, string> = {
   today: "Aujourd'hui",
   week:  'Cette semaine',
@@ -519,7 +525,7 @@ export default function AgentColisDashboard() {
     for (const p of displayList) {
       const dest = tab === 'sortants'
         ? (destinationOf(p) || 'DESTINATION INCONNUE')
-        : ((p as any).origin_station?.name?.trim() || 'ORIGINE INCONNUE')
+        : (originOf(p) || 'ORIGINE INCONNUE')
       if (!map.has(dest)) map.set(dest, [])
       map.get(dest)!.push(p)
     }
@@ -1368,7 +1374,7 @@ export default function AgentColisDashboard() {
                         <p className="text-xs truncate" style={{ color: 'var(--text-muted)' }}>
                           {tab === 'sortants'
                             ? destinationOf(parcel)
-                            : (parcel as any).origin_station?.name ?? '—'}
+                            : originOf(parcel) || '—'}
                         </p>
                       </div>
                       <p className="text-sm font-semibold flex-shrink-0" style={{ color: 'var(--text-primary)' }}>
@@ -1459,7 +1465,7 @@ export default function AgentColisDashboard() {
                           {tab === 'sortants' ? parcel.recipient_name : parcel.sender_name}
                         </td>
                         <td className="px-4 py-3" style={{ color: 'var(--text-secondary)' }}>
-                          {tab === 'sortants' ? destinationOf(parcel) || '—' : (parcel as any).origin_station?.name ?? '—'}
+                          {tab === 'sortants' ? destinationOf(parcel) || '—' : originOf(parcel) || '—'}
                         </td>
                         <td className="px-4 py-3 font-medium" style={{ color: 'var(--text-primary)' }}>
                           {parcelRevenue(parcel).toLocaleString('fr-CI')} F
