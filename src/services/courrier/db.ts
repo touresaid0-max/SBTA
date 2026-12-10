@@ -88,7 +88,7 @@ export interface TrackingEventRecord {
 
 export interface ReferentielRecord {
   key: string;
-  type: 'stations' | 'companies' | 'drivers' | 'buses' | 'schedules';
+  type: 'stations' | 'companies' | 'drivers' | 'buses' | 'schedules' | 'parcel_codes';
   data: unknown;
   updated_at: string;
 }

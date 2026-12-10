@@ -1,6 +1,6 @@
 import type { Table } from 'dexie';
 import { db, type SyncQueueItem, type ParcelRecord } from './db';
-import { APP_TRACKING_URL, agencyCodeOf, formatReference, generateOfflineParcelCode, stationAgencyCode } from './parcelCodeGenerator';
+import { APP_TRACKING_URL, formatReference, peekPostParcelCode, stationAgencyCode, usedPostParcelCode } from './parcelCodeGenerator';
 import { supabase } from '@/services/supabase';
 import { db as posDb } from '@/services/pos/db';
 import { useAuthStore } from '@/store/authStore';
@@ -60,6 +60,62 @@ export async function enqueueSms(sms: QueuedSms): Promise<void> {
     status: 'pending',
     ...(userId ? { user_id: userId } : {}),
   });
+}
+
+// Withdrawal at the arrival station of a parcel not yet on the server (11/12/2026): the server
+// keeps it and marks the parcel « Retiré » as soon as it arrives (record_early_withdrawal).
+const EARLY_WITHDRAWAL_ENTITY = 'early_withdrawal';
+
+export interface EarlyWithdrawal {
+  parcel_code: string;
+  station_id: string;
+  recipient_name: string | null;
+  recipient_phone: string | null;
+  id_type: 'cni' | 'phone' | 'name' | null;
+  id_number: string | null;
+  withdrawn_at: string;
+}
+
+/** Server's answer: retire (parcel already there), en_attente (kept), deja_retire, autre_gare. */
+export type EarlyWithdrawalResult = 'retire' | 'en_attente' | 'deja_retire' | 'autre_gare' | 'en_file';
+
+async function sendEarlyWithdrawal(w: EarlyWithdrawal): Promise<EarlyWithdrawalResult> {
+  const { data, error } = await supabase.rpc('record_early_withdrawal', {
+    p_parcel_code: w.parcel_code,
+    p_station_id: w.station_id,
+    p_recipient_name: w.recipient_name,
+    p_recipient_phone: w.recipient_phone,
+    p_id_type: w.id_type,
+    p_id_number: w.id_number,
+    p_withdrawn_at: w.withdrawn_at,
+  });
+  if (error) throw error;
+  return data as EarlyWithdrawalResult;
+}
+
+/** Records the withdrawal now, or keeps it in the queue (sent when the network is back). */
+export async function recordEarlyWithdrawal(w: EarlyWithdrawal): Promise<EarlyWithdrawalResult> {
+  if (isOnline()) {
+    try {
+      return await sendEarlyWithdrawal(w);
+    } catch (err) {
+      const e = err as { name?: string; message?: string; status?: number };
+      const network = e?.name === 'AuthRetryableFetchError' || err instanceof TypeError
+        || /failed to fetch|network|timeout|fetch/i.test(String(e?.message ?? ''));
+      if (!network) throw err;
+    }
+  }
+  const userId = await currentAuthorId();
+  await db.sync_queue.add({
+    entity: EARLY_WITHDRAWAL_ENTITY,
+    op: 'insert',
+    payload: { id: `retrait:${w.parcel_code}`, ...w },
+    created_at: nowIso(),
+    tries: 0,
+    status: 'pending',
+    ...(userId ? { user_id: userId } : {}),
+  });
+  return 'en_file';
 }
 
 // Photos of a parcel (audit m3): kept on the device and sent after the parcel, like its SMS
@@ -437,7 +493,7 @@ export async function recoverUnqueuedRecords(): Promise<number> {
 }
 
 // ── Parcel code already used on the server ──
-// A code drawn offline (older form: agency code + 4 digits) could already belong to another parcel
+// A code made offline (older forms: agency code + 4 random digits, or « H ») could already belong to another parcel
 // on the server: the parcel was then refused at every try, forever, and never reached the server.
 // It now gets a new code, free on the server; the code printed on the receipt is kept in its notes
 // so that the parcel can still be found, and the queued SMS gives the recipient the new code.
@@ -448,16 +504,19 @@ function isCodeTaken(error: { code?: string; message?: string }): boolean {
 
 async function newCodeFor(record: Record<string, unknown>): Promise<Record<string, unknown>> {
   const printed = String(record.parcel_code ?? '');
-  const isTaken = async (code: string): Promise<boolean> => {
-    const { data, error } = await supabase.from('parcels').select('id').eq('parcel_code', code).maybeSingle();
-    if (error) throw error;
-    return Boolean(data);
-  };
-  // Another code of the offline form, with the agency code of the sending station: the numbers
-  // of the sequence (020001, 020002…) are only given by the server when a parcel is saved online
+  // The next code of this post, free on the server (11/12/2026: codes per post, no more « H »)
   const stationId = String(record.origin_station_id ?? '');
-  const agency = (stationId && await stationAgencyCode(stationId)) || agencyCodeOf(printed);
-  const code = await generateOfflineParcelCode(agency || null, isTaken);
+  const agency = stationId ? await stationAgencyCode(stationId) : '';
+  let code: string | null = null;
+  for (let tries = 0; tries < 50; tries++) {
+    const next = agency ? await peekPostParcelCode(stationId, agency) : null;
+    if (!next) break;
+    await usedPostParcelCode(stationId, next);
+    const { data, error } = await supabase.from('parcels').select('id').eq('parcel_code', next).maybeSingle();
+    if (error) throw error;
+    if (!data) { code = next; break; }
+  }
+  if (!code) throw new Error('Aucun code courrier libre pour ce poste');
   const registeredAt = new Date(String(record.registered_at ?? record.created_at ?? trustedNowIso()));
   return {
     parcel_code: code,
@@ -619,6 +678,8 @@ export async function flushSyncQueue(): Promise<FlushResult> {
           await executeSms(item.payload, (item.tries ?? 0) + 1);
         } else if (item.entity === PHOTO_ENTITY) {
           await uploadQueuedPhoto(String(item.payload.id ?? ''));
+        } else if (item.entity === EARLY_WITHDRAWAL_ENTITY) {
+          await sendEarlyWithdrawal(item.payload as unknown as EarlyWithdrawal);
         } else if (item.op === 'insert') {
           await executeInsert(item.entity as StoreName, item.payload);
         } else if (item.op === 'update') {

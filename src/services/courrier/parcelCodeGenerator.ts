@@ -1,4 +1,5 @@
 import { db } from './db'
+import { supabase } from '@/services/supabase'
 import { trustedNow, trustedNowIso } from '@/services/offline/deviceClock'
 
 export const APP_TRACKING_URL = 'https://sbta-gestion.cloud'
@@ -17,58 +18,137 @@ export function formatReference(date: Date, code: string): string {
   return `${mm}/${dd}-${hh}${mi}-${code}`
 }
 
-// Offline codes used to look like the server's (agency code + 4 random digits) and were only
-// checked against the parcels of the device: with 9 999 codes per agency, a code already taken on
-// the server was likely once an agency had thousands of parcels, and the parcel was then refused
-// for good while its receipt was already in the client's hands.
-// They now have their own form: agency code + « H » (hors ligne) + 5 characters drawn among 31
-// (no 0/O, 1/I/L), e.g. « GTH7K2QM ». The server's codes never have that form, and two devices
-// offline at the same time draw the same code about once in 28 million.
-const OFFLINE_MARK = 'H'
-const OFFLINE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'
-const OFFLINE_RANDOM_LENGTH = 5
+// ── Parcel codes per post (11/12/2026) ──
+// The real code is printed even without network (ticket of the client and ticket stuck on the
+// parcel), with no code « H » and no number kept in advance. Each post (browser of a PC) that
+// registers parcels gets once, online, a post number in its station (01 to 99: migration
+// 20261211120000), then makes its codes itself, online or not:
+//   agency code + post number on 2 digits + number that follows (4 digits at least)
+//   e.g. ADJAME-AGBOVILLE (15), post 01: 15010001, 15010002…; post 02: 15020001…
+// Two posts never have the same post number in a station: their codes cannot meet. The parcel
+// goes to the server with its code (kept by the server's trigger) as soon as the network is back.
+// Earlier codes keep their form (6 digits given by the server, or « H » for offline ones).
 
-function randomOfflinePart(): string {
-  const values = crypto.getRandomValues(new Uint32Array(OFFLINE_RANDOM_LENGTH))
-  return Array.from(values, v => OFFLINE_ALPHABET[v % OFFLINE_ALPHABET.length]).join('')
+interface ParcelPostRecord {
+  post_id: string
+  agency_code: string
+  post_number: number
+  /** Last number used by this post */
+  last_seq: number
 }
 
-/** Agency code that starts a parcel code (offline or server form). */
-export function agencyCodeOf(parcelCode: string): string {
-  const offline = parcelCode.match(new RegExp(`^(.*)${OFFLINE_MARK}[${OFFLINE_ALPHABET}]{${OFFLINE_RANDOM_LENGTH}}$`))
-  if (offline) return offline[1]
-  return parcelCode.length > 4 ? parcelCode.slice(0, -4) : ''
+const postKey = (stationId: string) => `parcel_post_${stationId}`
+let registering: Promise<ParcelPostRecord | null> | null = null
+
+/** Code of the post: agency code + post number (2 digits) + number (4 digits at least). */
+export function formatPostParcelCode(agencyCode: string, postNumber: number, seq: number): string {
+  return `${agencyCode}${pad(postNumber, 2)}${pad(seq, 4)}`
+}
+
+async function readPost(stationId: string): Promise<ParcelPostRecord | null> {
+  const rec = await db.referentiels.get(postKey(stationId))
+  const d = rec?.data as ParcelPostRecord | undefined
+  return d && d.post_id && d.agency_code && d.post_number ? d : null
+}
+
+async function writePost(stationId: string, rec: ParcelPostRecord): Promise<void> {
+  await db.referentiels.put({ key: postKey(stationId), type: 'parcel_codes', data: rec, updated_at: trustedNowIso() })
 }
 
 /**
- * New offline parcel code, not used by a parcel known on the device, nor by `isTaken` when given
- * (e.g. a check on the server once online).
+ * Post number of this browser for the station, asked to the server (online): the same one when
+ * it is already known, a free one otherwise. Kept on the device. Without the server, the one kept.
  */
-export async function generateOfflineParcelCode(
-  agencyCode: string | null,
-  isTaken?: (code: string) => Promise<boolean>,
-): Promise<string> {
-  const existingCodes = new Set((await db.parcels.toArray()).map(p => p.parcel_code))
-  for (let attempt = 0; attempt < 20; attempt++) {
-    const code = `${agencyCode ?? ''}${OFFLINE_MARK}${randomOfflinePart()}`
-    if (existingCodes.has(code)) continue
-    if (isTaken && await isTaken(code)) continue
-    return code
-  }
-  throw new Error('Impossible de créer un code courrier unique')
+export function registerParcelPost(stationId: string): Promise<ParcelPostRecord | null> {
+  if (registering) return registering
+  registering = (async () => {
+    try {
+      const known = await readPost(stationId)
+      const { data, error } = await supabase.rpc('register_parcel_post', { p_station_id: stationId, p_post_id: known?.post_id ?? null })
+      if (error) throw error
+      const row = (Array.isArray(data) ? data[0] : data) as
+        { post_id: string; agency_code: string; post_number: number; last_sequence: number | null } | null
+      if (!row?.post_id) return known
+      return await db.transaction('rw', db.referentiels, async () => {
+        const cur = await readPost(stationId)
+        const samePost = cur?.post_id === row.post_id
+        const rec: ParcelPostRecord = {
+          post_id: row.post_id,
+          agency_code: row.agency_code,
+          post_number: row.post_number,
+          // The higher of the device's count and the parcels of this post already on the server
+          last_seq: Math.max(samePost ? cur!.last_seq : 0, row.last_sequence ?? 0),
+        }
+        await writePost(stationId, rec)
+        return rec
+      })
+    } catch {
+      return await readPost(stationId)
+    } finally {
+      registering = null
+    }
+  })()
+  return registering
 }
 
-// ── Parcel codes: strict sequence online, distinct code offline ──
-// Online, the server gives the next number of the sending station when the parcel is saved:
-// 6 digits in all, 020001, 020002, 020003… (migrations 20261109120000 and 20261110120000), with
-// no number lost. Offline, the parcel gets a code of its own form (agency code + H + 5
-// characters, above), final, that takes no number of the sequence. Numbers are no longer
-// reserved in advance: every browser opened on the courrier took 40 of them, and the next parcel
-// online got 020122 instead of 020003.
+/** Post number asked once only (guichet's sync): nothing when the device already has one. */
+export async function ensureParcelPost(stationId: string): Promise<void> {
+  if (!(await readPost(stationId))) await registerParcelPost(stationId)
+}
 
-/** Codes reserved in advance by an earlier version, still kept on this device: removed. */
+/** Next code of this post, not used yet; null when the post has no number for this agency code. */
+export async function peekPostParcelCode(stationId: string, agencyCode: string): Promise<string | null> {
+  const rec = await readPost(stationId)
+  if (!rec || rec.agency_code !== agencyCode) return null
+  return formatPostParcelCode(rec.agency_code, rec.post_number, rec.last_seq + 1)
+}
+
+/** The code was printed on a parcel (or is taken): the post's numbers go past it. */
+export async function usedPostParcelCode(stationId: string, code: string): Promise<void> {
+  await db.transaction('rw', db.referentiels, async () => {
+    const rec = await readPost(stationId)
+    if (!rec) return
+    const prefix = `${rec.agency_code}${pad(rec.post_number, 2)}`
+    if (!code.startsWith(prefix)) return
+    const seq = Number(code.slice(prefix.length))
+    if (Number.isInteger(seq) && seq > rec.last_seq) await writePost(stationId, { ...rec, last_seq: seq })
+  })
+}
+
+/** Codes reserved in advance by earlier versions, still kept on this device: removed. */
 export async function removeReservedParcelCodes(): Promise<void> {
   await db.referentiels.where('key').startsWith('parcel_codes_').delete()
+  await db.referentiels.where('key').startsWith('parcel_reserve_').delete()
+}
+
+/** Reference, link and number of the day of a parcel saved on this post without network. */
+export async function parcelCodesFor(stationId: string, code: string): Promise<{
+  parcel_code: string
+  reference: string
+  daily_sequence: number
+  tracking_url: string
+}> {
+  return {
+    parcel_code: code,
+    reference: formatReference(trustedNow(), code),
+    daily_sequence: await getNextDailySequence(stationId),
+    tracking_url: `${APP_TRACKING_URL}/track/${code}`,
+  }
+}
+
+/**
+ * Departure station of a parcel code, from the stations kept on the device: the station whose
+ * agency code starts the code (the longest one when several match). null when none matches.
+ */
+export async function stationNameOfCode(code: string): Promise<string | null> {
+  const record = await db.referentiels.get('stations_all')
+  const stations = (record?.data as { name: string; agency_code?: string | null }[] | undefined) ?? []
+  let best: { name: string; len: number } | null = null
+  for (const s of stations) {
+    const ac = (s.agency_code ?? '').trim()
+    if (ac && code.startsWith(ac) && code.length > ac.length && (!best || ac.length > best.len)) best = { name: s.name, len: ac.length }
+  }
+  return best?.name ?? null
 }
 
 /** Agency code of a station, from the stations kept on the device ('' when it has none). */
@@ -96,27 +176,4 @@ async function getNextDailySequence(stationId: string): Promise<number> {
     }
   }
   return maxSeq + 1
-}
-
-/**
- * Generate all parcel codes locally (offline form: agency code + H + 5 characters, see above).
- * Returns parcel_code, reference, daily_sequence, and tracking_url.
- */
-export async function generateOfflineParcelCodes(
-  stationId: string,
-  agencyCode: string | null,
-): Promise<{
-  parcel_code: string
-  reference: string
-  daily_sequence: number
-  tracking_url: string
-}> {
-  if (!agencyCode) throw new Error('Code agence non défini pour cette gare : demandez à l\'administrateur de le saisir (Gares), puis enregistrez le courrier.')
-  const code = await generateOfflineParcelCode(agencyCode)
-  const now = trustedNow()
-  const reference = formatReference(now, code)
-  const daily_sequence = await getNextDailySequence(stationId)
-  const tracking_url = `${APP_TRACKING_URL}/track/${code}`
-
-  return { parcel_code: code, reference, daily_sequence, tracking_url }
 }

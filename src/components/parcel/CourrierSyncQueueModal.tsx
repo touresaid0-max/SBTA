@@ -45,6 +45,9 @@ function describePayload(item: SyncQueueItem): string {
   if (item.entity === 'photos') {
     return 'Photo du courrier (envoi vers l\'espace privé)';
   }
+  if (item.entity === 'early_withdrawal') {
+    return `Retrait du courrier ${p.parcel_code ?? ''} (avant son arrivée sur le serveur)`;
+  }
   if (item.entity === 'sms') {
     return p.kind === 'arrived' ? 'SMS « courrier arrivé »' : `SMS « courrier enregistré » — ${p.parcel_code ?? ''}`;
   }
