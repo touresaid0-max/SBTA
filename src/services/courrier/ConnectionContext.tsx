@@ -48,14 +48,29 @@ export function ConnectionProvider({ children }: { children?: ReactNode }) {
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [lastSyncError, setLastSyncError] = useState<string | null>(null);
   const pingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  // A single missed answer no longer switches to offline (10/12/2026): checked again 3 s later,
+  // offline after 2 misses in a row. A parcel saved during a short cut got a code « H ».
+  const statusRef = useRef<ConnectionStatus>('checking');
+  const missesRef = useRef(0);
+  const recheckSoonRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const doCheck = useCallback(async () => {
+  const doCheck = useCallback(async (): Promise<boolean> => {
     const reachable = await pingSupabase();
+    missesRef.current = reachable ? 0 : missesRef.current + 1;
+    if (!reachable && missesRef.current < 2 && statusRef.current === 'online') {
+      if (!recheckSoonRef.current) {
+        recheckSoonRef.current = setTimeout(() => { recheckSoonRef.current = null; void doCheckRef.current(); }, 3_000);
+      }
+      return true;
+    }
+    statusRef.current = reachable ? 'online' : 'offline';
     setSyncEngineOnline(reachable);
     setSessionRenewal(reachable);
-    setStatus(reachable ? 'online' : 'offline');
+    setStatus(statusRef.current);
     return reachable;
   }, []);
+  const doCheckRef = useRef(doCheck);
+  doCheckRef.current = doCheck;
 
   const recheck = useCallback(() => { void doCheck(); }, [doCheck]);
 
@@ -68,6 +83,7 @@ export function ConnectionProvider({ children }: { children?: ReactNode }) {
     void doCheck();
     const onOnline = () => { void doCheck(); };
     const onOffline = () => {
+      statusRef.current = 'offline';
       setSyncEngineOnline(false);
       setSessionRenewal(false);
       setStatus('offline');
@@ -79,6 +95,7 @@ export function ConnectionProvider({ children }: { children?: ReactNode }) {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
       if (pingTimerRef.current) clearInterval(pingTimerRef.current);
+      if (recheckSoonRef.current) { clearTimeout(recheckSoonRef.current); recheckSoonRef.current = null; }
     };
   }, [doCheck]);
 

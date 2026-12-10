@@ -1,6 +1,7 @@
 import { setOnline, flushSyncQueue, getPendingCount, recoverUnqueuedRecords } from './syncEngine';
 import { syncParcelsFromServer } from './offlineStore';
 import { refreshAllReferentiels } from './referentiels';
+import { ensureParcelPost } from './parcelCodeGenerator';
 import { ensureAuthSession } from '@/services/pos/offlineAuth';
 
 // From the guichet's other pages, the parcels are pulled less often than on the courrier screens
@@ -23,6 +24,10 @@ export async function syncCourrierInBackground(stationId: string | undefined, fo
   // After a long time offline the session may have expired: renewed first, otherwise the SMS
   // function refused the queued SMS (the guichet only did it when it had sales to send itself)
   if (await getPendingCount() > 0 && await ensureAuthSession()) await flushSyncQueue();
+
+  // Post number of this guichet for the parcel codes, asked once (11/12/2026): with it the
+  // guichet prints the real codes even without network
+  if (stationId) await ensureParcelPost(stationId).catch(() => { /* next sync */ });
 
   const now = Date.now();
   if (force || now - lastPull >= PULL_INTERVAL_MS) {

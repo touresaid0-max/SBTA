@@ -23,6 +23,25 @@ export async function createParcel(
   return parcel
 }
 
+/**
+ * Parcel just sent, read back by its id (10/12/2026): when the connection drops during the
+ * sending, the server may have saved it already, with its numbered code. null: not on the server.
+ */
+export async function findSavedParcel(id: string): Promise<Parcel | null> {
+  const { data, error } = await supabase
+    .from('parcels')
+    .select(`
+      *,
+      origin_station:stations!origin_station_id(id, name),
+      dest_station:stations!destination_station_id(id, name),
+      companies(name)
+    `)
+    .eq('id', id)
+    .maybeSingle()
+  if (error) throw error
+  return data
+}
+
 export async function updateParcelStatus(
   parcelId: string,
   newStatus: string,

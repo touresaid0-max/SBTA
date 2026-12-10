@@ -31,12 +31,13 @@ import { printBordereauCourrier } from '@/utils/printBordereau'
 import type { Parcel, ParcelStatus } from '@/types/parcel.types'
 import { useConnection } from '@/services/courrier/ConnectionContext'
 import { useAutoSync } from '@/services/courrier/useAutoSync'
-import { isOnline as courrierIsOnline, flushSyncQueue, getPendingCount } from '@/services/courrier/syncEngine'
+import { isOnline as courrierIsOnline, flushSyncQueue, getPendingCount, recordEarlyWithdrawal } from '@/services/courrier/syncEngine'
 import { getAllLocalParcels, localAdvanceParcel, parcelRecordToParcel, syncParcelsFromServer } from '@/services/courrier/offlineStore'
 import { CourrierOfflineBanner } from '@/components/parcel/CourrierOfflineBanner'
 import { CourrierSyncQueueModal } from '@/components/parcel/CourrierSyncQueueModal'
 import { trustedNow, trustedNowIso } from '@/services/offline/deviceClock'
 import { parcelRevenue } from '@/utils/parcelRevenue'
+import { ensureParcelPost, stationNameOfCode } from '@/services/courrier/parcelCodeGenerator'
 
 // A bordereau group = all parcels sharing the same bus + destination
 interface BordereauGroup {
@@ -96,6 +97,11 @@ export default function AgentColisDashboard() {
   const basePath = location.pathname.startsWith('/guichet/courrier') ? '/guichet/courrier' : '/agent-colis'
   const conn = useConnection()
   useAutoSync(user?.station_id ?? undefined)
+  // Post number of this browser for the parcel codes, asked once while online (11/12/2026): with
+  // it the parcels registered later print their real code even without network
+  useEffect(() => {
+    if (user?.station_id && courrierIsOnline()) void ensureParcelPost(user.station_id)
+  }, [user?.station_id])
   const [showSyncQueue, setShowSyncQueue] = useState(false)
 
   // All fetched data (full period for lists)
@@ -156,6 +162,10 @@ export default function AgentColisDashboard() {
 
   // Delivery confirmation modal state
   const [deliveryTarget, setDeliveryTarget] = useState<Parcel | null>(null)
+  // Withdrawal of a code not yet on the server (11/12/2026): the departure station was offline
+  const [earlyCode, setEarlyCode] = useState<string | null>(null)
+  const [earlyOrigin, setEarlyOrigin] = useState<string | null>(null)
+  const [earlySaving, setEarlySaving] = useState(false)
   const [deliveryName, setDeliveryName] = useState('')
   const [deliveryPhone, setDeliveryPhone] = useState('')
   const [deliveryCni, setDeliveryCni] = useState('')
@@ -588,21 +598,21 @@ export default function AgentColisDashboard() {
     }
   }
 
-  async function confirmDelivery() {
-    if (!deliveryTarget) return
+  /** Who withdraws the parcel (at least one piece of information), or null after a message. */
+  function deliveryIdentification(): Record<string, unknown> | null {
     // Cleaned and limited as saved (audit m2)
     const name = cleanText(deliveryName, TEXT_LIMITS.name)
     const phone = deliveryPhone.trim()
     const cni = cleanText(deliveryCni, TEXT_LIMITS.idNumber).toUpperCase()
     if (!name && !phone && !cni) {
       toast.error('Veuillez renseigner au moins une information d\u2019identification du client')
-      return
+      return null
     }
     // A phone given must be a valid number (stored as 225 + 10 digits)
     const deliveryPhoneError = phoneCIError(phone, false)
     if (deliveryPhoneError) {
       toast.error(`Téléphone du client : ${deliveryPhoneError}`)
-      return
+      return null
     }
     const additionalData: Record<string, unknown> = {}
     if (name) {
@@ -617,11 +627,67 @@ export default function AgentColisDashboard() {
       additionalData.delivery_id_number = cni
       if (!additionalData.delivery_id_type) additionalData.delivery_id_type = 'cni'
     }
+    return additionalData
+  }
+
+  function closeDelivery() {
     setDeliveryTarget(null)
+    setEarlyCode(null)
     setDeliveryName('')
     setDeliveryPhone('')
     setDeliveryCni('')
-    await doAdvance(deliveryTarget, 'livre', additionalData)
+  }
+
+  async function confirmDelivery() {
+    if (!deliveryTarget) return
+    const additionalData = deliveryIdentification()
+    if (!additionalData) return
+    const target = deliveryTarget
+    closeDelivery()
+    await doAdvance(target, 'livre', additionalData)
+  }
+
+  /** Code typed at the arrival station, with no parcel found: withdrawal before its arrival. */
+  async function openEarlyWithdrawal(rawCode: string) {
+    const code = rawCode.trim().toUpperCase()
+    if (!/^[0-9A-Z]{6,12}$/.test(code)) {
+      toast.error('Code courrier invalide : tapez le code imprimé sur le ticket du client')
+      return
+    }
+    setEarlyOrigin(await stationNameOfCode(code).catch(() => null))
+    setEarlyCode(code)
+  }
+
+  async function confirmEarlyWithdrawal() {
+    if (!earlyCode || !stationId) return
+    const id = deliveryIdentification()
+    if (!id) return
+    setEarlySaving(true)
+    try {
+      const result = await recordEarlyWithdrawal({
+        parcel_code: earlyCode,
+        station_id: stationId,
+        recipient_name: (id.delivery_recipient_name as string | undefined) ?? null,
+        recipient_phone: (id.delivery_recipient_phone as string | undefined) ?? null,
+        id_type: (id.delivery_id_type as 'cni' | 'phone' | 'name' | undefined) ?? null,
+        id_number: (id.delivery_id_number as string | undefined) ?? null,
+        withdrawn_at: trustedNowIso(),
+      })
+      const code = earlyCode
+      if (result === 'autre_gare') { toast.error(`Le courrier ${code} est destiné à une autre gare : retrait refusé.`, { duration: 8000 }); return }
+      if (result === 'deja_retire') { toast.error(`Le courrier ${code} est déjà marqué « Retiré ».`, { duration: 8000 }); return }
+      closeDelivery()
+      setPickupCodeSearch('')
+      if (result === 'retire') toast.success(`Courrier ${code} retiré.`)
+      else if (result === 'en_attente') toast.success(`Retrait du ${code} enregistré : il sera relié au courrier dès son arrivée sur le serveur.`, { duration: 8000 })
+      else toast.success(`Retrait du ${code} gardé sur ce poste (sans connexion) : il sera envoyé au retour de la connexion.`, { duration: 8000 })
+      conn.setPendingCount(await getPendingCount())
+      void loadParcels()
+    } catch (e: any) {
+      toast.error(e?.message ?? 'Erreur lors de l\u2019enregistrement du retrait')
+    } finally {
+      setEarlySaving(false)
+    }
   }
 
   // ── Bordereau courrier ─────────────────────────────────────────────────────
@@ -1119,6 +1185,23 @@ export default function AgentColisDashboard() {
                 ? ` · Statut : ${STATUS_CONFIG[tab === 'sortants' ? outStatusFilter as ParcelStatus : incStatusFilter as ParcelStatus]?.label}`
                 : ''}</>}
             </p>
+            {tab === 'entrants' && canEntrant && pickupCodeSearch.trim().length >= 6 && (
+              <div className="mx-auto mt-4 max-w-md text-left rounded-xl px-4 py-3" style={{ backgroundColor: '#FFFBEB', border: '1px solid #FCD34D' }}>
+                <p className="text-sm font-bold" style={{ color: '#92400E' }}>Courrier pas encore arrivé sur le serveur ?</p>
+                <p className="text-xs mt-1 leading-relaxed" style={{ color: '#92400E' }}>
+                  Si la gare de départ était sans connexion, le courrier n'est pas encore dans le logiciel. Vérifiez le colis
+                  et votre registre, puis enregistrez le retrait : il sera relié au courrier dès son arrivée.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => openEarlyWithdrawal(pickupCodeSearch)}
+                  className="mt-2.5 px-3 py-2 rounded-lg text-sm font-semibold"
+                  style={{ backgroundColor: '#0B7439', color: '#fff' }}
+                >
+                  Enregistrer le retrait du {pickupCodeSearch.trim().toUpperCase()}
+                </button>
+              </div>
+            )}
           </div>
         ) : groupByDest && destinationGroups.length > 0 ? (
           /* ── Grouped by destination view ──────────────────────── */
@@ -1473,11 +1556,11 @@ export default function AgentColisDashboard() {
       )}
 
       {/* Delivery confirmation modal */}
-      {deliveryTarget && (
+      {(deliveryTarget || earlyCode) && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4"
           style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}
-          onClick={() => setDeliveryTarget(null)}
+          onClick={closeDelivery}
         >
           <div
             className="w-full max-w-md rounded-2xl shadow-2xl"
@@ -1486,14 +1569,24 @@ export default function AgentColisDashboard() {
           >
             <div className="px-5 py-4 flex items-center justify-between" style={{ borderBottom: '1px solid var(--border)' }}>
               <h3 className="font-bold text-base" style={{ color: 'var(--text-primary)' }}>
-                Retrait du courrier {deliveryTarget.parcel_code}
+                Retrait du courrier {deliveryTarget?.parcel_code ?? earlyCode}
               </h3>
-              <button onClick={() => setDeliveryTarget(null)} className="p-1 rounded-lg hover:bg-gray-100">
+              <button onClick={closeDelivery} className="p-1 rounded-lg hover:bg-gray-100">
                 <X className="w-5 h-5" style={{ color: 'var(--text-muted)' }} />
               </button>
             </div>
 
             <div className="p-5 space-y-4">
+              {earlyCode && (
+                <div className="rounded-lg px-3 py-2.5 space-y-1" style={{ backgroundColor: '#FFFBEB', border: '1px solid #FCD34D' }}>
+                  <p className="text-xs font-semibold leading-relaxed" style={{ color: '#92400E' }}>
+                    Pas encore sur le serveur : ce retrait sera relié au courrier automatiquement dès qu'il arrivera.
+                  </p>
+                  <p className="text-xs" style={{ color: '#92400E' }}>
+                    Gare de départ (d'après le code) : <strong>{earlyOrigin ?? 'non trouvée — vérifiez le code du ticket'}</strong>
+                  </p>
+                </div>
+              )}
               <div className="rounded-lg px-3 py-2.5" style={{ backgroundColor: '#FEF3C7', border: '1px solid #D97706' }}>
                 <p className="text-xs font-medium leading-relaxed" style={{ color: '#92400E' }}>
                   Veuillez renseigner au moins une information permettant d'identifier le client qui retire le colis.
@@ -1545,19 +1638,19 @@ export default function AgentColisDashboard() {
 
             <div className="px-5 py-4 flex gap-3" style={{ borderTop: '1px solid var(--border)' }}>
               <button
-                onClick={() => setDeliveryTarget(null)}
+                onClick={closeDelivery}
                 className="flex-1 px-4 py-2.5 rounded-lg text-sm font-medium border"
                 style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}
               >
                 Annuler
               </button>
               <button
-                onClick={confirmDelivery}
-                disabled={actionLoading === deliveryTarget.id}
+                onClick={earlyCode ? confirmEarlyWithdrawal : confirmDelivery}
+                disabled={earlyCode ? earlySaving : actionLoading === deliveryTarget?.id}
                 className="flex-1 px-4 py-2.5 rounded-lg text-sm font-semibold disabled:opacity-50"
                 style={{ backgroundColor: '#0B7439', color: '#fff' }}
               >
-                {actionLoading === deliveryTarget.id ? 'Enregistrement...' : 'Confirmer le retrait'}
+                {(earlyCode ? earlySaving : actionLoading === deliveryTarget?.id) ? 'Enregistrement...' : 'Confirmer le retrait'}
               </button>
             </div>
           </div>

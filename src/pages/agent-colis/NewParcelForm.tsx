@@ -3,12 +3,12 @@ import { useNavigate, useLocation } from 'react-router-dom'
 import { ArrowLeft, User, MapPin, Package, DollarSign, FileText, CheckCircle2, AlertTriangle, Printer } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { useCourrierUser, isNetworkError } from '@/services/courrier/useCourrierUser'
-import { supabase } from '@/services/supabase'
-import { createParcel, fetchParcelAgentInfo, fetchPosOriginPhones, markTicketPrinted } from '@/services/parcel.service'
-import { isOnline as courrierIsOnline, getPendingCount, enqueueSms, keepAndQueuePhotos, plannedPhotoPaths, flushSyncQueue } from '@/services/courrier/syncEngine'
+import { supabase, pingServer } from '@/services/supabase'
+import { createParcel, findSavedParcel, fetchParcelAgentInfo, fetchPosOriginPhones, markTicketPrinted } from '@/services/parcel.service'
+import { isOnline as courrierIsOnline, setOnline as setCourrierOnline, getPendingCount, enqueueSms, keepAndQueuePhotos, plannedPhotoPaths, flushSyncQueue } from '@/services/courrier/syncEngine'
 import { localInsertParcel, localInsertTrackingEvent, localUpdateParcel } from '@/services/courrier/offlineStore'
 import { getReferentiel } from '@/services/courrier/referentiels'
-import { generateOfflineParcelCodes, stationAgencyCode } from '@/services/courrier/parcelCodeGenerator'
+import { parcelCodesFor, peekPostParcelCode, usedPostParcelCode, registerParcelPost, stationAgencyCode } from '@/services/courrier/parcelCodeGenerator'
 import { useConnection } from '@/services/courrier/ConnectionContext'
 import { usePOSSession } from '@/services/pos/POSSessionContext'
 import { counterDestinationStationIds } from '@/services/courrier/counterDestinations'
@@ -171,6 +171,30 @@ export default function NewParcelForm() {
 
   const [showSyncQueue, setShowSyncQueue] = useState(false)
 
+  // Post number of this browser in the station, for the codes made on this post (11/12/2026)
+  useEffect(() => {
+    if (myStation?.id && courrierIsOnline()) void registerParcelPost(myStation.id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [myStation?.id, conn.status])
+
+  /** Does the server answer? Up to 3 close tries (about 10 s) before concluding it does not. */
+  async function serverReachable(): Promise<boolean> {
+    const t = toast.loading('Connexion instable : vérification…')
+    try {
+      for (let i = 0; i < 3; i++) {
+        if (await pingServer(4000)) {
+          setCourrierOnline(true)
+          conn.recheck()
+          return true
+        }
+        if (i < 2) await new Promise(r => setTimeout(r, 1500))
+      }
+      return false
+    } finally {
+      toast.dismiss(t)
+    }
+  }
+
   const [printModal, setPrintModal] = useState<{
     data: ParcelReceiptData
     parcelId: string
@@ -260,15 +284,14 @@ export default function NewParcelForm() {
     return stationAgencyCode(stationId)
   }
 
-  async function saveOffline(fullRecipientPhone: string, parcelId: string, photoPaths: string[], agencyCode: string) {
+  async function saveOffline(fullRecipientPhone: string, parcelId: string, photoPaths: string[], code: string) {
     if (!myStation) return
     const now = trustedNowIso()
     const totalAmount = Number(form.delivery_fee) + Number(form.sms_tracking_fee)
 
-    // Code of the offline form (agency code + H + 5 characters), final: the numbers of the
-    // sequence (020001, 020002…) are given by the server to the parcels saved online
-    const { parcel_code, reference, daily_sequence, tracking_url } =
-      await generateOfflineParcelCodes(myStation.id, agencyCode)
+    // The code of this post (11/12/2026: no more code « H »), final: the
+    // parcel goes to the server with it when the network is back
+    const { parcel_code, reference, daily_sequence, tracking_url } = await parcelCodesFor(myStation.id, code)
 
     const localParcel = await localInsertParcel({
       id: parcelId,
@@ -410,47 +433,80 @@ export default function NewParcelForm() {
 
     setLoading(true)
     try {
-      // Offline path: save locally, queue for sync, skip server-only features
-      if (!courrierIsOnline()) {
-        await saveOffline(fullRecipientPhone, parcelId, photoPaths, agencyCode)
-        return
+      // Every parcel takes the next code of this post (11/12/2026: no more code « H »): sent with
+      // it to the server, or saved on the device with it when the server does not answer. A post
+      // with no number yet gets one first (needs the server once); if that fails while online,
+      // the server gives its own next number as before.
+      let code = await peekPostParcelCode(myStation.id, agencyCode)
+      if (!code && (courrierIsOnline() || await serverReachable())) {
+        await registerParcelPost(myStation.id)
+        code = await peekPostParcelCode(myStation.id, agencyCode)
       }
 
-      // Online path: the server gives the code (agency code of the station + next number)
+      /** The parcel on the server, or null when the connection dropped before it got there. */
+      const sendParcel = async (code: string | null): Promise<Awaited<ReturnType<typeof createParcel>> | null> => {
+        try {
+          return await createParcel({
+            ...(code ? { parcel_code: code } : {}),
+            sender_name:            cleanedTexts().sender_name,
+            sender_phone:           fullSenderPhone,
+            sender_address:         null,
+            recipient_name:         cleanedTexts().recipient_name,
+            recipient_phone:        fullRecipientPhone,
+            recipient_city:         cleanedTexts().recipient_city,
+            recipient_address:      null,
+            origin_station_id:      myStation.id,
+            destination_station_id: form.destination_station_id,
+            declared_value:         Number(form.declared_value),
+            delivery_fee:           Number(form.delivery_fee),
+            sms_tracking_fee:       Number(form.sms_tracking_fee),
+            priority:               form.priority,
+            planned_date:           form.planned_date || null,
+            schedule_id:            null,
+            bus_id:                 null,
+            driver_id:              null,
+            nature:                 form.nature,
+            content_description:    cleanedTexts().content_description,
+            id:                     parcelId,
+            parcel_photos:          photoPaths,
+            notes:                  form.notes || null,
+            company_id:             null,
+          } as any)
+        } catch (err) {
+          // Sent again after a cut that came after the server saved it: same id, already there
+          const e = err as { code?: string; message?: string }
+          const alreadyThere = e?.code === '23505' && /pkey/.test(String(e?.message ?? ''))
+          // Code of this post already on the server (should not happen): skipped, the next one is tried
+          if (code && e?.code === '23505' && /parcel_code|reference/.test(String(e?.message ?? ''))) {
+            await usedPostParcelCode(myStation.id, code)
+            const next = await peekPostParcelCode(myStation.id, agencyCode)
+            if (!next || next === code) throw err
+            code = next
+            return await sendParcel(next)
+          }
+          if (!isNetworkError(err) && !alreadyThere) throw err
+          // The cut may have come after the server saved it (with its numbered code): read it back
+          return await findSavedParcel(parcelId).catch(() => null)
+        }
+      }
 
-      let parcel: Awaited<ReturnType<typeof createParcel>>
-      try {
-        parcel = await createParcel({
-          sender_name:            cleanedTexts().sender_name,
-          sender_phone:           fullSenderPhone,
-          sender_address:         null,
-          recipient_name:         cleanedTexts().recipient_name,
-          recipient_phone:        fullRecipientPhone,
-          recipient_city:         cleanedTexts().recipient_city,
-          recipient_address:      null,
-          origin_station_id:      myStation.id,
-          destination_station_id: form.destination_station_id,
-          declared_value:         Number(form.declared_value),
-          delivery_fee:           Number(form.delivery_fee),
-          sms_tracking_fee:       Number(form.sms_tracking_fee),
-          priority:               form.priority,
-          planned_date:           form.planned_date || null,
-          schedule_id:            null,
-          bus_id:                 null,
-          driver_id:              null,
-          nature:                 form.nature,
-          content_description:    cleanedTexts().content_description,
-          id:                     parcelId,
-          parcel_photos:          photoPaths,
-          notes:                  form.notes || null,
-          company_id:             null,
-        } as any)
-      } catch (err) {
-        // The connection dropped: the parcel is not on the server, save it on the device instead
-        if (!isNetworkError(err)) throw err
-        await saveOffline(fullRecipientPhone, parcelId, photoPaths, agencyCode)
+      let parcel: Awaited<ReturnType<typeof createParcel>> | null = null
+      if (courrierIsOnline() || (!code && await serverReachable())) {
+        parcel = await sendParcel(code)
+        // Cut during the sending and no code of this post: one more try once the server answers again
+        if (!parcel && !code && await serverReachable()) parcel = await sendParcel(null)
+      }
+      if (!parcel) {
+        if (!code) {
+          toast.error("Ce poste n'a pas encore de numéro de poste courrier : connectez-le une fois à Internet (même quelques secondes), puis enregistrez le courrier. Ensuite il pourra imprimer les codes même sans connexion.", { duration: 12000 })
+          return
+        }
+        await usedPostParcelCode(myStation.id, code)
+        await saveOffline(fullRecipientPhone, parcelId, photoPaths, code)
         return
       }
+      // The code printed (this post's, or the server's when the post had none)
+      await usedPostParcelCode(myStation.id, parcel.parcel_code)
 
       await supabase.from('parcel_tracking_events').insert({
         parcel_id:      parcel.id,
