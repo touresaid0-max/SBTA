@@ -105,19 +105,21 @@ async function serverMaxNumbers(
   counterId: string | undefined,
   departureDate: string | undefined,
   routeId?: string,
+  withoutCancelled = false,
 ): Promise<{ departure: number; route: number } | null> {
   if (!isOnline() || !departureDate) return null;
   try {
     let query = supabase
       .from('schedules')
-      .select('departure_number, route_number, route_id')
+      .select('departure_number, route_number, route_id, status')
       .eq('departure_station_id', stationId)
       .gte('departure_datetime', `${departureDate}T00:00:00`)
       .lt('departure_datetime', `${nextDay(departureDate)}T00:00:00`);
     if (counterId) query = query.eq('counter_id', counterId);
     const { data, error } = await query;
     if (error || !data) return null;
-    const rows = data as Array<{ departure_number: number | null; route_number: number | null; route_id: string | null }>;
+    const rows = (data as Array<{ departure_number: number | null; route_number: number | null; route_id: string | null; status: string | null }>)
+      .filter(r => !withoutCancelled || r.status !== 'annule');
     return {
       departure: Math.max(0, ...rows.map(r => r.departure_number ?? 0)),
       route: Math.max(0, ...rows.filter(r => !routeId || r.route_id === routeId).map(r => r.route_number ?? 0)),
@@ -136,6 +138,11 @@ export async function nextDepartureNumber(stationId: string, counterId?: string,
   const localMax = Math.max(0, ...stationDeparts.map(d => d.departure_number ?? 0));
   const server = await serverMaxNumbers(stationId, counterId, departureDate);
   return Math.max(localMax, server?.departure ?? 0) + 1;
+}
+
+/** Cancelled departure (flag or status kept on the device) */
+function isCancelledDepart(d: DepartRecord): boolean {
+  return d.cancelled === true || (d.status as string | undefined) === 'cancelled' || (d.status as string | undefined) === 'annule';
 }
 
 /** The station numbers its departures continuously (admin › Gares), not per line */
@@ -157,10 +164,14 @@ export async function nextRouteNumber(stationId: string, routeId: string, counte
   if (counterId && !sequential) {
     routeDeparts = routeDeparts.filter(d => d.counter_id === counterId);
   }
+  // Per line, the cancelled departures no longer take a number (11/12/2026): after #1, #2, #3 and
+  // two cancelled departures the next one is #4, not #6 (Soubré, 10/12/2026). The stations with
+  // continuous numbering (ADJAME-DIVO) keep their own rule.
+  if (!sequential) routeDeparts = routeDeparts.filter(d => !isCancelledDepart(d));
   const localMax = Math.max(0, ...routeDeparts.map(d => d.route_number ?? 0));
   const server = sequential
     ? await serverMaxNumbers(stationId, undefined, departureDate)
-    : await serverMaxNumbers(stationId, counterId, departureDate, routeId);
+    : await serverMaxNumbers(stationId, counterId, departureDate, routeId, true);
   return Math.max(localMax, server?.route ?? 0) + 1;
 }
 
@@ -203,9 +214,11 @@ export async function renumberDepartsAfterCancellation(
     .filter(d =>
       d.id !== cancelledDepart.id &&
       (sequential || d.route_id === cancelledDepart.route_id) &&
+      // Per line, each counter has its own numbers: another counter's departures keep theirs
+      (sequential || !cancelledDepart.counter_id || d.counter_id === cancelledDepart.counter_id) &&
       d.station_id === cancelledDepart.station_id &&
       d.departure_date === cancelledDepart.departure_date &&
-      !d.cancelled,
+      !isCancelledDepart(d),
     )
     .sort((a, b) => (a.route_number ?? 0) - (b.route_number ?? 0));
 
