@@ -8,6 +8,7 @@ import type { ScheduledBus } from '@/components/parcel/BusSelector'
 import { setPrintingGuard } from '@/store/authStore'
 import { getPrintCustomization } from '@/services/printCustomization'
 import { printLogoSrc } from '@/services/pos/printLogos'
+import { stationPlace } from '@/utils/stationPlace'
 
 async function loadImageDataUrl(url: string): Promise<string> {
   const response = await fetch(url)
@@ -439,13 +440,14 @@ export interface ParcelAgentInfo {
 
 /**
  * DESTINATION printed on the receipt: the city, except for Abidjan, which has many stations: there
- * the chosen station is printed instead of « ABIDJAN » (04/12/2026).
+ * the place of the chosen station (04/12/2026: the station; 11/12/2026: its place, ADJAME-BOUAKE →
+ * ADJAME, YOP-DALOA → YOPOUGON, as in the courrier lists).
  */
 function receiptDestination(parcel: Parcel): string {
   const city = (parcel.recipient_city ?? '').trim()
   const isAbidjan = city.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase() === 'ABIDJAN'
   const station = (parcel.destination_station_name ?? '').trim()
-  return (isAbidjan && station ? station : city).toUpperCase()
+  return isAbidjan && station ? stationPlace(station) : city.toUpperCase()
 }
 
 export function buildReceiptData(
