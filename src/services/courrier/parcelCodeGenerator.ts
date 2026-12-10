@@ -21,10 +21,11 @@ export function formatReference(date: Date, code: string): string {
 // ── Parcel codes per post (11/12/2026) ──
 // The real code is printed even without network (ticket of the client and ticket stuck on the
 // parcel), with no code « H » and no number kept in advance. Each post (browser of a PC) that
-// registers parcels gets once, online, a post number in its station (01 to 99: migration
-// 20261211120000), then makes its codes itself, online or not:
-//   agency code + post number on 2 digits + number that follows (4 digits at least)
-//   e.g. ADJAME-AGBOVILLE (15), post 01: 15010001, 15010002…; post 02: 15020001…
+// registers parcels gets once, online, a post number in its station (1 to 9: migrations
+// 20261211120000 and 20261211140000), then makes its codes itself, online or not:
+//   agency code (2 digits) + post number (1 digit) + number that follows (4 digits at least)
+//   e.g. ADJAME-AGBOVILLE (15), post 1: 1510001, 1510002…; post 2: 1520001… (7 digits;
+//   8 digits from 2026-12-11 to its change the same day: 15010001)
 // Two posts never have the same post number in a station: their codes cannot meet. The parcel
 // goes to the server with its code (kept by the server's trigger) as soon as the network is back.
 // Earlier codes keep their form (6 digits given by the server, or « H » for offline ones).
@@ -40,9 +41,9 @@ interface ParcelPostRecord {
 const postKey = (stationId: string) => `parcel_post_${stationId}`
 let registering: Promise<ParcelPostRecord | null> | null = null
 
-/** Code of the post: agency code + post number (2 digits) + number (4 digits at least). */
+/** Code of the post: agency code + post number (1 digit) + number (4 digits at least). */
 export function formatPostParcelCode(agencyCode: string, postNumber: number, seq: number): string {
-  return `${agencyCode}${pad(postNumber, 2)}${pad(seq, 4)}`
+  return `${agencyCode}${postNumber}${pad(seq, 4)}`
 }
 
 async function readPost(stationId: string): Promise<ParcelPostRecord | null> {
@@ -108,7 +109,7 @@ export async function usedPostParcelCode(stationId: string, code: string): Promi
   await db.transaction('rw', db.referentiels, async () => {
     const rec = await readPost(stationId)
     if (!rec) return
-    const prefix = `${rec.agency_code}${pad(rec.post_number, 2)}`
+    const prefix = `${rec.agency_code}${rec.post_number}`
     if (!code.startsWith(prefix)) return
     const seq = Number(code.slice(prefix.length))
     if (Number.isInteger(seq) && seq > rec.last_seq) await writePost(stationId, { ...rec, last_seq: seq })
