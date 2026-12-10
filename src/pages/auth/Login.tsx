@@ -3,6 +3,8 @@ import { useNavigate, Link } from 'react-router-dom';
 import { useAuthStore, ROLE_REDIRECTS } from '../../store/authStore';
 import { Bus, Eye, EyeOff, ArrowRight, Shield, Zap, Globe } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { loginCourrierOffline, rememberCourrierLogin, forgetCourrierLogin } from '@/services/courrier/offlineAuth';
+import { isNetworkError } from '@/services/courrier/useCourrierUser';
 
 type BeforeInstallPromptEvent = Event & {
   prompt: () => Promise<void>;
@@ -54,22 +56,40 @@ export default function Login() {
     setInstallPrompt(null);
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-
-    if (!navigator.onLine) {
-      toast.error('Une connexion Internet est nécessaire pour vous authentifier.');
+  // Without network (11/12/2026): an agent courrier who signed in online on this device in the
+  // last 30 days signs in with the login kept on the device, and works offline
+  const offlineSignIn = async () => {
+    const result = await loginCourrierOffline(email.trim(), password);
+    if (result.success && result.session) {
+      toast.success('Connexion hors ligne réussie : les courriers seront envoyés au retour d\'Internet');
+      navigate(ROLE_REDIRECTS[result.session.role as keyof typeof ROLE_REDIRECTS] ?? '/agent-colis/dashboard', { replace: true });
       return;
     }
+    const noLoginKept = /aucune session hors ligne/i.test(result.error ?? '');
+    toast.error(noLoginKept
+      ? 'Pas de connexion Internet. Seuls les agents courrier déjà connectés une fois en ligne sur ce poste (30 derniers jours) peuvent entrer sans Internet.'
+      : (result.error ?? 'Une connexion Internet est nécessaire pour vous authentifier.'), { duration: 8000 });
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
 
     if (!email || !password) {
       toast.error('Veuillez remplir tous les champs');
       return;
     }
 
+    if (!navigator.onLine) {
+      await offlineSignIn();
+      return;
+    }
+
     try {
       await login(email, password);
       const user = useAuthStore.getState().user;
+
+      // Agent courrier: login kept on this device for 30 days (sign in again without network)
+      if (user?.role === 'agent_colis') await rememberCourrierLogin(email.trim(), password).catch(() => undefined);
 
       if (user?.role) {
         const redirectPath = user.assistance_gp ? '/gerant-principal/stock' : (ROLE_REDIRECTS[user.role] ?? '/');
@@ -80,6 +100,12 @@ export default function Login() {
       }
     } catch (error: any) {
       console.error('Login error:', error);
+      // The server did not answer: the login kept on this device (agents courrier)
+      if (isNetworkError(error)) {
+        await offlineSignIn();
+        return;
+      }
+      if (/invalid login credentials/i.test(String(error?.message ?? ''))) forgetCourrierLogin(email.trim());
       toast.error(error.message || 'Erreur de connexion');
     }
   };
