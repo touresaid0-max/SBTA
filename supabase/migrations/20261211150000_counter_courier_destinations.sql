@@ -14,7 +14,10 @@
 
 CREATE TABLE IF NOT EXISTS public.counter_courier_destinations (
   counter_id uuid        NOT NULL REFERENCES public.counters(id) ON DELETE CASCADE,
-  station_id uuid        NOT NULL REFERENCES public.stations(id) ON DELETE CASCADE,
+  -- Pas de clé étrangère vers stations : avec les deux clés (guichet et gare) dans la clé primaire, le
+  -- serveur d'API voyait un deuxième lien guichets ↔ gares et les écrans qui lisent « la gare du
+  -- guichet » (Admin › Guichets, connexion du guichet) recevaient une erreur.
+  station_id uuid        NOT NULL,
   mode       text        NOT NULL CHECK (mode IN ('ajout', 'retrait')),
   created_at timestamptz NOT NULL DEFAULT now(),
   created_by uuid        DEFAULT auth.uid(),
