@@ -284,8 +284,28 @@ export default function Stations() {
     }
   };
 
+  // Code agence (11/12/2026): exactly 2 digits, not used by another station. It starts the parcel
+  // codes (1510001…): a code of 3 digits made them longer (200010001 before the 7-digit form), and a code that starts
+  // with another station's (200 and 20, 105 and 10) could give two parcels the same code.
+  const agencyCodeProblem = (raw: string): string | null => {
+    const code = raw.trim();
+    if (!code) return null;
+    if (!/^\d{2}$/.test(code)) return 'Le code agence doit faire exactement 2 chiffres (ex. 07, 18, 65).';
+    const other = stations.find(st => st.id !== editingId && (st.agency_code ?? '').trim() === code);
+    if (other) return `Le code agence ${code} est déjà utilisé par la gare ${other.name}.`;
+    return null;
+  };
+  const usedAgencyCodes = new Set(stations.filter(st => st.id !== editingId).map(st => (st.agency_code ?? '').trim()).filter(Boolean));
+  const freeAgencyCodes = Array.from({ length: 99 }, (_, i) => String(i + 1).padStart(2, '0')).filter(c => !usedAgencyCodes.has(c)).slice(0, 6);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    const agencyError = agencyCodeProblem(formData.agency_code ?? '');
+    if (agencyError) {
+      toast.error(agencyError);
+      return;
+    }
 
     // Validate per-destination agency codes before saving
     const filledRows = destCodes.filter(r => r.destination_station_id || r.agency_code.trim());
@@ -985,13 +1005,24 @@ export default function Stations() {
                   <input
                     type="text"
                     value={formData.agency_code}
-                    onChange={(e) => setFormData({ ...formData, agency_code: e.target.value })}
+                    onChange={(e) => setFormData({ ...formData, agency_code: e.target.value.replace(/\D/g, '').slice(0, 2) })}
                     className="w-full p-3 border rounded-lg"
-                    placeholder="Ex: 01, 02, 03..."
-                    maxLength={10}
+                    style={agencyCodeProblem(formData.agency_code ?? '') ? { borderColor: '#DC2626' } : undefined}
+                    placeholder="Ex: 07, 18, 65"
+                    inputMode="numeric"
+                    maxLength={2}
                   />
-                  <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
-                    Identifiant unique de l'agence, utilise comme prefixe dans les codes courrier
+                  {agencyCodeProblem(formData.agency_code ?? '') ? (
+                    <p className="text-xs mt-1 font-medium" style={{ color: '#DC2626' }}>
+                      {agencyCodeProblem(formData.agency_code ?? '')}
+                    </p>
+                  ) : (
+                    <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
+                      2 chiffres, propre à la gare : il commence les codes courrier (ex. 15 → 1510001).
+                    </p>
+                  )}
+                  <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                    Codes libres : {freeAgencyCodes.join(', ')}…
                   </p>
                 </div>
 
