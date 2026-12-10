@@ -3,6 +3,7 @@ import { pingServer, setSessionRenewal } from '@/services/supabase';
 import { syncBannerLabel } from '@/components/shared/SyncStatusBanner';
 import { setOnline as setSyncEngineOnline } from './syncEngine';
 import { applyDataRetention } from '@/services/offline/dataRetention';
+import { requestPersistentStorage } from '@/services/pos/persistentStorage';
 
 export type ConnectionStatus = 'online' | 'offline' | 'checking';
 
@@ -76,6 +77,9 @@ export function ConnectionProvider({ children }: { children?: ReactNode }) {
 
   // Personal data kept on the device for a limited time only (once a day, also offline)
   useEffect(() => {
+    // Parcels not yet sent live in the browser (a whole day without network): ask it not to erase
+    // them when the disk is nearly full, as the guichet does (11/12/2026: agents' PCs too)
+    void requestPersistentStorage();
     void applyDataRetention().catch(() => { /* tried again at the next start */ });
   }, []);
 
