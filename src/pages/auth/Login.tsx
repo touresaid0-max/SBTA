@@ -207,7 +207,7 @@ export default function Login() {
 
           {!isOnline && (
             <div className="mb-5 rounded-xl px-4 py-3 text-sm" style={{ backgroundColor: '#FEF3C7', color: '#92400E', border: '1px solid #FCD34D' }}>
-              Vous êtes hors connexion. Une connexion Internet est nécessaire pour vous authentifier.
+              Vous êtes hors connexion. Les agents courrier déjà connectés une fois en ligne sur ce poste peuvent quand même se connecter.
             </div>
           )}
 
