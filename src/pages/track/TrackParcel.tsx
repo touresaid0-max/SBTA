@@ -6,6 +6,7 @@ import { fr } from 'date-fns/locale'
 import { supabase } from '@/services/supabase'
 import { fetchTrackingEvents } from '@/services/parcel.service'
 import type { Parcel, ParcelTrackingEvent, ParcelStatus } from '@/types/parcel.types'
+import { stationPlace } from '@/utils/stationPlace'
 
 const STATUS_CONFIG: Record<ParcelStatus, { label: string; color: string; bg: string; pct: number }> = {
   enregistre:    { label: 'Enregistré',       color: '#0B7439', bg: '#d4edda', pct: 20 },
@@ -162,13 +163,13 @@ export default function TrackParcel() {
 
               {/* Route */}
               <div className="flex items-center gap-2 text-sm">
-                <span className="font-semibold" style={{ color: '#111827' }}>{parcel.origin_station_name}</span>
+                <span className="font-semibold" style={{ color: '#111827' }}>{stationPlace(parcel.origin_station_name) || parcel.origin_station_name}</span>
                 <div className="flex-1 flex items-center gap-1">
                   <div className="flex-1 border-t border-dashed" style={{ borderColor: '#D1D5DB' }} />
                   <ArrowRight className="w-4 h-4" style={{ color: '#9CA3AF' }} />
                   <div className="flex-1 border-t border-dashed" style={{ borderColor: '#D1D5DB' }} />
                 </div>
-                <span className="font-semibold" style={{ color: '#111827' }}>{parcel.destination_station_name}</span>
+                <span className="font-semibold" style={{ color: '#111827' }}>{stationPlace(parcel.destination_station_name) || parcel.destination_station_name}</span>
               </div>
             </div>
 
@@ -219,7 +220,7 @@ export default function TrackParcel() {
                 </div>
                 <div>
                   <p className="text-xs font-semibold" style={{ color: '#6B7280' }}>DESTINATION</p>
-                  <p className="font-medium" style={{ color: '#111827' }}>{parcel.recipient_city}</p>
+                  <p className="font-medium" style={{ color: '#111827' }}>{stationPlace(parcel.destination_station_name) || parcel.recipient_city}</p>
                 </div>
                 <div>
                   <p className="text-xs font-semibold" style={{ color: '#6B7280' }}>CONTENU</p>
