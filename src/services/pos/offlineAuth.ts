@@ -129,7 +129,7 @@ export async function login(email: string, password: string): Promise<POSLoginRe
         try {
           const { data: counter } = await supabase
             .from('counters')
-            .select('id, counter_number, station_id, courrier_enabled, stations!inner(name)')
+            .select('id, counter_number, station_id, courrier_enabled, stations!counters_station_id_fkey!inner(name)')
             .eq('assigned_user_id', user.id)
             .eq('is_active', true)
             .maybeSingle();

@@ -166,14 +166,16 @@ export default function Counters() {
     try {
       const { data, error } = await supabase
         .from('counters')
-        .select('*, stations(name, cities(name)), assigned_user:assigned_user_id(full_name, email), manager:manager_id(full_name)')
+        // Links named (11/12/2026): another table joining guichets and gares made « stations » ambiguous
+        .select('*, stations!counters_station_id_fkey(name, cities!stations_city_id_fkey(name)), assigned_user:assigned_user_id(full_name, email), manager:manager_id(full_name)')
         .order('station_id')
         .order('counter_number');
 
       if (error) throw error;
       setCounters(data || []);
-    } catch {
-      toast.error('Erreur de chargement');
+    } catch (err) {
+      // The server's message, so that the cause can be found
+      toast.error(`Erreur de chargement${(err as { message?: string })?.message ? ` : ${(err as { message?: string }).message}` : ''}`, { duration: 10000 });
     } finally {
       setLoading(false);
     }

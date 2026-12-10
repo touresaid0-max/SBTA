@@ -160,7 +160,7 @@ export default function Header({ onMenuToggle }: HeaderProps) {
     if (user?.role !== 'guichetier' || !user?.id) return;
     supabase
       .from('counters')
-      .select('counter_number, stations(name)')
+      .select('counter_number, stations!counters_station_id_fkey(name)')
       .eq('assigned_user_id', user.id)
       .maybeSingle()
       .then(({ data }) => {
