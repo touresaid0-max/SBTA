@@ -9,7 +9,8 @@ import { supabase } from '../../services/supabase';
  * departure_sequence_schedule_id_fkey ») — and without that refusal the tickets sold on it would
  * have been erased with it (reservations: ON DELETE CASCADE). Now: what the departure holds is
  * shown first; a departure with sales is not deleted (cancel it instead); an empty one is deleted
- * on the server in one step (admin_delete_schedule).
+ * on the server in one step (admin_delete_schedule), only after the itinerary name has been typed
+ * (like deleting a GitHub repository), and the server writes who/when in the audit journal.
  */
 export interface ScheduleToDelete {
   id: string;
@@ -27,6 +28,10 @@ interface Contents {
   departs_lies: number;
   autres: number;
 }
+
+/** « Adjame – Daloa » typed as « adjame - daloa » counts: case, dash kind and spaces don't matter. */
+const normalizeName = (v: string) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .replace(/[‐‑‒–—−]/g, '-').replace(/\s*-\s*/g, ' - ').replace(/\s+/g, ' ').trim().toLowerCase();
 
 const LABELS: [keyof Contents, string, string][] = [
   ['tickets', 'ticket vendu', 'tickets vendus'],
@@ -46,6 +51,7 @@ export default function DeleteScheduleDialog({ schedule, onClose, onDeleted }: {
   const [contents, setContents] = useState<Contents | null>(null);
   const [checkError, setCheckError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [typed, setTyped] = useState('');
 
   useEffect(() => {
     let cancelled = false;
@@ -59,8 +65,10 @@ export default function DeleteScheduleDialog({ schedule, onClose, onDeleted }: {
 
   const held = contents ? LABELS.filter(([k]) => (contents[k] ?? 0) > 0) : [];
   const blocked = held.length > 0;
+  const confirmed = normalizeName(typed) === normalizeName(schedule.route);
 
   const remove = async () => {
+    if (!confirmed) return;
     setDeleting(true);
     const { error } = await supabase.rpc('admin_delete_schedule', { p_schedule_id: schedule.id });
     setDeleting(false);
@@ -116,7 +124,26 @@ export default function DeleteScheduleDialog({ schedule, onClose, onDeleted }: {
           {contents && !blocked && (
             <div className="rounded-lg px-3 py-2.5 flex gap-2 text-sm" style={{ backgroundColor: '#FFFBEB', border: '1px solid #FCD34D', color: '#92400E' }}>
               <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-              <span>Ce départ est vide (aucun ticket, bagage, courrier ni dépense). Il sera supprimé définitivement.</span>
+              <span>Ce départ est vide (aucun ticket, bagage, courrier ni dépense). Il sera supprimé définitivement. Votre nom, la date et l'heure seront notés dans le Journal d'audit.</span>
+            </div>
+          )}
+
+          {contents && !blocked && (
+            <div className="space-y-1.5">
+              <label htmlFor="confirm-schedule-name" className="text-sm block" style={{ color: 'var(--text-secondary, #374151)' }}>
+                Pour confirmer, tapez le nom de l'itinéraire <strong style={{ color: 'var(--text-primary, #111827)' }}>{schedule.route}</strong>
+              </label>
+              <input
+                id="confirm-schedule-name"
+                value={typed}
+                onChange={e => setTyped(e.target.value)}
+                onKeyDown={e => { if (e.key === 'Enter' && confirmed && !deleting) remove(); }}
+                onPaste={e => e.preventDefault()}
+                autoComplete="off"
+                autoFocus
+                className="w-full px-3 py-2 rounded-lg text-sm border outline-none focus:ring-2"
+                style={{ borderColor: confirmed ? '#B42318' : 'var(--border, #D1D5DB)' }}
+              />
             </div>
           )}
         </div>
@@ -126,7 +153,7 @@ export default function DeleteScheduleDialog({ schedule, onClose, onDeleted }: {
             {blocked ? 'Fermer' : 'Annuler'}
           </button>
           {contents && !blocked && (
-            <button onClick={remove} disabled={deleting} className="flex-1 px-4 py-2.5 rounded-lg text-sm font-semibold text-white disabled:opacity-50" style={{ backgroundColor: '#B42318' }}>
+            <button onClick={remove} disabled={deleting || !confirmed} className="flex-1 px-4 py-2.5 rounded-lg text-sm font-semibold text-white disabled:opacity-50" style={{ backgroundColor: '#B42318' }}>
               {deleting ? 'Suppression…' : 'Supprimer définitivement'}
             </button>
           )}
