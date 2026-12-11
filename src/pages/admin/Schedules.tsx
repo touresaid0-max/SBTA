@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import {
   Calendar, Plus, CreditCard as Edit2, Trash2, Bus, Route as RouteIcon,
   Clock, User, RotateCcw, CheckCircle2, X, History, AlertTriangle, Loader2,
-  Search, Filter, MapPin, Receipt, Unlock
+  Search, Filter, MapPin, Receipt, Unlock, Wrench
 } from 'lucide-react';
 import { supabase } from '../../services/supabase';
 import toast from 'react-hot-toast';
@@ -10,6 +10,7 @@ import { format, startOfDay } from 'date-fns';
 import { safeFormat } from '@/utils/safeFormat';
 import { useLatestRequest } from '@/hooks/useLatestRequest';
 import DeleteScheduleDialog, { type ScheduleToDelete } from '../../components/admin/DeleteScheduleDialog';
+import DeclareBreakdownModal, { type BreakdownTarget } from '../../components/admin/DeclareBreakdownModal';
 
 function toLocalDatetimeInput(iso: string): string {
   if (!iso) return '';
@@ -449,6 +450,8 @@ export default function Schedules() {
   // Deleting a departure (11/12/2026): SBTA window showing what it holds; one with sales is not
   // deleted (its tickets would have been erased with it); an empty one is deleted on the server
   const [toDelete, setToDelete] = useState<ScheduleToDelete | null>(null);
+  // « Signaler une panne », as the chef de gare does (11/12/2026)
+  const [toBreakdown, setToBreakdown] = useState<BreakdownTarget | null>(null);
   const handleDelete = (schedule: Schedule) => {
     setToDelete({
       id: schedule.id,
@@ -1207,6 +1210,25 @@ export default function Schedules() {
                           <History className="w-4 h-4 text-[#64748B]" />
                         </button>
                       )}
+                      {/* A departure not cancelled, not finished and not already broken down */}
+                      {!['annule', 'termine', 'panne', 'convoi'].includes(String(schedule.status)) && (
+                        <button
+                          onClick={() => setToBreakdown({
+                            id: schedule.id,
+                            route: schedule.route_name || schedule.routes?.name || 'Départ',
+                            when: safeFormat(schedule.departure_datetime, "dd/MM/yyyy 'à' HH:mm"),
+                            bus: schedule.buses?.registration_number ?? null,
+                            driver: schedule.drivers?.full_name ?? null,
+                            seats: schedule.seats_reserved ?? 0,
+                            capacity: (schedule.seats_reserved ?? 0) + (schedule.seats_available ?? 0),
+                            fillRate: Number(schedule.fill_rate ?? 0),
+                          })}
+                          className="p-2 hover:bg-red-50 rounded-lg"
+                          title="Signaler une panne"
+                        >
+                          <Wrench className="w-4 h-4" style={{ color: '#DC2626' }} />
+                        </button>
+                      )}
                       <button
                         onClick={() => handleEdit(schedule)}
                         className="p-2 hover:bg-gray-100 rounded-lg"
@@ -1262,6 +1284,13 @@ export default function Schedules() {
             </button>
           </div>
         </div>
+      )}
+      {toBreakdown && (
+        <DeclareBreakdownModal
+          schedule={toBreakdown}
+          onClose={() => setToBreakdown(null)}
+          onDeclared={() => { setToBreakdown(null); loadData(); }}
+        />
       )}
       {toDelete && (
         <DeleteScheduleDialog

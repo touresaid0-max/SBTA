@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import DeclareBreakdownPicker from '@/components/admin/DeclareBreakdownPicker';
 import { supabase } from '../../services/supabase';
 import { useAuthStore } from '../../store/authStore';
 import { safeFormat } from '@/utils/safeFormat';
@@ -113,6 +114,7 @@ export default function GestionnaireBreakdowns({ mode = 'gestionnaire' }: { mode
   const [submitting, setSubmitting] = useState(false);
 
   const [audit, setAudit] = useState<AuditRow[]>([]);
+  const [showDeclare, setShowDeclare] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
 
   const myCompanyId = user?.company_id;
@@ -393,6 +395,14 @@ export default function GestionnaireBreakdowns({ mode = 'gestionnaire' }: { mode
             {isDaf ? 'Toutes sociétés — traitement et répartition des recettes' : 'Répartition du solde net (recette − charges) entre sociétés'}
           </p>
         </div>
+        <div className="flex gap-2">
+        {/* The DAF declares a breakdown too (11/12/2026), as the chef de gare and the admin */}
+        {isDaf && (
+          <button onClick={() => setShowDeclare(true)}
+            className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-white" style={{ backgroundColor: '#DC2626' }}>
+            <Wrench className="w-4 h-4" /> Signaler une panne
+          </button>
+        )}
         <button
           onClick={load}
           disabled={refreshing}
@@ -402,6 +412,7 @@ export default function GestionnaireBreakdowns({ mode = 'gestionnaire' }: { mode
           <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
           Actualiser
         </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -828,6 +839,9 @@ export default function GestionnaireBreakdowns({ mode = 'gestionnaire' }: { mode
             </div>
           </div>
         </div>
+      )}
+      {showDeclare && (
+        <DeclareBreakdownPicker onClose={() => setShowDeclare(false)} onDeclared={() => { setShowDeclare(false); load(); }} />
       )}
     </div>
   );
