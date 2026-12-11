@@ -66,6 +66,8 @@ export interface ParcelTrackingEvent {
 }
 
 export interface ParcelReceiptData {
+  /** Agent who registered the parcel, printed with his courier code (11/12/2026) */
+  agent_name?: string | null
   agency_name:      string
   agency_phone:     string
   print_date:       string

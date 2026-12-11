@@ -173,7 +173,7 @@ export default function NewParcelForm() {
 
   // Post number of this browser in the station, for the codes made on this post (11/12/2026)
   useEffect(() => {
-    if (myStation?.id && courrierIsOnline()) void registerParcelPost(myStation.id)
+    if (myStation?.id && courrierIsOnline()) void registerParcelPost(myStation.id, user.id)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [myStation?.id, conn.status])
 
@@ -387,6 +387,7 @@ export default function NewParcelForm() {
         agentInfo,
         courierQrEnabled,
       )
+      receiptData.agent_name = user.full_name || null
       setPrintModal({ data: receiptData, parcelId: localParcel.id, isOffline: true, localParcel })
       setPrintCopy('client')
     } catch {
@@ -437,10 +438,10 @@ export default function NewParcelForm() {
       // it to the server, or saved on the device with it when the server does not answer. A post
       // with no number yet gets one first (needs the server once); if that fails while online,
       // the server gives its own next number as before.
-      let code = await peekPostParcelCode(myStation.id, agencyCode)
+      let code = await peekPostParcelCode(myStation.id, agencyCode, user.id)
       if (!code && (courrierIsOnline() || await serverReachable())) {
-        await registerParcelPost(myStation.id)
-        code = await peekPostParcelCode(myStation.id, agencyCode)
+        await registerParcelPost(myStation.id, user.id)
+        code = await peekPostParcelCode(myStation.id, agencyCode, user.id)
       }
 
       /** The parcel on the server, or null when the connection dropped before it got there. */
@@ -478,8 +479,8 @@ export default function NewParcelForm() {
           const alreadyThere = e?.code === '23505' && /pkey/.test(String(e?.message ?? ''))
           // Code of this post already on the server (should not happen): skipped, the next one is tried
           if (code && e?.code === '23505' && /parcel_code|reference/.test(String(e?.message ?? ''))) {
-            await usedPostParcelCode(myStation.id, code)
-            const next = await peekPostParcelCode(myStation.id, agencyCode)
+            await usedPostParcelCode(myStation.id, code, user.id)
+            const next = await peekPostParcelCode(myStation.id, agencyCode, user.id)
             if (!next || next === code) throw err
             code = next
             return await sendParcel(next)
@@ -501,12 +502,12 @@ export default function NewParcelForm() {
           toast.error("Ce poste n'a pas encore de numéro de poste courrier : connectez-le une fois à Internet (même quelques secondes), puis enregistrez le courrier. Ensuite il pourra imprimer les codes même sans connexion.", { duration: 12000 })
           return
         }
-        await usedPostParcelCode(myStation.id, code)
+        await usedPostParcelCode(myStation.id, code, user.id)
         await saveOffline(fullRecipientPhone, parcelId, photoPaths, code)
         return
       }
       // The code printed (this post's, or the server's when the post had none)
-      await usedPostParcelCode(myStation.id, parcel.parcel_code)
+      await usedPostParcelCode(myStation.id, parcel.parcel_code, user.id)
 
       await supabase.from('parcel_tracking_events').insert({
         parcel_id:      parcel.id,
@@ -542,6 +543,7 @@ export default function NewParcelForm() {
           agentInfo,
           myStationQr?.courier_qr_enabled ?? true,
         )
+        receiptData.agent_name = user.full_name || null
         setPrintModal({
           data: receiptData,
           parcelId: parcel.id,

@@ -13,7 +13,6 @@ import { useCourrierUser, isNetworkError } from '@/services/courrier/useCourrier
 import PhoneInputCI from '@/components/shared/PhoneInputCI'
 import { phoneCIError, toStoredPhoneCI } from '@/utils/phoneCI'
 import { cleanText, TEXT_LIMITS } from '@/utils/textInput'
-import { myParcelPost, stationAgencyCode } from '@/services/courrier/parcelCodeGenerator'
 import { getReferentiel } from '@/services/courrier/referentiels'
 import ExpeditionModal, { type ExpeditionBus, type ExpeditionDriver, type ExpeditionParcel } from '@/components/parcel/ExpeditionModal'
 import { supabase } from '@/services/supabase'
@@ -41,7 +40,7 @@ import { CourrierSyncQueueModal } from '@/components/parcel/CourrierSyncQueueMod
 import { trustedNow, trustedNowIso } from '@/services/offline/deviceClock'
 import { parcelRevenue } from '@/utils/parcelRevenue'
 import { stationPlace } from '@/utils/stationPlace'
-import { ensureParcelPost, stationNameOfCode } from '@/services/courrier/parcelCodeGenerator'
+import { registerParcelPost, stationNameOfCode } from '@/services/courrier/parcelCodeGenerator'
 
 // A bordereau group = all parcels sharing the same bus + destination
 interface BordereauGroup {
@@ -120,8 +119,10 @@ export default function AgentColisDashboard() {
   // Post number of this browser for the parcel codes, asked once while online (11/12/2026): with
   // it the parcels registered later print their real code even without network
   useEffect(() => {
-    if (user?.station_id && courrierIsOnline()) void ensureParcelPost(user.station_id)
-  }, [user?.station_id])
+    // The agent's courier code (set in Admin › Gares) asked at each opening: a code set or changed
+    // by the admin is used at once (11/12/2026)
+    if (user?.station_id && courrierIsOnline()) void registerParcelPost(user.station_id, user.id)
+  }, [user?.station_id, user.id])
   const [showSyncQueue, setShowSyncQueue] = useState(false)
 
   // All fetched data (full period for lists)
@@ -357,45 +358,23 @@ export default function AgentColisDashboard() {
     })()
     return () => { alive = false }
   }, [period, stationId, outgoing, incoming])
-  // ── Courier posts of the station (11/12/2026) ────────────────────────────
-  // Several PCs register parcels in a station: each has its post number, written in the codes
-  // (7 digits = agency code + post + number: 1520001 is post 2). Their parcels and revenue were
-  // all mixed; each post now sees its own first, and the whole station on demand.
-  const [myPost, setMyPost] = useState<number | null>(null)
-  const [agencyCode, setAgencyCode] = useState('')
-  const [postFilter, setPostFilter] = useState<'mine' | 'all' | number>('all')
-  useEffect(() => {
-    if (!stationId) return
-    let alive = true
-    ;(async () => {
-      const mine = await myParcelPost(stationId).catch(() => null)
-      const code = mine?.agency_code || await stationAgencyCode(stationId).catch(() => '')
-      if (!alive) return
-      setMyPost(mine?.post_number ?? null)
-      setAgencyCode(code)
-      if (mine?.post_number) setPostFilter('mine')
-    })()
-    return () => { alive = false }
-  }, [stationId])
-  /** Post that registered the parcel, read in its code; null for the codes made before the posts */
-  const postOf = useCallback((p: Parcel): number | null => {
-    const c = p.parcel_code ?? ''
-    return agencyCode && /^\d{7}$/.test(c) && c.startsWith(agencyCode) ? Number(c[2]) : null
-  }, [agencyCode])
-  const shownPost = postFilter === 'mine' ? myPost : postFilter === 'all' ? null : postFilter
-  const byPost = useCallback((list: Parcel[]) => (shownPost == null ? list : list.filter(p => postOf(p) === shownPost)), [shownPost, postOf])
+  // ── Each agent's work (11/12/2026) ───────────────────────────────────────
+  // Several agents register parcels in a station: their parcels and revenue were all mixed. Each
+  // agent now sees his own first (the account that registered the parcel), the station on demand.
+  const [mineOnly, setMineOnly] = useState(true)
+  const isMine = useCallback((p: Parcel) => (p as unknown as { registered_by?: string | null }).registered_by === user.id, [user.id])
+  const byAgent = useCallback((list: Parcel[]) => (mineOnly ? list.filter(isMine) : list), [mineOnly, isMine])
 
   const kpiOutgoingAll = todayLists?.out ?? outgoing
-  const kpiOutgoing = useMemo(() => byPost(kpiOutgoingAll), [byPost, kpiOutgoingAll])
+  const kpiOutgoing = useMemo(() => byAgent(kpiOutgoingAll), [byAgent, kpiOutgoingAll])
   const kpiIncoming = todayLists?.inc ?? incoming
-  const outgoingShown = useMemo(() => byPost(outgoing), [byPost, outgoing])
-  // What each post of the station did over the period shown (whatever the post shown): number of
-  // parcels, revenue, SMS fees, where they are, first and last registration
-  interface PostRow { key: string; label: string; post: number | null; n: number; amount: number; sms: number; enregistre: number; paquet: number; expedie: number; arrive: number; first: string | null; last: string | null }
-  const postSummary = useMemo(() => {
-    const m = new Map<string, PostRow>()
-    const blank = (key: string, label: string, post: number | null): PostRow => ({ key, label, post, n: 0, amount: 0, sms: 0, enregistre: 0, paquet: 0, expedie: 0, arrive: 0, first: null, last: null })
-    const add = (r: PostRow, p: Parcel) => {
+  const outgoingShown = useMemo(() => byAgent(outgoing), [byAgent, outgoing])
+  // What this agent and the whole station did over the period shown: number of parcels, revenue,
+  // SMS fees, where they are, first and last registration
+  interface WorkRow { key: string; label: string; n: number; amount: number; sms: number; enregistre: number; paquet: number; expedie: number; arrive: number; first: string | null; last: string | null }
+  const workSummary = useMemo(() => {
+    const blank = (key: string, label: string): WorkRow => ({ key, label, n: 0, amount: 0, sms: 0, enregistre: 0, paquet: 0, expedie: 0, arrive: 0, first: null, last: null })
+    const add = (r: WorkRow, p: Parcel) => {
       r.n += 1; r.amount += parcelRevenue(p); r.sms += Number(p.sms_tracking_fee ?? 0)
       if (p.status === 'enregistre') r.enregistre += 1
       else if (p.status === 'mis_en_paquet') r.paquet += 1
@@ -405,16 +384,11 @@ export default function AgentColisDashboard() {
       if (t && (!r.first || t < r.first)) r.first = t
       if (t && (!r.last || t > r.last)) r.last = t
     }
-    const total = blank('all', 'Toute la gare', null)
-    for (const p of outgoing) {
-      const post = postOf(p)
-      const key = post == null ? 'avant' : String(post)
-      const r = m.get(key) ?? blank(key, post == null ? 'Codes d\'avant' : `Poste ${post}`, post)
-      add(r, p); m.set(key, r); add(total, p)
-    }
-    if (myPost != null && !m.has(String(myPost))) m.set(String(myPost), blank(String(myPost), `Poste ${myPost}`, myPost))
-    return { rows: [...m.values()].sort((a, b) => (a.post ?? 99) - (b.post ?? 99)), total }
-  }, [outgoing, postOf, myPost])
+    const mine = blank('mine', `Moi — ${user.full_name || 'mes courriers'}`)
+    const total = blank('all', 'Toute la gare')
+    for (const p of outgoing) { if (isMine(p)) add(mine, p); add(total, p) }
+    return [mine, total]
+  }, [outgoing, isMine, user.full_name])
 
   // Sortants du jour = enregistrés aujourd'hui depuis cette gare
   const kpiSortants = useMemo(
@@ -662,7 +636,7 @@ export default function AgentColisDashboard() {
 
     // Use today's outgoing parcels; fall back to all loaded outgoing parcels
     const todayStr    = trustedNowIso().slice(0, 10)
-    // The parcels of the post shown (or of the whole station)
+    // The parcels of the agent shown (or of the whole station)
     const todayParcels = outgoingShown.filter(p => p.registered_at?.startsWith(todayStr))
     const source       = todayParcels.length > 0 ? todayParcels : outgoingShown
 
@@ -915,19 +889,15 @@ export default function AgentColisDashboard() {
       )}
 
       {/* KPI Cards — basés sur AUJOURD'HUI uniquement, indépendants du filtre période */}
-      {/* Posts of the station: this post first, the whole station or another post on demand */}
-      {canSortant && (myPost != null || postSummary.rows.some(r => r.post != null)) && (
+      {/* This agent's work first, the whole station on demand (11/12/2026) */}
+      {canSortant && (
         <div className="rounded-xl p-3 sm:p-4 space-y-3" style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)' }}>
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-semibold mr-1" style={{ color: 'var(--text-secondary)' }}>Voir :</span>
-            {[
-              ...(myPost != null ? [{ v: 'mine' as const, l: `Mon poste (Poste ${myPost})` }] : []),
-              { v: 'all' as const, l: 'Toute la gare' },
-              ...postSummary.rows.filter(r => r.post != null && r.post !== myPost).map(r => ({ v: r.post as number, l: r.label })),
-            ].map(o => (
-              <button key={String(o.v)} type="button" onClick={() => setPostFilter(o.v)}
+            {[{ v: true, l: 'Mes courriers' }, { v: false, l: 'Toute la gare' }].map(o => (
+              <button key={String(o.v)} type="button" onClick={() => setMineOnly(o.v)}
                 className="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold border"
-                style={postFilter === o.v
+                style={mineOnly === o.v
                   ? { backgroundColor: '#0B7439', color: '#fff', borderColor: '#0B7439' }
                   : { backgroundColor: 'transparent', color: 'var(--text-secondary)', borderColor: 'var(--border)' }}>
                 {o.l}
@@ -938,7 +908,7 @@ export default function AgentColisDashboard() {
             <table className="w-full text-xs sm:text-sm">
               <thead style={{ backgroundColor: 'var(--surface-raised, #F8FAF8)' }}>
                 <tr className="text-left" style={{ color: 'var(--text-muted)' }}>
-                  <th className="px-3 py-2">Poste — {periodLabel}</th>
+                  <th className="px-3 py-2">{periodLabel}</th>
                   <th className="px-3 py-2 text-right">Courriers</th>
                   <th className="px-3 py-2 text-right">Recette</th>
                   <th className="px-3 py-2 text-right">Frais SMS</th>
@@ -950,18 +920,13 @@ export default function AgentColisDashboard() {
                 </tr>
               </thead>
               <tbody>
-                {[...postSummary.rows, postSummary.total].map(r => {
-                  const isTotal = r.key === 'all'
-                  const active = isTotal ? shownPost == null : r.post != null && r.post === shownPost
+                {workSummary.map(r => {
+                  const active = (r.key === 'mine') === mineOnly
                   const fmtT = (t: string | null) => t ? safeFormat(t, period === 'today' ? 'HH:mm' : 'dd/MM HH:mm', { locale: fr }) : '—'
                   return (
-                    <tr key={r.key}
-                      onClick={() => { if (isTotal) setPostFilter('all'); else if (r.post != null) setPostFilter(r.post === myPost ? 'mine' : r.post) }}
-                      className={`border-t ${r.post != null || isTotal ? 'cursor-pointer hover:bg-gray-50' : ''}`}
-                      style={{ borderColor: 'var(--border)', backgroundColor: active ? '#FEF3C7' : undefined, fontWeight: isTotal ? 700 : undefined }}>
-                      <td className="px-3 py-2 whitespace-nowrap" style={{ color: 'var(--text-primary)' }}>
-                        {r.label}{r.post != null && r.post === myPost ? ' (ce PC)' : ''}
-                      </td>
+                    <tr key={r.key} onClick={() => setMineOnly(r.key === 'mine')} className="border-t cursor-pointer hover:bg-gray-50"
+                      style={{ borderColor: 'var(--border)', backgroundColor: active ? '#FEF3C7' : undefined, fontWeight: r.key === 'all' ? 700 : undefined }}>
+                      <td className="px-3 py-2 whitespace-nowrap" style={{ color: 'var(--text-primary)' }}>{r.label}</td>
                       <td className="px-3 py-2 text-right">{r.n}</td>
                       <td className="px-3 py-2 text-right whitespace-nowrap">{r.amount.toLocaleString('fr-CI')} F</td>
                       <td className="px-3 py-2 text-right whitespace-nowrap">{r.sms.toLocaleString('fr-CI')} F</td>
@@ -982,7 +947,7 @@ export default function AgentColisDashboard() {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3 lg:gap-4">
         {[
           canSortant && {
-            label: shownPost != null ? `Courriers sortants — Poste ${shownPost}` : 'Courriers sortants',
+            label: mineOnly ? 'Mes courriers sortants' : 'Courriers sortants (gare)',
             subtitle: "Aujourd'hui",
             value: kpiSortants.length,
             icon: <Package className="w-4 h-4 sm:w-5 sm:h-5" />,
@@ -998,7 +963,7 @@ export default function AgentColisDashboard() {
             onClick: () => { setTab('entrants'); setPeriod('today'); setIncStatusFilter('all') },
           },
           canSortant && {
-            label: shownPost != null ? `Recettes du jour — Poste ${shownPost}` : 'Recettes du jour',
+            label: mineOnly ? 'Ma recette du jour' : 'Recettes du jour (gare)',
             subtitle: kpiSmsFees > 0 ? `Frais SMS à part : ${kpiSmsFees.toLocaleString('fr-CI')} F` : '',
             value: kpiRevenue.toLocaleString('fr-CI') + ' F',
             icon: <Banknote className="w-4 h-4 sm:w-5 sm:h-5" />,

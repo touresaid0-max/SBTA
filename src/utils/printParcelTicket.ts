@@ -145,6 +145,8 @@ export async function printParcelTicket(data: ParcelReceiptData, copyType: 'clie
     margin-bottom: 1mm;
   }
   .station-name { font-weight: bold; font-size: 13px; }
+  .agent-row { text-align: center; font-size: 11px; margin-bottom: 1mm; }
+  .agent-row .value { font-weight: bold; }
   .station-date { font-size: 10px; margin-left: 4mm; }
   .title {
     text-align: center;
@@ -326,6 +328,8 @@ ${copies.map(copyNum => `
     <span class="station-date">${escHtml(data.print_date)}</span>
   </div>
 
+  ${receiptAgent(data) ? `<div class="agent-row">AGENT : <span class="value">${escHtml(receiptAgent(data))}</span></div>` : ''}
+
   <div class="title">${escHtml(data.receipt_type)}</div>
 
   <div class="dest-row">
@@ -430,6 +434,17 @@ ${copies.map(copyNum => `
 // ─────────────────────────────────────────────────────────────────────────────
 // buildReceiptData
 // ─────────────────────────────────────────────────────────────────────────────
+/**
+ * AGENT line of the receipt (11/12/2026): the agent's courier code (agency code + his digit, the
+ * start of a 7-digit code) and his name: « 152 — YAO Marc ». Empty without a name.
+ */
+function receiptAgent(data: ParcelReceiptData): string {
+  const name = (data.agent_name ?? '').trim()
+  if (!name) return ''
+  const code = /^\d{7,12}$/.test(data.parcel_code ?? '') ? data.parcel_code.slice(0, 3) : ''
+  return code ? `${code} — ${name}` : name
+}
+
 export interface ParcelAgentInfo {
   origin_agent_phone:      string | null
   destination_agent_phone: string | null
@@ -494,5 +509,6 @@ export function buildReceiptData(
     supervisor_email:        agentInfo?.supervisor_email        ?? null,
     supervisor_phone:        agentInfo?.supervisor_phone        ?? null,
     courier_qr_enabled:      courierQrEnabled ?? true,
+    agent_name:              parcel.registered_by_name || null,
   }
 }
