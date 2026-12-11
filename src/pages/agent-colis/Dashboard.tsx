@@ -1129,17 +1129,19 @@ export default function AgentColisDashboard() {
             <ChevronDown className="absolute right-1.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 pointer-events-none" style={{ color: 'var(--text-muted)' }} />
           </div>
 
-          {/* Toggle groupe par destination */}
+          {/* Toggle groupe par destination — larger and red so that it is seen (11/12/2026): the
+              expedition with the bus and the driver is done from this view */}
           <button
             onClick={() => setGroupByDest(g => !g)}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors ml-auto flex-shrink-0"
+            className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold transition-colors ml-auto flex-shrink-0 shadow-sm"
             style={{
-              backgroundColor: groupByDest ? '#0B7439' : 'transparent',
-              color: groupByDest ? '#fff' : 'var(--text-secondary)',
-              border: groupByDest ? 'none' : '1px solid var(--border)',
+              backgroundColor: groupByDest ? '#991B1B' : '#DC2626',
+              color: '#fff',
+              border: groupByDest ? '2px solid #7F1D1D' : '2px solid #DC2626',
             }}
+            aria-pressed={groupByDest}
           >
-            <Layers className="w-3.5 h-3.5" />
+            <Layers className="w-4 h-4" />
             <span className="hidden sm:inline">Par destination</span>
             <span className="sm:hidden">Grouper</span>
           </button>
