@@ -8,12 +8,13 @@ import {
 import toast from 'react-hot-toast'
 import { format } from 'date-fns'
 import { fr } from 'date-fns/locale'
+import { safeFormat } from '@/utils/safeFormat'
 import { useCourrierUser, isNetworkError } from '@/services/courrier/useCourrierUser'
 import PhoneInputCI from '@/components/shared/PhoneInputCI'
 import { phoneCIError, toStoredPhoneCI } from '@/utils/phoneCI'
 import { cleanText, TEXT_LIMITS } from '@/utils/textInput'
 import { getReferentiel } from '@/services/courrier/referentiels'
-import ExpeditionModal, { type ExpeditionBus, type ExpeditionDriver } from '@/components/parcel/ExpeditionModal'
+import ExpeditionModal, { type ExpeditionBus, type ExpeditionDriver, type ExpeditionParcel } from '@/components/parcel/ExpeditionModal'
 import { supabase } from '@/services/supabase'
 import {
   fetchOutgoingParcelsPeriod,
@@ -162,7 +163,7 @@ export default function AgentColisDashboard() {
 
   // Expedition modal state (bus + driver autocomplete)
   const [expeditionModal, setExpeditionModal] = useState<{
-    dest: string; ids: string[]
+    dest: string; ids: string[]; parcels?: ExpeditionParcel[]
   } | null>(null)
   // Delivery confirmation modal state
   const [deliveryTarget, setDeliveryTarget] = useState<Parcel | null>(null)
@@ -300,11 +301,13 @@ export default function AgentColisDashboard() {
 
   // ── Expedition with bus + driver (ExpeditionModal) ─────────────────────────
   // Saved on the device, sent at once when the server answers, otherwise kept and sent later
-  async function handleExpeditionConfirm(bus: ExpeditionBus, driver: ExpeditionDriver) {
+  async function handleExpeditionConfirm(bus: ExpeditionBus, driver: ExpeditionDriver, parcelIds: string[]) {
     if (!expeditionModal) return
+    // Only the parcels ticked in the window (all of them when the window lists none)
+    const ids = expeditionModal.parcels ? parcelIds : expeditionModal.ids
     try {
       let count = 0
-      for (const id of expeditionModal.ids) {
+      for (const id of ids) {
         const updated = await localAdvanceParcel(id, 'expedie', user.id, {
           bus_id: bus.id,
           driver_id: driver.id,
@@ -1216,7 +1219,17 @@ export default function AgentColisDashboard() {
                       {canBulkShip && (
                         <button
                           onClick={() => {
-                            setExpeditionModal({ dest: group.dest, ids: misEnPaquetIds })
+                            setExpeditionModal({
+                              dest: group.dest,
+                              ids: misEnPaquetIds,
+                              parcels: group.parcels.filter(p => p.status === 'mis_en_paquet').map(p => ({
+                                id: p.id,
+                                code: p.parcel_code,
+                                date: safeFormat(p.registered_at, 'dd/MM/yyyy HH:mm', { locale: fr }),
+                                recipient: p.recipient_name,
+                                amount: parcelRevenue(p),
+                              })),
+                            })
                           }}
                           disabled={!!bulkLoading}
                           className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold disabled:opacity-50 transition-colors"
@@ -1743,6 +1756,7 @@ export default function AgentColisDashboard() {
         <ExpeditionModal
           dest={expeditionModal.dest}
           count={expeditionModal.ids.length}
+          parcels={expeditionModal.parcels}
           onClose={() => setExpeditionModal(null)}
           onConfirm={handleExpeditionConfirm}
         />

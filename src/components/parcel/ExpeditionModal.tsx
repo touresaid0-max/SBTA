@@ -1,11 +1,13 @@
 import { useState, useEffect, useRef, useMemo } from 'react'
-import { Bus, User, X, Search, Send, Loader2 } from 'lucide-react'
+import { Bus, User, X, Search, Send, Loader2, CheckSquare, Square } from 'lucide-react'
 import { supabase } from '@/services/supabase'
 import { getReferentiel } from '@/services/courrier/referentiels'
 import { isOnline as courrierIsOnline } from '@/services/courrier/syncEngine'
 
 export interface ExpeditionBus { id: string; registration_number: string; brand: string | null }
 export interface ExpeditionDriver { id: string; full_name: string }
+/** A parcel offered in the window: ticked by default, the agent unticks those that do not leave */
+export interface ExpeditionParcel { id: string; code: string; date: string; recipient?: string; amount?: number }
 
 /**
  * « Validation d'expédition »: the bus and the driver a parcel leaves with. Taken out of the
@@ -13,13 +15,24 @@ export interface ExpeditionDriver { id: string; full_name: string }
  * the « Marquer Expédié » button of one parcel, in the list and on its detail page, shipped it
  * without them (11/12/2026). Lists from the device first (works without network), then the server.
  * The caller records the expedition (onConfirm) and closes the window when it succeeded.
+ * With `parcels`, the window lists them (code, date) to tick the ones leaving in this bus
+ * (11/12/2026): « Tout expédier » put every packed parcel of a destination in the same bus.
  */
-export default function ExpeditionModal({ dest, count, onClose, onConfirm }: {
+export default function ExpeditionModal({ dest, count, parcels, onClose, onConfirm }: {
   dest: string
   count: number
+  parcels?: ExpeditionParcel[]
   onClose: () => void
-  onConfirm: (bus: ExpeditionBus, driver: ExpeditionDriver) => Promise<void>
+  onConfirm: (bus: ExpeditionBus, driver: ExpeditionDriver, parcelIds: string[]) => Promise<void>
 }) {
+  const [picked, setPicked] = useState<Set<string>>(() => new Set((parcels ?? []).map(p => p.id)))
+  const allPicked = !!parcels && parcels.length > 0 && picked.size === parcels.length
+  const togglePick = (id: string) => setPicked(prev => {
+    const next = new Set(prev)
+    if (next.has(id)) next.delete(id); else next.add(id)
+    return next
+  })
+  const pickedCount = parcels ? picked.size : count
   const [expBusSearch, setExpBusSearch] = useState('')
   const [expAllBuses, setExpAllBuses] = useState<ExpeditionBus[]>([])
   const [expBusLoading, setExpBusLoading] = useState(false)
@@ -109,10 +122,10 @@ export default function ExpeditionModal({ dest, count, onClose, onConfirm }: {
   }, [])
 
   async function handleExpeditionSubmit() {
-    if (!expSelectedBus || !expSelectedDriver) return
+    if (!expSelectedBus || !expSelectedDriver || pickedCount === 0) return
     setExpSubmitting(true)
     try {
-      await onConfirm(expSelectedBus, expSelectedDriver)
+      await onConfirm(expSelectedBus, expSelectedDriver, parcels ? (parcels.filter(p => picked.has(p.id)).map(p => p.id)) : [])
     } finally {
       setExpSubmitting(false)
     }
@@ -120,7 +133,7 @@ export default function ExpeditionModal({ dest, count, onClose, onConfirm }: {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,0.55)' }}>
-      <div className="w-full max-w-md rounded-2xl shadow-2xl p-5 space-y-5" style={{ backgroundColor: 'var(--surface)' }}>
+      <div className={`w-full ${parcels ? 'max-w-3xl' : 'max-w-md'} rounded-2xl shadow-2xl p-5 space-y-5 max-h-[calc(100vh-2rem)] overflow-y-auto`} style={{ backgroundColor: 'var(--surface)' }}>
         {/* Header */}
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0" style={{ backgroundColor: '#d4edda', color: '#0B7439' }}>
@@ -129,13 +142,63 @@ export default function ExpeditionModal({ dest, count, onClose, onConfirm }: {
           <div className="min-w-0">
             <h3 className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Validation d'expédition</h3>
             <p className="text-xs truncate" style={{ color: 'var(--text-muted)' }}>
-              {count} courrier{count > 1 ? 's' : ''} — {dest}
+              {parcels ? `${pickedCount} courrier${pickedCount > 1 ? 's' : ''} coché${pickedCount > 1 ? 's' : ''} sur ${parcels.length}` : `${count} courrier${count > 1 ? 's' : ''}`} — {dest}
             </p>
           </div>
           <button onClick={onClose} className="ml-auto p-1.5 rounded-lg hover:bg-gray-100 flex-shrink-0">
             <X className="w-4 h-4" style={{ color: 'var(--text-muted)' }} />
           </button>
         </div>
+
+        {/* Parcels: the ones leaving in this bus */}
+        {parcels && (
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="block text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                Courriers qui partent dans ce car *
+              </label>
+              <button type="button" onClick={() => setPicked(allPicked ? new Set() : new Set(parcels.map(p => p.id)))}
+                className="text-xs font-semibold underline" style={{ color: '#0B7439' }}>
+                {allPicked ? 'Tout décocher' : 'Tout cocher'}
+              </button>
+            </div>
+            <div className="rounded-lg border overflow-hidden" style={{ borderColor: 'var(--border)' }}>
+              <div className="max-h-64 overflow-y-auto">
+                <table className="w-full text-sm">
+                  <thead style={{ backgroundColor: 'var(--surface-raised, #F8FAF8)' }}>
+                    <tr className="text-left text-xs" style={{ color: 'var(--text-muted)' }}>
+                      <th className="px-3 py-2 w-8"></th>
+                      <th className="px-3 py-2">Code</th>
+                      <th className="px-3 py-2">Date</th>
+                      <th className="px-3 py-2">Destinataire</th>
+                      <th className="px-3 py-2 text-right">Montant</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {parcels.map(p => {
+                      const on = picked.has(p.id)
+                      return (
+                        <tr key={p.id} onClick={() => togglePick(p.id)} className="cursor-pointer border-t"
+                          style={{ borderColor: 'var(--border)', backgroundColor: on ? '#f0faf4' : undefined }}>
+                          <td className="px-3 py-2">
+                            {on ? <CheckSquare className="w-4 h-4" style={{ color: '#0B7439' }} /> : <Square className="w-4 h-4" style={{ color: 'var(--text-muted)' }} />}
+                          </td>
+                          <td className="px-3 py-2 font-mono font-bold" style={{ color: '#0B7439' }}>{p.code}</td>
+                          <td className="px-3 py-2 whitespace-nowrap" style={{ color: 'var(--text-secondary)' }}>{p.date}</td>
+                          <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>{p.recipient ?? ''}</td>
+                          <td className="px-3 py-2 text-right whitespace-nowrap" style={{ color: 'var(--text-primary)' }}>
+                            {p.amount != null ? `${p.amount.toLocaleString('fr-FR').replace(/\u202f|\u00a0/g, ' ')} F` : ''}
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            {pickedCount === 0 && <p className="text-xs mt-1" style={{ color: '#B42318' }}>Cochez au moins un courrier.</p>}
+          </div>
+        )}
 
         {/* Bus autocomplete */}
         <div ref={expBusRef} className="relative">
@@ -247,12 +310,12 @@ export default function ExpeditionModal({ dest, count, onClose, onConfirm }: {
           </button>
           <button
             onClick={handleExpeditionSubmit}
-            disabled={!expSelectedBus || !expSelectedDriver || expSubmitting}
+            disabled={!expSelectedBus || !expSelectedDriver || pickedCount === 0 || expSubmitting}
             className="flex-1 px-4 py-2.5 rounded-lg text-sm font-bold disabled:opacity-50 flex items-center justify-center gap-2"
             style={{ backgroundColor: '#0B7439', color: '#fff' }}
           >
             {expSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-            {expSubmitting ? 'Expédition...' : 'Valider l\'expédition'}
+            {expSubmitting ? 'Expédition...' : parcels ? `Expédier ${pickedCount} courrier${pickedCount > 1 ? 's' : ''}` : 'Valider l\'expédition'}
           </button>
         </div>
       </div>
