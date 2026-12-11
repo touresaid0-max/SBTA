@@ -578,6 +578,14 @@ export default function AgentColisDashboard() {
       setDeliveryTarget(parcel)
       return
     }
+    // « Marquer Expédié » on one parcel: the bus and the driver are asked, as for « Tout expédier »
+    // (Par destination). It used to mark the parcel shipped without them (11/12/2026): nobody knew
+    // in which bus it had left.
+    if (nextStatus === 'expedie') {
+      resetExpeditionState()
+      setExpeditionModal({ dest: destinationOf(parcel), ids: [parcel.id] })
+      return
+    }
     await doAdvance(parcel, nextStatus)
   }
 
