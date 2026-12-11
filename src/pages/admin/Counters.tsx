@@ -351,7 +351,9 @@ export default function Counters() {
 
       {showForm && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-xl w-full max-w-md">
+          {/* Taller than the screen when the guichet handles courier (its destinations): the window
+              scrolls instead of being cut at the top and the bottom (11/12/2026) */}
+          <div className="bg-white rounded-xl w-full max-w-md max-h-[calc(100vh-2rem)] overflow-y-auto">
             <div className="p-6 border-b">
               <h2 className="text-2xl font-bold">
                 {editingId ? 'Modifier' : 'Nouveau'} guichet
