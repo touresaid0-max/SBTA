@@ -80,9 +80,14 @@ interface Depart {
   /** Shared departure (« Charger dans une autre gare »): one row per station, with its share of
    *  the seats, tickets, baggage and expenses. Null on an ordinary departure. */
   share: { role: 'principale' | 'partenaire'; from: number; to: number } | null;
-  /** Unique row key: the departure, and the station on a shared departure */
+  /** Breakdown split between two companies (11/12/2026): the broken-down bus keeps the departure
+   *  less the part given to the replacement bus's company, which has its own row */
+  breakdown: 'origine' | 'beneficiaire' | null;
+  /** Unique row key: the departure, the station on a shared departure, the company's part */
   key: string;
 }
+
+const BREAKDOWN_LABELS = { origine: 'panne : car remplacé', beneficiaire: 'panne : part reçue' } as const;
 
 const STATUS_LABELS: Record<string, string> = {
   planifie: 'Planifié', en_cours: 'En cours', termine: 'Terminé', annule: 'Annulé', convoi: 'Convoi', retard: 'Retard',
@@ -135,7 +140,8 @@ function toDepart(r: Record<string, unknown>): Depart {
     voyage: !direct && status !== 'annule' && (seats > 0 || tickets > 0 || status === 'convoi'),
     share: r.share_role === 'principale' || r.share_role === 'partenaire'
       ? { role: r.share_role, from: num(r.seat_from), to: num(r.seat_to) } : null,
-    key: `${String(r.schedule_id)}:${String(r.station_id ?? '')}`,
+    breakdown: r.share_role === 'panne_origine' ? 'origine' : r.share_role === 'panne_beneficiaire' ? 'beneficiaire' : null,
+    key: `${String(r.schedule_id)}:${String(r.station_id ?? '')}:${String(r.share_role ?? '')}:${String(r.company_id ?? '')}`,
   };
 }
 
@@ -245,7 +251,7 @@ const departCells = (d: Depart): string[] => {
   const dt = d.datetime ? new Date(d.datetime) : null;
   return [
     dt ? format(dt, 'dd/MM/yyyy') : '—', dt ? format(dt, 'HH:mm') : '—', d.number != null ? String(d.number) : '—',
-    d.routeDetail, d.share ? `${d.station} (${d.share.from > 0 ? `sièges ${d.share.from}-${d.share.to}` : 'départ partagé'})` : d.station, d.counter, d.bus, d.company, STATUS_LABELS[d.status] ?? d.status,
+    d.routeDetail, d.share ? `${d.station} (${d.share.from > 0 ? `sièges ${d.share.from}-${d.share.to}` : 'départ partagé'})` : d.breakdown ? `${d.station} (${BREAKDOWN_LABELS[d.breakdown]})` : d.station, d.counter, d.bus, d.company, STATUS_LABELS[d.status] ?? d.status,
     d.direct ? '—' : fmtN(d.capacity), d.direct ? '—' : fmtN(d.seats), d.capacity > 0 ? pct((d.seats / d.capacity) * 100) : '—',
     fmtF(d.tickets), fmtF(d.baggage), fmtF(d.ramassage), fmtF(d.caisse), fmtF(d.expenses), fmtF(d.solde),
   ];
@@ -452,6 +458,7 @@ export default function DAFVoyageReport({ scope = 'daf' }: { scope?: VoyageRepor
         'Date': dt ? format(dt, 'dd/MM/yyyy') : '', 'Heure': dt ? format(dt, 'HH:mm') : '', 'N° départ': d.number ?? '',
         'Ligne': d.routeDetail, 'Gare': d.station,
         'Départ partagé': d.share ? `${d.share.role === 'principale' ? 'Gare principale' : 'Gare partenaire'}${d.share.from > 0 ? `, sièges ${d.share.from}-${d.share.to}` : ''}` : '',
+        'Panne': d.breakdown ? (d.breakdown === 'origine' ? 'Car en panne (part transférée déduite)' : 'Part reçue (car de remplacement)') : '',
         'Arrivée': d.arrival, 'Guichet': d.counter, 'Car': d.bus, 'Société': d.company,
         'Statut': STATUS_LABELS[d.status] ?? d.status, 'Voyage effectué': d.voyage ? 'Oui' : 'Non',
         'Places': d.capacity, 'Sièges vendus': d.seats,
