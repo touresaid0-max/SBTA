@@ -10,6 +10,9 @@ interface StationAgent {
   id: string;
   agent_id: string;
   is_primary: boolean;
+  /** Courier code of the agent in this station (11/12/2026): its parcels are numbered agency code +
+   *  this digit (1 to 9), whatever the PC. Null: the PC's own number. */
+  parcel_post_number?: number | null;
   agent?: { full_name: string; phone: string | null };
 }
 
@@ -104,6 +107,8 @@ export default function Stations() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [selectedAgentIds, setSelectedAgentIds] = useState<string[]>([]);
   const [primaryAgentId, setPrimaryAgentId] = useState<string | null>(null);
+  // Courier code digit of each agent of the station (agency code + digit), set by the admin
+  const [agentCodes, setAgentCodes] = useState<Record<string, number | null>>({});
   const [selectedManagerIds, setSelectedManagerIds] = useState<string[]>([]);
   const [primaryManagerId, setPrimaryManagerId] = useState<string | null>(null);
   const [selectedBaggageIds, setSelectedBaggageIds] = useState<string[]>([]);
@@ -235,11 +240,16 @@ export default function Stations() {
           .from('stations')
           .select('*, cities(name, region), manager:station_manager_id(id, full_name)')
           .order('name'),
+        // With each agent's courier code; read without it on a server where it is not installed yet
         supabase
           .from('station_agents')
-          .select('id, station_id, agent_id, is_primary, agent:agent_id(full_name, phone)')
+          .select('id, station_id, agent_id, is_primary, parcel_post_number, agent:agent_id(full_name, phone)')
           .order('is_primary', { ascending: false })
-          .order('created_at', { ascending: true }),
+          .order('created_at', { ascending: true })
+          .then(async res => res.error
+            ? supabase.from('station_agents').select('id, station_id, agent_id, is_primary, agent:agent_id(full_name, phone)')
+                .order('is_primary', { ascending: false }).order('created_at', { ascending: true })
+            : res),
         supabase
           .from('station_managers')
           .select('id, station_id, manager_id, is_primary, manager:manager_id(full_name)')
@@ -302,6 +312,12 @@ export default function Stations() {
     e.preventDefault();
 
     const agencyError = agencyCodeProblem(formData.agency_code ?? '');
+    // Two agents of the station never share a courier code
+    const usedDigits = selectedAgentIds.map(id => agentCodes[id]).filter((n): n is number => n != null);
+    if (new Set(usedDigits).size !== usedDigits.length) {
+      toast.error('Deux agents courrier de la gare ont le même code : donnez un chiffre différent à chacun.');
+      return;
+    }
     if (agencyError) {
       toast.error(agencyError);
       return;
@@ -376,6 +392,7 @@ export default function Stations() {
 
       if (savedStationId) {
         await syncStationAgents(savedStationId, selectedAgentIds, primaryAgentId);
+        await saveAgentCodes(savedStationId);
         await syncStationManagers(savedStationId, selectedManagerIds, primaryManagerId);
         await syncStationBaggage(savedStationId, selectedBaggageIds);
         await syncDestCodes(savedStationId, filledRows);
@@ -432,6 +449,23 @@ export default function Stations() {
         .update({ is_primary: true })
         .eq('station_id', stationId)
         .eq('agent_id', primaryId);
+    }
+  };
+
+  // Each agent's courier code digit (null: the PC's number). The codes first cleared then set, so
+  // that two agents may swap their digits in one save.
+  const saveAgentCodes = async (stationId: string) => {
+    if (selectedAgentIds.length === 0) return;
+    const { error: clearErr } = await supabase.from('station_agents').update({ parcel_post_number: null }).eq('station_id', stationId);
+    if (clearErr) {
+      if (selectedAgentIds.some(id => agentCodes[id] != null)) toast.error('Les codes courrier des agents ne sont pas encore installés sur le serveur (SQL à exécuter).');
+      return;
+    }
+    for (const id of selectedAgentIds) {
+      const n = agentCodes[id]
+      if (n == null) continue
+      const { error } = await supabase.from('station_agents').update({ parcel_post_number: n }).eq('station_id', stationId).eq('agent_id', id);
+      if (error) { toast.error(`Code courrier de l'agent non enregistré : ${error.message}`); return; }
     }
   };
 
@@ -581,6 +615,7 @@ export default function Stations() {
     });
     setSelectedAgentIds(ids);
     setPrimaryAgentId(primary?.agent_id ?? (ids[0] || null));
+    setAgentCodes(Object.fromEntries(agents.map(a => [a.agent_id, a.parcel_post_number ?? null])));
     setSelectedManagerIds(mgrIds);
     setPrimaryManagerId(primaryMgr?.manager_id ?? (mgrIds[0] || null));
     setSelectedBaggageIds(bagIds);
@@ -633,6 +668,7 @@ export default function Stations() {
     });
     setSelectedAgentIds([]);
     setPrimaryAgentId(null);
+    setAgentCodes({});
     setSelectedManagerIds([]);
     setPrimaryManagerId(null);
     setSelectedBaggageIds([]);
@@ -941,6 +977,26 @@ export default function Stations() {
                               )}
                             </div>
                             <div className="flex items-center gap-2">
+                              {/* The agent's courier code: agency code + a digit chosen here */}
+                              <label className="flex items-center gap-1 text-xs font-semibold" style={{ color: 'var(--text-secondary)' }} title="Les courriers de cet agent commenceront par ce code, quel que soit le PC">
+                                Code
+                                <span className="font-mono" style={{ color: 'var(--text-primary)' }}>{formData.agency_code || '··'}</span>
+                                <select
+                                  value={agentCodes[agentId] ?? ''}
+                                  onChange={e => setAgentCodes(prev => ({ ...prev, [agentId]: e.target.value ? Number(e.target.value) : null }))}
+                                  className="px-1.5 py-1 border rounded font-mono text-sm"
+                                  style={{ borderColor: 'var(--neutral-300, #D1D5DB)' }}
+                                >
+                                  <option value="">auto</option>
+                                  {[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => {
+                                    const takenBy = selectedAgentIds.find(o => o !== agentId && agentCodes[o] === n);
+                                    return <option key={n} value={n} disabled={!!takenBy}>{n}{takenBy ? ' (pris)' : ''}</option>;
+                                  })}
+                                </select>
+                                {agentCodes[agentId] != null && formData.agency_code && (
+                                  <span className="font-mono px-1.5 py-0.5 rounded" style={{ backgroundColor: '#E8F5EE', color: '#0B7439' }}>{formData.agency_code}{agentCodes[agentId]}</span>
+                                )}
+                              </label>
                               {!isPrimary && (
                                 <button
                                   type="button"
@@ -996,7 +1052,7 @@ export default function Stations() {
                   ) : null}
 
                   <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
-                    L'agent principal est utilise sur les recus courrier (VILLE EXP / VILLE DES)
+                    L'agent principal est utilise sur les recus courrier (VILLE EXP / VILLE DES). Code : les courriers de l'agent commencent par le code agence + ce chiffre (ex. 25 + 1 → 2510001), sur n'importe quel PC ; « auto » : le numéro du PC.
                   </p>
                 </div>
 

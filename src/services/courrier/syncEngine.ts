@@ -509,9 +509,10 @@ async function newCodeFor(record: Record<string, unknown>): Promise<Record<strin
   const agency = stationId ? await stationAgencyCode(stationId) : '';
   let code: string | null = null;
   for (let tries = 0; tries < 50; tries++) {
-    const next = agency ? await peekPostParcelCode(stationId, agency) : null;
+    const owner = (record.registered_by as string | null | undefined) ?? null;
+    const next = agency ? await peekPostParcelCode(stationId, agency, owner) : null;
     if (!next) break;
-    await usedPostParcelCode(stationId, next);
+    await usedPostParcelCode(stationId, next, owner);
     const { data, error } = await supabase.from('parcels').select('id').eq('parcel_code', next).maybeSingle();
     if (error) throw error;
     if (!data) { code = next; break; }

@@ -38,7 +38,11 @@ interface ParcelPostRecord {
   last_seq: number
 }
 
-const postKey = (stationId: string) => `parcel_post_${stationId}`
+// The post of the PC (« auto ») per station, and since 11/12/2026 the post of each agent who has a
+// courier code set in Admin › Gares (station_agents.parcel_post_number): his codes follow him,
+// whatever the PC. A code is made with the agent's post when he has one, else with the PC's.
+const postKey = (stationId: string, userId?: string | null) =>
+  userId ? `parcel_post_${stationId}_${userId}` : `parcel_post_${stationId}`
 let registering: Promise<ParcelPostRecord | null> | null = null
 
 /** Code of the post: agency code + post number (1 digit) + number (4 digits at least). */
@@ -46,32 +50,39 @@ export function formatPostParcelCode(agencyCode: string, postNumber: number, seq
   return `${agencyCode}${postNumber}${pad(seq, 4)}`
 }
 
-async function readPost(stationId: string): Promise<ParcelPostRecord | null> {
-  const rec = await db.referentiels.get(postKey(stationId))
+async function readKey(key: string): Promise<ParcelPostRecord | null> {
+  const rec = await db.referentiels.get(key)
   const d = rec?.data as ParcelPostRecord | undefined
   return d && d.post_id && d.agency_code && d.post_number ? d : null
 }
 
-async function writePost(stationId: string, rec: ParcelPostRecord): Promise<void> {
-  await db.referentiels.put({ key: postKey(stationId), type: 'parcel_codes', data: rec, updated_at: trustedNowIso() })
+/** The post used for this agent: his own when he has a courier code, else the PC's */
+async function readPost(stationId: string, userId?: string | null): Promise<ParcelPostRecord | null> {
+  return (userId ? await readKey(postKey(stationId, userId)) : null) ?? await readKey(postKey(stationId))
+}
+
+async function writePost(stationId: string, rec: ParcelPostRecord, userId?: string | null): Promise<void> {
+  await db.referentiels.put({ key: postKey(stationId, userId), type: 'parcel_codes', data: rec, updated_at: trustedNowIso() })
 }
 
 /**
  * Post number of this browser for the station, asked to the server (online): the same one when
  * it is already known, a free one otherwise. Kept on the device. Without the server, the one kept.
  */
-export function registerParcelPost(stationId: string): Promise<ParcelPostRecord | null> {
+export function registerParcelPost(stationId: string, userId?: string | null): Promise<ParcelPostRecord | null> {
   if (registering) return registering
   registering = (async () => {
     try {
-      const known = await readPost(stationId)
+      const known = await readPost(stationId, userId)
       const { data, error } = await supabase.rpc('register_parcel_post', { p_station_id: stationId, p_post_id: known?.post_id ?? null })
       if (error) throw error
       const row = (Array.isArray(data) ? data[0] : data) as
-        { post_id: string; agency_code: string; post_number: number; last_sequence: number | null } | null
+        { post_id: string; agency_code: string; post_number: number; last_sequence: number | null; is_agent?: boolean } | null
       if (!row?.post_id) return known
+      // The agent's own post (courier code set in Admin › Gares), else the PC's (« auto »)
+      const owner = row.is_agent && userId ? userId : null
       return await db.transaction('rw', db.referentiels, async () => {
-        const cur = await readPost(stationId)
+        const cur = await readKey(postKey(stationId, owner))
         const samePost = cur?.post_id === row.post_id
         const rec: ParcelPostRecord = {
           post_id: row.post_id,
@@ -80,11 +91,13 @@ export function registerParcelPost(stationId: string): Promise<ParcelPostRecord 
           // The higher of the device's count and the parcels of this post already on the server
           last_seq: Math.max(samePost ? cur!.last_seq : 0, row.last_sequence ?? 0),
         }
-        await writePost(stationId, rec)
+        await writePost(stationId, rec, owner)
+        // No courier code (any more) for this agent: the PC's post only
+        if (!owner && userId) await db.referentiels.delete(postKey(stationId, userId))
         return rec
       })
     } catch {
-      return await readPost(stationId)
+      return await readPost(stationId, userId)
     } finally {
       registering = null
     }
@@ -92,33 +105,30 @@ export function registerParcelPost(stationId: string): Promise<ParcelPostRecord 
   return registering
 }
 
-/** This device's post in the station (agency code and post number), or null when it has none yet. */
-export async function myParcelPost(stationId: string): Promise<{ agency_code: string; post_number: number } | null> {
-  const rec = await readPost(stationId)
-  return rec ? { agency_code: rec.agency_code, post_number: rec.post_number } : null
-}
-
 /** Post number asked once only (guichet's sync): nothing when the device already has one. */
-export async function ensureParcelPost(stationId: string): Promise<void> {
-  if (!(await readPost(stationId))) await registerParcelPost(stationId)
+export async function ensureParcelPost(stationId: string, userId?: string | null): Promise<void> {
+  if (!(await readPost(stationId, userId))) await registerParcelPost(stationId, userId)
 }
 
-/** Next code of this post, not used yet; null when the post has no number for this agency code. */
-export async function peekPostParcelCode(stationId: string, agencyCode: string): Promise<string | null> {
-  const rec = await readPost(stationId)
+/** Next code of this agent's post (or the PC's), not used yet; null when there is no post for this agency code. */
+export async function peekPostParcelCode(stationId: string, agencyCode: string, userId?: string | null): Promise<string | null> {
+  const rec = await readPost(stationId, userId)
   if (!rec || rec.agency_code !== agencyCode) return null
   return formatPostParcelCode(rec.agency_code, rec.post_number, rec.last_seq + 1)
 }
 
-/** The code was printed on a parcel (or is taken): the post's numbers go past it. */
-export async function usedPostParcelCode(stationId: string, code: string): Promise<void> {
+/** The code was printed on a parcel (or is taken): the numbers of its post go past it. */
+export async function usedPostParcelCode(stationId: string, code: string, userId?: string | null): Promise<void> {
   await db.transaction('rw', db.referentiels, async () => {
-    const rec = await readPost(stationId)
-    if (!rec) return
-    const prefix = `${rec.agency_code}${rec.post_number}`
-    if (!code.startsWith(prefix)) return
-    const seq = Number(code.slice(prefix.length))
-    if (Number.isInteger(seq) && seq > rec.last_seq) await writePost(stationId, { ...rec, last_seq: seq })
+    for (const owner of userId ? [userId, null] : [null]) {
+      const rec = await readKey(postKey(stationId, owner))
+      if (!rec) continue
+      const prefix = `${rec.agency_code}${rec.post_number}`
+      if (!code.startsWith(prefix)) continue
+      const seq = Number(code.slice(prefix.length))
+      if (Number.isInteger(seq) && seq > rec.last_seq) await writePost(stationId, { ...rec, last_seq: seq }, owner)
+      return
+    }
   })
 }
 
