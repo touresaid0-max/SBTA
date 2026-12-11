@@ -19,7 +19,7 @@ import {
   scopeStationFor,
   stationSeatsNow, seatRangesLabel,
 } from '@/services/pos/departService';
-import { getByDeparts, groupByDepart, syncDepartsAndTicketsFromServer, lastServerSyncAt, type ServerSyncResult } from '@/services/pos/offlineStore';
+import { getByDeparts, groupByDepart, syncDepartsAndTicketsFromServer, lastServerSyncAt, POS_SERVER_SYNCED_EVENT, type ServerSyncResult } from '@/services/pos/offlineStore';
 import { supabase } from '@/services/supabase';
 import { isOnline } from '@/services/pos/syncEngine';
 import { getDepensesForDepart } from '@/services/pos/depenseService';
@@ -412,6 +412,14 @@ export default function POSDeparts() {
   useEffect(() => {
     loadDeparts();
   }, [loadDeparts]);
+
+  // Automatic server reading (every 30 s, see useAutoSync): the list is built again from the
+  // device, so a departure deleted or added by the admin shows without « Recharger ».
+  useEffect(() => {
+    const refresh = () => { void showLocalDeparts(); };
+    window.addEventListener(POS_SERVER_SYNCED_EVENT, refresh);
+    return () => window.removeEventListener(POS_SERVER_SYNCED_EVENT, refresh);
+  }, [showLocalDeparts]);
 
   const todayStr = trustedNowIso().split('T')[0];
 

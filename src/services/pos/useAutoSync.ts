@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { useConnection } from './ConnectionContext';
 import { flushSyncQueue, getPendingCount, onOnlineChange, isOnline, getLastSyncError, isServerSessionOfAnotherUser, recoverUnqueuedRecords } from './syncEngine';
-import { syncDepartsAndTicketsFromServer } from './offlineStore';
+import { syncDepartsAndTicketsFromServer, POS_SERVER_SYNCED_EVENT } from './offlineStore';
 import { refreshAllReferentiels } from './referentiels';
 import { ensureAuthSession } from './offlineAuth';
 import { syncServerClock } from '@/services/offline/deviceClock';
@@ -77,7 +77,10 @@ export function useAutoSync(stationId?: string, courrierEnabled = false) {
       if (force || (visible && now - lastPullRef.current >= PULL_INTERVAL_MS)) {
         lastPullRef.current = now;
         // force (start, reconnection): everything read again in full; else only what changed
-        await syncDepartsAndTicketsFromServer(stationRef.current, undefined, undefined, { full: force });
+        const pulled = await syncDepartsAndTicketsFromServer(stationRef.current, undefined, undefined, { full: force });
+        // The Départs screen already open showed its list as read at opening: a departure deleted
+        // (or added) by the admin stayed on screen until the guichetier reloaded (11/12/2026).
+        if (pulled.ok && typeof window !== 'undefined') window.dispatchEvent(new Event(POS_SERVER_SYNCED_EVENT));
       }
 
       // 3. Reference data (lines, buses, drivers, fares, stations) changes rarely
