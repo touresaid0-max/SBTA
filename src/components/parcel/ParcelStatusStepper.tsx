@@ -164,8 +164,14 @@ export default function ParcelStatusStepper({ parcel, onAdvance, canAdvance = fa
         </div>
       )}
 
-      {/* Action button */}
-      {canAdvance && !isTerminal && nextStatus && onAdvance && (
+      {/* Action button. No « Marquer Expédié » here (11/12/2026): shipping is done from the
+          dashboard, « Par destination » → « Tout expédier », where the bus and the driver are asked */}
+      {canAdvance && !isTerminal && nextStatus === 'expedie' && (
+        <p className="text-xs sm:text-sm px-3 py-2 rounded-lg" style={{ backgroundColor: '#FEF2F2', color: '#991B1B' }}>
+          Pour expédier ce courrier : tableau de bord → <strong>« Par destination »</strong> → <strong>« Tout expédier »</strong> (le car et le chauffeur sont demandés).
+        </p>
+      )}
+      {canAdvance && !isTerminal && nextStatus && nextStatus !== 'expedie' && onAdvance && (
         <button
           onClick={() => onAdvance(nextStatus)}
           disabled={loading}

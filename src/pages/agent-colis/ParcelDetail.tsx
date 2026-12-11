@@ -19,8 +19,6 @@ import { CourrierSyncQueueModal } from '@/components/parcel/CourrierSyncQueueMod
 import { fetchSmsLogs, resendSms } from '@/services/emisSms.service'
 import type { SmsLog } from '@/services/emisSms.service'
 import ParcelStatusStepper from '@/components/parcel/ParcelStatusStepper'
-import ExpeditionModal from '@/components/parcel/ExpeditionModal'
-import { stationPlace } from '@/utils/stationPlace'
 import { getParcelActionPermission } from '@/utils/parcelPermissions'
 import ChangeRequestButton from '@/components/shared/ChangeRequestButton'
 import type { Parcel, ParcelTrackingEvent, ParcelStatus } from '@/types/parcel.types'
@@ -78,8 +76,6 @@ export default function ParcelDetail() {
   const [savingName, setSavingName] = useState(false)
 
   const [showDeliveryModal, setShowDeliveryModal] = useState(false)
-  // « Marquer Expédié »: the bus and the driver are asked first (as on the dashboard, 11/12/2026)
-  const [showExpedition, setShowExpedition] = useState(false)
   const [deliveryName, setDeliveryName] = useState('')
   const [deliveryPhone, setDeliveryPhone] = useState('')
   const [deliveryCni, setDeliveryCni] = useState('')
@@ -232,10 +228,6 @@ export default function ParcelDetail() {
     if (!parcel) return
     if (newStatus === 'livre') {
       setShowDeliveryModal(true)
-      return
-    }
-    if (newStatus === 'expedie') {
-      setShowExpedition(true)
       return
     }
     await doAdvance(newStatus)
@@ -462,18 +454,6 @@ export default function ParcelDetail() {
           canAdvance={actionPerm.allowed}
           loading={actionLoading}
         />
-
-        {showExpedition && (
-          <ExpeditionModal
-            dest={stationPlace(parcel.destination_station_name || parcel.recipient_city || '')}
-            count={1}
-            onClose={() => setShowExpedition(false)}
-            onConfirm={async (bus, driver) => {
-              await doAdvance('expedie', { bus_id: bus.id, driver_id: driver.id })
-              setShowExpedition(false)
-            }}
-          />
-        )}
 
         {/* Blocked action message */}
         {!actionPerm.allowed && actionPerm.reason && (
