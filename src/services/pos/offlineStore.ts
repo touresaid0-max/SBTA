@@ -571,6 +571,52 @@ function markServerSyncDone(stationId: string | undefined): void {
  * options.full: tickets, baggage and expenses of every departure read again, whatever their
  * fingerprint (start, reconnection, « Recharger depuis le serveur », an older period).
  */
+/**
+ * Departures deleted on the server, removed from the device: only within what was just read in full
+ * (this station, from fromStr on), never one with a change not sent yet, and only once the server
+ * confirms by id that it no longer exists (or no longer belongs to this station).
+ */
+async function removeDepartsGoneFromServer(
+  stationId: string | undefined,
+  fromStr: string,
+  scheduleIds: string[],
+  sentBeforeRead: { departs: Set<string> },
+  pendingDeparts: Set<string>,
+): Promise<void> {
+  // Departures deleted on the server (a deletion request executed by the admin) stayed on the
+  // device for good: the guichet kept showing them. They are removed here too, with their
+  // tickets, baggage and expenses kept on the device — only within what was just read in full
+  // (this station, from fromStr on), and never one with a change not sent yet.
+  if (stationId) {
+    const onServer = new Set(scheduleIds);
+    const gone = ((await db.departs.toArray()) as DepartRecord[]).filter(d =>
+      sentBeforeRead.departs.has(d.id) &&
+      d.station_id === stationId &&
+      d.synced !== false &&
+      !pendingDeparts.has(d.id) &&
+      !onServer.has(d.id) &&
+      // By its date, as the server read it (« 2026-12-11T00:00:00 » made on the device was taken
+      // as the PC's local time: on a PC not set to Abidjan time, a departure at 00:00 fell on the
+      // day before and was never removed)
+      (d.departure_date || String(d.departure_datetime ?? '').slice(0, 10)) >= fromStr,
+    );
+    // Removed only when the server confirms the departure no longer exists
+    const stillDeparts = gone.length > 0 ? await idsStillOnServer('schedules', gone.map(d => d.id)) : new Set<string>();
+    if (stillDeparts) {
+      for (const d of gone) if (!stillDeparts.has(d.id)) await removeDeletedDepart(d.id);
+      // Still on the server, but no longer a departure of this station (30/11/2026): the return
+      // trip of a convoy recorded at the first station of its destination city (ABOBO for
+      // Abidjan), given back to the station of its convoy. Removed from this device too. Not
+      // with the server session of another account: it does not read this station's departures.
+      const moved = gone.filter(d => stillDeparts.has(d.id)).map(d => d.id);
+      if (moved.length > 0 && !(await isServerSessionOfAnotherUser())) {
+        const here = await idsStillAtStation(moved, stationId);
+        if (here) for (const id of moved) if (!here.has(id)) await removeDeletedDepart(id);
+      }
+    }
+  }
+}
+
 /** Sent on window after an automatic server reading succeeded: open screens read the device again. */
 export const POS_SERVER_SYNCED_EVENT = 'pos:server-synced';
 
@@ -876,36 +922,7 @@ export async function syncDepartsAndTicketsFromServer(stationId?: string, sinceD
         }
       }
 
-      // Departures deleted on the server (a deletion request executed by the admin) stayed on the
-      // device for good: the guichet kept showing them. They are removed here too, with their
-      // tickets, baggage and expenses kept on the device — only within what was just read in full
-      // (this station, from fromStr on), and never one with a change not sent yet.
-      if (stationId) {
-        const onServer = new Set(scheduleIds);
-        const fromMs = Date.parse(`${fromStr}T00:00:00Z`);
-        const gone = ((await db.departs.toArray()) as DepartRecord[]).filter(d =>
-          sentBeforeRead.departs.has(d.id) &&
-          d.station_id === stationId &&
-          d.synced !== false &&
-          !pendingDeparts.has(d.id) &&
-          !onServer.has(d.id) &&
-          Date.parse(d.departure_datetime) >= fromMs,
-        );
-        // Removed only when the server confirms the departure no longer exists
-        const stillDeparts = gone.length > 0 ? await idsStillOnServer('schedules', gone.map(d => d.id)) : new Set<string>();
-        if (stillDeparts) {
-          for (const d of gone) if (!stillDeparts.has(d.id)) await removeDeletedDepart(d.id);
-          // Still on the server, but no longer a departure of this station (30/11/2026): the return
-          // trip of a convoy recorded at the first station of its destination city (ABOBO for
-          // Abidjan), given back to the station of its convoy. Removed from this device too. Not
-          // with the server session of another account: it does not read this station's departures.
-          const moved = gone.filter(d => stillDeparts.has(d.id)).map(d => d.id);
-          if (moved.length > 0 && !(await isServerSessionOfAnotherUser())) {
-            const here = await idsStillAtStation(moved, stationId);
-            if (here) for (const id of moved) if (!here.has(id)) await removeDeletedDepart(id);
-          }
-        }
-      }
+      await removeDepartsGoneFromServer(stationId, fromStr, scheduleIds, sentBeforeRead, pendingDeparts);
 
       // Supabase returns at most 1 000 rows per request, and a busy station sells more than that
       // in a day: read the tickets page by page until the last one. If any page fails, nothing
@@ -1085,8 +1102,12 @@ export async function syncDepartsAndTicketsFromServer(stationId?: string, sinceD
       const complete = Boolean(remoteReservations && baggageOk && chargesOk);
       if (!complete) return { ok: false, reason: 'incomplete' };
       if (withHistory) markHistorySyncDone(stationId, todayStr);
-    } else if (withHistory) {
-      markHistorySyncDone(stationId, todayStr);
+    } else {
+      // No departure at all on the server for this station from fromStr on: the ones deleted there
+      // (the last departure of the day deleted by the admin) must still leave the device. They were
+      // only removed while handling a non-empty list, so the last one deleted stayed at the guichet.
+      await removeDepartsGoneFromServer(stationId, fromStr, [], sentBeforeRead, await getPendingIds('departs'));
+      if (withHistory) markHistorySyncDone(stationId, todayStr);
     }
     markServerSyncDone(stationId);
     return { ok: true };
