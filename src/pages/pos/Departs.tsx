@@ -591,6 +591,17 @@ export default function POSDeparts() {
   };
   // The header box selects the departures of the page shown; selections on other pages are kept
   const allSelected = pageDeparts.length > 0 && pageDeparts.every(d => selectedIds.has(d.id));
+  // Ticked among the departures of the period (all pages): the bordereau prints only these. Ticking
+  // the header box ticked the page shown only, and the 21st departure of BOUAKE (page 2) was left
+  // out of the bordereau of 09/12/2026 (110 000 FCFA missing) without anyone seeing it.
+  const selectedVisibleCount = visibleDeparts.reduce((n, d) => n + (selectedIds.has(d.id) ? 1 : 0), 0);
+  const morePages = visibleDeparts.length > pageDeparts.length;
+  const selectAllPeriod = () => setSelectedIds(prev => {
+    const next = new Set(prev);
+    for (const d of visibleDeparts) next.add(d.id);
+    return next;
+  });
+  const clearSelection = () => setSelectedIds(new Set());
   const toggleSelectAll = () => {
     setSelectedIds(prev => {
       const next = new Set(prev);
@@ -881,11 +892,11 @@ export default function POSDeparts() {
           <button
             onClick={() => printGroupedBordereau()}
             disabled={selectedIds.size === 0 || actionLoading}
-            title={selectedIds.size === 0 ? 'Cochez les départs à inclure dans le bordereau' : undefined}
+            title={selectedIds.size === 0 ? 'Cochez les départs à inclure dans le bordereau' : `${selectedVisibleCount} départ(s) coché(s) sur ${visibleDeparts.length} dans la période`}
             className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-bold border-2 disabled:opacity-50 disabled:cursor-not-allowed"
             style={{ borderColor: 'var(--primary)', color: 'var(--primary)' }}
           >
-            {actionLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <ListChecks className="w-4 h-4" />} Bordereau des recettes{selectedIds.size > 0 ? ` (${selectedIds.size})` : ''}
+            {actionLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <ListChecks className="w-4 h-4" />} Bordereau des recettes{selectedVisibleCount > 0 ? (selectedVisibleCount < visibleDeparts.length ? ` (${selectedVisibleCount} sur ${visibleDeparts.length})` : ` (${selectedVisibleCount}, tous)`) : ''}
           </button>
           {/* Closing several departures at once: the ticked ones of this station, not closed yet */}
           {(() => {
@@ -1167,6 +1178,30 @@ export default function POSDeparts() {
         </div>
       ) : (
         <>
+          {/* As in a mailbox: the header box ticks the page, this bar offers the whole period */}
+          {morePages && selectedVisibleCount > 0 && (
+            <div className="mb-2 px-3 py-2 rounded-lg text-sm flex flex-wrap items-center justify-center gap-x-3 gap-y-1"
+              style={selectedVisibleCount < visibleDeparts.length
+                ? { backgroundColor: '#FFFBEB', border: '1px solid #FCD34D', color: '#92400E' }
+                : { backgroundColor: '#ECFDF3', border: '1px solid #ABEFC6', color: '#067647' }}>
+              {selectedVisibleCount < visibleDeparts.length ? (
+                <>
+                  <span>
+                    <strong>{selectedVisibleCount}</strong> départ{selectedVisibleCount > 1 ? 's' : ''} coché{selectedVisibleCount > 1 ? 's' : ''} sur <strong>{visibleDeparts.length}</strong> de la période
+                    {' '}({visibleDeparts.length - selectedVisibleCount} non coché{visibleDeparts.length - selectedVisibleCount > 1 ? 's' : ''}, sur cette page ou les autres) : ils ne seront pas dans le bordereau.
+                  </span>
+                  <button type="button" onClick={selectAllPeriod} className="font-bold underline">
+                    Cocher les {visibleDeparts.length} départs de la période
+                  </button>
+                </>
+              ) : (
+                <>
+                  <span>Les <strong>{visibleDeparts.length}</strong> départs de la période sont cochés (toutes les pages).</span>
+                  <button type="button" onClick={clearSelection} className="font-bold underline">Tout décocher</button>
+                </>
+              )}
+            </div>
+          )}
           <div className="overflow-x-auto rounded-xl border" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
             <table className="w-full" style={{ borderCollapse: 'collapse' }}>
               <thead style={{ backgroundColor: 'var(--surface-raised)' }}>
