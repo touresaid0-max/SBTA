@@ -92,6 +92,12 @@ export function registerParcelPost(stationId: string): Promise<ParcelPostRecord 
   return registering
 }
 
+/** This device's post in the station (agency code and post number), or null when it has none yet. */
+export async function myParcelPost(stationId: string): Promise<{ agency_code: string; post_number: number } | null> {
+  const rec = await readPost(stationId)
+  return rec ? { agency_code: rec.agency_code, post_number: rec.post_number } : null
+}
+
 /** Post number asked once only (guichet's sync): nothing when the device already has one. */
 export async function ensureParcelPost(stationId: string): Promise<void> {
   if (!(await readPost(stationId))) await registerParcelPost(stationId)
