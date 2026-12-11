@@ -469,13 +469,6 @@ export default function AgentColisDashboard() {
       setDeliveryTarget(parcel)
       return
     }
-    // « Marquer Expédié » on one parcel: the bus and the driver are asked, as for « Tout expédier »
-    // (Par destination). It used to mark the parcel shipped without them (11/12/2026): nobody knew
-    // in which bus it had left.
-    if (nextStatus === 'expedie') {
-      setExpeditionModal({ dest: destinationOf(parcel), ids: [parcel.id] })
-      return
-    }
     await doAdvance(parcel, nextStatus)
   }
 
@@ -1290,7 +1283,8 @@ export default function AgentColisDashboard() {
                         Voir
                       </button>
 
-                      {perm.allowed ? (
+                      {/* No « Marquer Expédié » on a row (11/12/2026): shipping is done from « Par destination » → « Tout expédier », with the bus and the driver */}
+                      {perm.allowed && perm.nextStatus !== 'expedie' ? (
                         <button
                           onClick={() => handleAdvance(parcel, perm.nextStatus)}
                           disabled={isLoadingRow}
@@ -1304,7 +1298,7 @@ export default function AgentColisDashboard() {
                             </>
                           )}
                         </button>
-                      ) : perm.reason ? (
+                      ) : !perm.allowed && perm.reason ? (
                         <span
                           className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium flex-1 cursor-not-allowed"
                           style={{ backgroundColor: '#F3F4F6', color: '#9CA3AF', border: '1px solid #E5E7EB' }}
@@ -1383,7 +1377,7 @@ export default function AgentColisDashboard() {
                               <Eye className="w-4 h-4" style={{ color: 'var(--text-muted)' }} />
                             </button>
 
-                            {perm.allowed ? (
+                            {perm.allowed && perm.nextStatus !== 'expedie' ? (
                               <button
                                 onClick={() => handleAdvance(parcel, perm.nextStatus)}
                                 disabled={isLoadingRow}
@@ -1392,7 +1386,7 @@ export default function AgentColisDashboard() {
                               >
                                 {isLoadingRow ? '...' : (<><ArrowRight className="w-3 h-3" />{perm.label}</>)}
                               </button>
-                            ) : perm.reason ? (
+                            ) : !perm.allowed && perm.reason ? (
                               <span
                                 className="flex items-center gap-1 px-2 py-1 rounded text-xs font-medium cursor-not-allowed"
                                 style={{ backgroundColor: '#F3F4F6', color: '#9CA3AF', border: '1px solid #E5E7EB' }}
