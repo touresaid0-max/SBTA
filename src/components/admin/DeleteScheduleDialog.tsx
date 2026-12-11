@@ -69,8 +69,10 @@ export default function DeleteScheduleDialog({ schedule, onClose, onDeleted }: {
 
   const held = contents ? LABELS.filter(([k]) => (contents[k] ?? 0) > 0) : [];
   const hasSales = held.length > 0;
-  const reasonOk = !hasSales || reason.trim().length >= 5;
-  const confirmed = normalizeName(typed) === normalizeName(schedule.route) && reasonOk;
+  const reasonLeft = Math.max(0, 5 - reason.trim().length);
+  const reasonOk = !hasSales || reasonLeft === 0;
+  const nameOk = normalizeName(typed) === normalizeName(schedule.route);
+  const confirmed = nameOk && reasonOk;
   const fcfa = (n: number) => `${Math.round(n).toLocaleString('fr-FR').replace(/\u202f|\u00a0/g, ' ')} FCFA`;
 
   const remove = async () => {
@@ -149,8 +151,13 @@ export default function DeleteScheduleDialog({ schedule, onClose, onDeleted }: {
                 rows={2}
                 placeholder="Ex. : départ créé en double"
                 className="w-full px-3 py-2 rounded-lg text-sm border outline-none focus:ring-2 resize-none"
-                style={{ borderColor: 'var(--border, #D1D5DB)' }}
+                style={{ borderColor: reasonOk ? '#12B76A' : 'var(--border, #D1D5DB)' }}
               />
+              <p className="text-xs" style={{ color: reasonOk ? '#067647' : '#B42318' }}>
+                {reasonOk ? '✓ Motif renseigné'
+                  : reason.trim() ? `Motif : encore ${reasonLeft} caractère${reasonLeft > 1 ? 's' : ''}`
+                  : 'Motif obligatoire (5 caractères au moins)'}
+              </p>
             </div>
           )}
 
@@ -171,13 +178,23 @@ export default function DeleteScheduleDialog({ schedule, onClose, onDeleted }: {
                 value={typed}
                 onChange={e => setTyped(e.target.value)}
                 onKeyDown={e => { if (e.key === 'Enter' && confirmed && !deleting) remove(); }}
-                onPaste={e => e.preventDefault()}
                 autoComplete="off"
                 autoFocus={!hasSales}
                 className="w-full px-3 py-2 rounded-lg text-sm border outline-none focus:ring-2"
-                style={{ borderColor: confirmed ? '#B42318' : 'var(--border, #D1D5DB)' }}
+                style={{ borderColor: nameOk ? '#12B76A' : typed.trim() ? '#F04438' : 'var(--border, #D1D5DB)' }}
               />
+              {typed.trim() !== '' && (
+                <p className="text-xs" style={{ color: nameOk ? '#067647' : '#B42318' }}>
+                  {nameOk ? '✓ Nom correct' : 'Le nom ne correspond pas'}
+                </p>
+              )}
             </div>
+          )}
+
+          {contents && !confirmed && (typed.trim() !== '' || reason.trim() !== '') && (
+            <p className="text-xs text-center" style={{ color: '#B42318' }}>
+              Pour activer le bouton : {[!reasonOk && 'remplissez le motif', !nameOk && 'tapez le nom exact de l\'itinéraire'].filter(Boolean).join(' et ')}.
+            </p>
           )}
         </div>
 
