@@ -9,6 +9,7 @@ import toast from 'react-hot-toast';
 import { format, startOfDay } from 'date-fns';
 import { safeFormat } from '@/utils/safeFormat';
 import { useLatestRequest } from '@/hooks/useLatestRequest';
+import DeleteScheduleDialog, { type ScheduleToDelete } from '../../components/admin/DeleteScheduleDialog';
 
 function toLocalDatetimeInput(iso: string): string {
   if (!iso) return '';
@@ -445,21 +446,16 @@ export default function Schedules() {
     resetForm();
   };
 
-  const handleDelete = async (id: string) => {
-    if (!confirm('Voulez-vous vraiment supprimer cet horaire?')) return;
-
-    try {
-      const { error } = await supabase
-        .from('schedules')
-        .delete()
-        .eq('id', id);
-
-      if (error) throw error;
-      toast.success('Horaire supprimé');
-      loadData();
-    } catch (error: any) {
-      toast.error(error.message);
-    }
+  // Deleting a departure (11/12/2026): SBTA window showing what it holds; one with sales is not
+  // deleted (its tickets would have been erased with it); an empty one is deleted on the server
+  const [toDelete, setToDelete] = useState<ScheduleToDelete | null>(null);
+  const handleDelete = (schedule: Schedule) => {
+    setToDelete({
+      id: schedule.id,
+      route: schedule.route_name || schedule.routes?.name || 'Départ',
+      when: safeFormat(schedule.departure_datetime, "dd/MM/yyyy 'à' HH:mm"),
+      bus: schedule.buses?.registration_number ?? null,
+    });
   };
 
   const resetForm = () => {
@@ -1219,7 +1215,7 @@ export default function Schedules() {
                         <Edit2 className="w-4 h-4" style={{ color: 'var(--primary)' }} />
                       </button>
                       <button
-                        onClick={() => handleDelete(schedule.id)}
+                        onClick={() => handleDelete(schedule)}
                         className="p-2 hover:bg-gray-100 rounded-lg"
                         title="Supprimer"
                       >
@@ -1266,6 +1262,13 @@ export default function Schedules() {
             </button>
           </div>
         </div>
+      )}
+      {toDelete && (
+        <DeleteScheduleDialog
+          schedule={toDelete}
+          onClose={() => setToDelete(null)}
+          onDeleted={() => { setToDelete(null); loadData(); }}
+        />
       )}
     </div>
   );
