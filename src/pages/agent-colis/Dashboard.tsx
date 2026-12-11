@@ -13,6 +13,7 @@ import PhoneInputCI from '@/components/shared/PhoneInputCI'
 import { phoneCIError, toStoredPhoneCI } from '@/utils/phoneCI'
 import { cleanText, TEXT_LIMITS } from '@/utils/textInput'
 import { getReferentiel } from '@/services/courrier/referentiels'
+import ExpeditionModal, { type ExpeditionBus, type ExpeditionDriver } from '@/components/parcel/ExpeditionModal'
 import { supabase } from '@/services/supabase'
 import {
   fetchOutgoingParcelsPeriod,
@@ -163,20 +164,6 @@ export default function AgentColisDashboard() {
   const [expeditionModal, setExpeditionModal] = useState<{
     dest: string; ids: string[]
   } | null>(null)
-  const [expBusSearch, setExpBusSearch] = useState('')
-  const [expAllBuses, setExpAllBuses] = useState<{ id: string; registration_number: string; brand: string | null }[]>([])
-  const [expBusLoading, setExpBusLoading] = useState(false)
-  const [expSelectedBus, setExpSelectedBus] = useState<{ id: string; registration_number: string; brand: string | null } | null>(null)
-  const [expBusOpen, setExpBusOpen] = useState(false)
-  const [expDriverSearch, setExpDriverSearch] = useState('')
-  const [expDriverResults, setExpDriverResults] = useState<{ id: string; full_name: string }[]>([])
-  const [expDriverLoading, setExpDriverLoading] = useState(false)
-  const [expSelectedDriver, setExpSelectedDriver] = useState<{ id: string; full_name: string } | null>(null)
-  const [expDriverOpen, setExpDriverOpen] = useState(false)
-  const [expSubmitting, setExpSubmitting] = useState(false)
-  const expBusRef = useRef<HTMLDivElement>(null)
-  const expDriverRef = useRef<HTMLDivElement>(null)
-
   // Delivery confirmation modal state
   const [deliveryTarget, setDeliveryTarget] = useState<Parcel | null>(null)
   // Withdrawal of a code not yet on the server (11/12/2026): the departure station was offline
@@ -311,98 +298,16 @@ export default function AgentColisDashboard() {
     return () => { supabase.removeChannel(channel) }
   }, [stationId, loadParcels])
 
-  // ── Expedition modal: bus search ──────────────────────────────────────────
-  // ── Expedition modal: load all buses once when modal opens ────────────────
-  useEffect(() => {
+  // ── Expedition with bus + driver (ExpeditionModal) ─────────────────────────
+  // Saved on the device, sent at once when the server answers, otherwise kept and sent later
+  async function handleExpeditionConfirm(bus: ExpeditionBus, driver: ExpeditionDriver) {
     if (!expeditionModal) return
-    let cancelled = false
-    ;(async () => {
-      setExpBusLoading(true)
-      // List kept on the device first (works without network), then the server's when it answers
-      const cached = await getReferentiel<{ id: string; registration_number: string; brand?: string | null }>('buses_all')
-      if (!cancelled && cached?.length) {
-        setExpAllBuses(cached.map(b => ({ id: b.id, registration_number: b.registration_number, brand: b.brand ?? null })))
-        setExpBusLoading(false)
-      }
-      if (courrierIsOnline()) {
-        try {
-          const { data } = await supabase
-            .from('buses')
-            .select('id, registration_number, brand')
-            .order('registration_number')
-          // An empty answer never replaces a known list
-          if (!cancelled && data && data.length > 0) setExpAllBuses(data)
-        } catch { /* keep the device's list */ }
-      }
-      if (!cancelled) setExpBusLoading(false)
-    })()
-    return () => { cancelled = true }
-  }, [expeditionModal])
-
-  const expFilteredBuses = useMemo(() => {
-    const q = expBusSearch.trim().toLowerCase()
-    const list = q ? expAllBuses.filter(b => b.registration_number.toLowerCase().includes(q)) : expAllBuses
-    return list.slice(0, 50)
-  }, [expAllBuses, expBusSearch])
-
-  // ── Expedition modal: driver search ───────────────────────────────────────
-  // Whole list loaded once (device first, then server) and searched here: the search also works
-  // without network
-  const [expAllDrivers, setExpAllDrivers] = useState<{ id: string; full_name: string }[]>([])
-  useEffect(() => {
-    if (!expeditionModal) return
-    let cancelled = false
-    ;(async () => {
-      setExpDriverLoading(true)
-      const cached = await getReferentiel<{ id: string; full_name: string }>('drivers_all')
-      if (!cancelled && cached?.length) setExpAllDrivers(cached.map(d => ({ id: d.id, full_name: d.full_name ?? '' })))
-      if (courrierIsOnline()) {
-        try {
-          const { data } = await supabase
-            .from('users')
-            .select('id, full_name')
-            .eq('role', 'chauffeur')
-            .eq('is_active', true)
-            .order('full_name')
-          if (!cancelled && data && data.length > 0) setExpAllDrivers(data.map(d => ({ id: d.id, full_name: d.full_name ?? '' })))
-        } catch { /* keep the device's list */ }
-      }
-      if (!cancelled) setExpDriverLoading(false)
-    })()
-    return () => { cancelled = true }
-  }, [expeditionModal])
-
-  useEffect(() => {
-    const q = expDriverSearch.trim().toLowerCase()
-    if (q.length < 2) { setExpDriverResults([]); return }
-    setExpDriverResults(expAllDrivers.filter(d => d.full_name.toLowerCase().includes(q)).slice(0, 10))
-  }, [expDriverSearch, expAllDrivers])
-
-  // Close expedition dropdowns on outside click
-  useEffect(() => {
-    if (!expeditionModal) return
-    function handleClick(e: MouseEvent) {
-      if (expBusRef.current && !expBusRef.current.contains(e.target as Node)) setExpBusOpen(false)
-      if (expDriverRef.current && !expDriverRef.current.contains(e.target as Node)) setExpDriverOpen(false)
-    }
-    document.addEventListener('mousedown', handleClick)
-    return () => document.removeEventListener('mousedown', handleClick)
-  }, [expeditionModal])
-
-  // ── Submit expedition with bus + driver ────────────────────────────────────
-  async function handleExpeditionSubmit() {
-    if (!expeditionModal || !expSelectedBus || !expSelectedDriver) {
-      toast.error('Veuillez sélectionner un bus et un chauffeur')
-      return
-    }
-    setExpSubmitting(true)
     try {
-      // Saved on the device, sent at once when the server answers, otherwise kept and sent later
       let count = 0
       for (const id of expeditionModal.ids) {
         const updated = await localAdvanceParcel(id, 'expedie', user.id, {
-          bus_id: expSelectedBus.id,
-          driver_id: expSelectedDriver.id,
+          bus_id: bus.id,
+          driver_id: driver.id,
         })
         if (updated) count++
       }
@@ -411,24 +316,10 @@ export default function AgentColisDashboard() {
       conn.setPendingCount(queued)
       toast.success(`${count} courrier${count > 1 ? 's' : ''} expédié${count > 1 ? 's' : ''} — ${expeditionModal.dest}${queued > 0 && !courrierIsOnline() ? ' (envoi au retour de la connexion)' : ''}`)
       setExpeditionModal(null)
-      resetExpeditionState()
       loadParcels()
     } catch (e: any) {
       toast.error(e.message || 'Erreur lors de l\'expédition')
-    } finally {
-      setExpSubmitting(false)
     }
-  }
-
-  function resetExpeditionState() {
-    setExpBusSearch('')
-    setExpAllBuses([])
-    setExpSelectedBus(null)
-    setExpBusOpen(false)
-    setExpDriverSearch('')
-    setExpDriverResults([])
-    setExpSelectedDriver(null)
-    setExpDriverOpen(false)
   }
 
   // ── KPI counters — always based on TODAY regardless of list period filter ──
@@ -582,7 +473,6 @@ export default function AgentColisDashboard() {
     // (Par destination). It used to mark the parcel shipped without them (11/12/2026): nobody knew
     // in which bus it had left.
     if (nextStatus === 'expedie') {
-      resetExpeditionState()
       setExpeditionModal({ dest: destinationOf(parcel), ids: [parcel.id] })
       return
     }
@@ -1333,7 +1223,6 @@ export default function AgentColisDashboard() {
                       {canBulkShip && (
                         <button
                           onClick={() => {
-                            resetExpeditionState()
                             setExpeditionModal({ dest: group.dest, ids: misEnPaquetIds })
                           }}
                           disabled={!!bulkLoading}
@@ -1855,146 +1744,14 @@ export default function AgentColisDashboard() {
         </div>
       )}
 
-      {/* Expedition Modal — Bus + Driver selection */}
+      {/* Expedition: the bus and the driver are asked (ExpeditionModal) */}
       {expeditionModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,0.55)' }}>
-          <div className="w-full max-w-md rounded-2xl shadow-2xl p-5 space-y-5" style={{ backgroundColor: 'var(--surface)' }}>
-            {/* Header */}
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0" style={{ backgroundColor: '#d4edda', color: '#0B7439' }}>
-                <Send className="w-5 h-5" />
-              </div>
-              <div className="min-w-0">
-                <h3 className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Validation d'expédition</h3>
-                <p className="text-xs truncate" style={{ color: 'var(--text-muted)' }}>
-                  {expeditionModal.ids.length} courrier{expeditionModal.ids.length > 1 ? 's' : ''} — {expeditionModal.dest}
-                </p>
-              </div>
-              <button onClick={() => { setExpeditionModal(null); resetExpeditionState() }} className="ml-auto p-1.5 rounded-lg hover:bg-gray-100 flex-shrink-0">
-                <X className="w-4 h-4" style={{ color: 'var(--text-muted)' }} />
-              </button>
-            </div>
-
-            {/* Bus autocomplete */}
-            <div ref={expBusRef} className="relative">
-              <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>
-                Plaque d'immatriculation du bus *
-              </label>
-              {expSelectedBus ? (
-                <div className="flex items-center gap-2 px-3 py-2.5 rounded-lg border" style={{ borderColor: '#0B7439', backgroundColor: '#f0faf4' }}>
-                  <Bus className="w-4 h-4 flex-shrink-0" style={{ color: '#0B7439' }} />
-                  <span className="flex-1 text-sm font-bold font-mono" style={{ color: '#0B7439' }}>
-                    {expSelectedBus.registration_number}
-                  </span>
-                  <button type="button" onClick={() => { setExpSelectedBus(null); setExpBusSearch('') }} className="p-0.5 rounded hover:bg-green-100">
-                    <X className="w-3.5 h-3.5" style={{ color: '#0B7439' }} />
-                  </button>
-                </div>
-              ) : (
-                <div className="relative">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
-                  <input
-                    className="w-full pl-9 pr-3 py-2.5 rounded-lg border text-sm outline-none focus:ring-2 focus:ring-green-500"
-                    style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--text-primary)' }}
-                    placeholder="Rechercher par plaque..."
-                    value={expBusSearch}
-                    onChange={e => { setExpBusSearch(e.target.value); setExpBusOpen(true) }}
-                    onFocus={() => setExpBusOpen(true)}
-                  />
-                </div>
-              )}
-              {expBusOpen && !expSelectedBus && (
-                <div className="absolute z-20 left-0 right-0 mt-1 rounded-lg border overflow-hidden shadow-lg" style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)', maxHeight: 180, overflowY: 'auto' }}>
-                  {expBusLoading && <div className="px-3 py-2 text-xs" style={{ color: 'var(--text-muted)' }}>Chargement des bus...</div>}
-                  {!expBusLoading && expFilteredBuses.length === 0 && (
-                    <div className="px-3 py-2 text-xs" style={{ color: 'var(--text-muted)' }}>Aucun bus trouvé</div>
-                  )}
-                  {expFilteredBuses.map(b => (
-                    <button
-                      key={b.id}
-                      type="button"
-                      className="w-full text-left px-3 py-2 hover:bg-gray-50 border-b last:border-0 text-sm"
-                      style={{ borderColor: 'var(--border)' }}
-                      onClick={() => { setExpSelectedBus(b); setExpBusOpen(false); setExpBusSearch('') }}
-                    >
-                      <span className="font-mono font-bold" style={{ color: '#0B7439' }}>{b.registration_number}</span>
-                      {b.brand && <span className="ml-2 text-xs" style={{ color: 'var(--text-secondary)' }}>{b.brand}</span>}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Driver autocomplete */}
-            <div ref={expDriverRef} className="relative">
-              <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>
-                Nom du chauffeur *
-              </label>
-              {expSelectedDriver ? (
-                <div className="flex items-center gap-2 px-3 py-2.5 rounded-lg border" style={{ borderColor: '#1D6FA4', backgroundColor: '#EFF6FF' }}>
-                  <User className="w-4 h-4 flex-shrink-0" style={{ color: '#1D6FA4' }} />
-                  <span className="flex-1 text-sm font-bold" style={{ color: '#1D6FA4' }}>
-                    {expSelectedDriver.full_name}
-                  </span>
-                  <button type="button" onClick={() => { setExpSelectedDriver(null); setExpDriverSearch('') }} className="p-0.5 rounded hover:bg-blue-100">
-                    <X className="w-3.5 h-3.5" style={{ color: '#1D6FA4' }} />
-                  </button>
-                </div>
-              ) : (
-                <div className="relative">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
-                  <input
-                    className="w-full pl-9 pr-3 py-2.5 rounded-lg border text-sm outline-none focus:ring-2 focus:ring-blue-500"
-                    style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--text-primary)' }}
-                    placeholder="Rechercher par nom..."
-                    value={expDriverSearch}
-                    onChange={e => { setExpDriverSearch(e.target.value); setExpDriverOpen(true) }}
-                    onFocus={() => expDriverSearch.length >= 2 && setExpDriverOpen(true)}
-                  />
-                </div>
-              )}
-              {expDriverOpen && !expSelectedDriver && (
-                <div className="absolute z-20 left-0 right-0 mt-1 rounded-lg border overflow-hidden shadow-lg" style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)', maxHeight: 180, overflowY: 'auto' }}>
-                  {expDriverLoading && <div className="px-3 py-2 text-xs" style={{ color: 'var(--text-muted)' }}>Recherche...</div>}
-                  {!expDriverLoading && expDriverSearch.length >= 2 && expDriverResults.length === 0 && (
-                    <div className="px-3 py-2 text-xs" style={{ color: 'var(--text-muted)' }}>Aucun chauffeur trouvé</div>
-                  )}
-                  {expDriverResults.map(d => (
-                    <button
-                      key={d.id}
-                      type="button"
-                      className="w-full text-left px-3 py-2 hover:bg-gray-50 border-b last:border-0 text-sm"
-                      style={{ borderColor: 'var(--border)' }}
-                      onClick={() => { setExpSelectedDriver(d); setExpDriverOpen(false); setExpDriverSearch('') }}
-                    >
-                      <span className="font-medium" style={{ color: 'var(--text-primary)' }}>{d.full_name}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Actions */}
-            <div className="flex items-center gap-2 pt-2">
-              <button
-                onClick={() => { setExpeditionModal(null); resetExpeditionState() }}
-                className="flex-1 px-4 py-2.5 rounded-lg text-sm font-medium border"
-                style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}
-              >
-                Annuler
-              </button>
-              <button
-                onClick={handleExpeditionSubmit}
-                disabled={!expSelectedBus || !expSelectedDriver || expSubmitting}
-                className="flex-1 px-4 py-2.5 rounded-lg text-sm font-bold disabled:opacity-50 flex items-center justify-center gap-2"
-                style={{ backgroundColor: '#0B7439', color: '#fff' }}
-              >
-                {expSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                {expSubmitting ? 'Expédition...' : 'Valider l\'expédition'}
-              </button>
-            </div>
-          </div>
-        </div>
+        <ExpeditionModal
+          dest={expeditionModal.dest}
+          count={expeditionModal.ids.length}
+          onClose={() => setExpeditionModal(null)}
+          onConfirm={handleExpeditionConfirm}
+        />
       )}
     </div>
   )
