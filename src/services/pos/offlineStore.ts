@@ -571,6 +571,9 @@ function markServerSyncDone(stationId: string | undefined): void {
  * options.full: tickets, baggage and expenses of every departure read again, whatever their
  * fingerprint (start, reconnection, « Recharger depuis le serveur », an older period).
  */
+/** Sent on window after an automatic server reading succeeded: open screens read the device again. */
+export const POS_SERVER_SYNCED_EVENT = 'pos:server-synced';
+
 export async function syncDepartsAndTicketsFromServer(stationId?: string, sinceDate?: string, counterId?: string, options?: { full?: boolean }): Promise<ServerSyncResult> {
   // A failure used to be swallowed: the Départs screen kept showing the figures of the last
   // reading (0 seat sold) without saying that they were not up to date
