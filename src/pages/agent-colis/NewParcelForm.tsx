@@ -387,7 +387,6 @@ export default function NewParcelForm() {
         agentInfo,
         courierQrEnabled,
       )
-      receiptData.agent_name = user.full_name || null
       setPrintModal({ data: receiptData, parcelId: localParcel.id, isOffline: true, localParcel })
       setPrintCopy('client')
     } catch {
@@ -543,7 +542,6 @@ export default function NewParcelForm() {
           agentInfo,
           myStationQr?.courier_qr_enabled ?? true,
         )
-        receiptData.agent_name = user.full_name || null
         setPrintModal({
           data: receiptData,
           parcelId: parcel.id,
