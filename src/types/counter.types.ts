@@ -153,6 +153,12 @@ export interface BordereauRecettesData {
     solde_ticket:    number
     total_baggage:   number
   }
+  /**
+   * Ramassages validated at the station on the days of the bordereau (13/12/2026), the same list
+   * as the guichet's ramassage report: the bordereau's solde did not count them, the platform's
+   * did. Absent: not printed.
+   */
+  ramassage?: { count: number; amount: number } | null
 }
 
 export interface BordereauRamassageData {

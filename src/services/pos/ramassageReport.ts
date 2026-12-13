@@ -7,6 +7,8 @@
  * - the ramassages and collections recorded on this device and not yet sent (queue).
  */
 import { db } from './db';
+import { supabase } from '@/services/supabase';
+import { isOnline } from './syncEngine';
 import { byQueueOrder } from '@/services/offline/queueRules';
 
 export interface ReportRamassage {
@@ -83,4 +85,82 @@ export async function withDeviceChanges(stationId: string, rows: ReportRamassage
     }
   }
   return { rows: [...byId.values()], notSent };
+}
+
+/**
+ * Day of a ramassage in every report (13/12/2026): the day of the bus's departure, as the platform
+ * (Rapports voyage) counts it; the encashment day only for a ramassage without one. The guichet's
+ * report took the encashment day: a bus left on the 10th and collected on the 11th counted on the
+ * 10th on the platform and on the 11th at the guichet.
+ */
+export function ramassageDay(r: { departure_datetime?: unknown; collected_at?: string | null; created_at?: string | null }): string {
+  const dep = typeof r.departure_datetime === 'string' ? r.departure_datetime : '';
+  return (dep || r.collected_at || r.created_at || '').slice(0, 10);
+}
+
+export interface LoadRamassagesOptions {
+  stationId: string;
+  from: string;
+  to: string;
+  /** Guichet: also the ramassages kept on this device and those not yet sent */
+  withDevice?: boolean;
+  routeId?: string | null;
+}
+
+/**
+ * The validated ramassages of a station over a period, by the day of their departure: the
+ * guichet's report and the bordereau des recettes read the same list (13/12/2026).
+ * `deviceOnly`: the server did not answer, the list comes from the device.
+ */
+export async function loadStationRamassages(opts: LoadRamassagesOptions): Promise<{ rows: (ReportRamassage & { not_sent?: boolean })[]; deviceOnly: boolean }> {
+  const { stationId, from, to, withDevice = false, routeId = null } = opts;
+  let serverRows: ReportRamassage[] | null = null;
+  if (!withDevice || isOnline()) {
+    try {
+      const start = `${from}T00:00:00`, end = `${to}T23:59:59`;
+      let q = supabase
+        .from('ramassage_notifications')
+        .select('*')
+        .eq('status', 'done')
+        .eq('destination_station_id', stationId)
+        .or(`and(departure_datetime.gte.${start},departure_datetime.lte.${end}),and(departure_datetime.is.null,collected_at.gte.${start},collected_at.lte.${end})`)
+        .order('collected_at', { ascending: false });
+      if (routeId) q = q.eq('route_id', routeId);
+      const { data, error } = await q;
+      if (!error) serverRows = (data as ReportRamassage[]) ?? [];
+    } catch {
+      // network cut: the device's copy below
+    }
+  }
+  if (!withDevice) return { rows: serverRows ?? [], deviceOnly: false };
+
+  if (serverRows) void keepReportRows(stationId, serverRows);
+  // Server's list (or, without network, the copy kept on the device) + what was recorded on this
+  // device and not yet sent
+  const base = serverRows ?? (await cachedReportRows(stationId));
+  const { rows: merged, notSent } = await withDeviceChanges(stationId, base);
+  const rows = merged
+    .filter(r => r.status === 'done' && (r.destination_station_id ?? stationId) === stationId)
+    .filter(r => { const day = ramassageDay(r); return day >= from && day <= to; })
+    .filter(r => !routeId || r.route_id === routeId)
+    .map(r => (notSent.has(r.id) ? { ...r, not_sent: true } : r))
+    .sort((a, b) => (b.collected_at ?? b.created_at ?? '').localeCompare(a.collected_at ?? a.created_at ?? ''));
+  return { rows, deviceOnly: !serverRows };
+}
+
+/**
+ * Registration of each bus as the platform shows it today (13/12/2026): the report printed the
+ * registration copied on the ramassage when it was entered, the platform the bus's own one.
+ * Empty without network: the copied registration stays.
+ */
+export async function currentBusPlates(busIds: string[]): Promise<Record<string, string>> {
+  const ids = [...new Set(busIds.filter(Boolean))];
+  if (ids.length === 0 || !isOnline()) return {};
+  try {
+    const { data } = await supabase.from('buses').select('id, registration_number').in('id', ids);
+    return Object.fromEntries(((data ?? []) as { id: string; registration_number: string | null }[])
+      .filter(b => b.registration_number).map(b => [b.id, String(b.registration_number)]));
+  } catch {
+    return {};
+  }
 }

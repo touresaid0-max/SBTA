@@ -48,6 +48,7 @@ import {
 } from 'lucide-react';
 import { trustedNow, trustedNowIso } from '@/services/offline/deviceClock';
 import { isDepartSaleOver } from '@/services/pos/closureRule';
+import { loadStationRamassages } from '@/services/pos/ramassageReport';
 import { getTicketPhoneLine, cachedTicketPhoneLine } from '@/services/ticketPhones.service';
 
 /** Name of a line without the extra spaces (start, end, doubled), as the line filter compares it. */
@@ -688,6 +689,15 @@ export default function POSDeparts() {
         solde_ticket: acc.solde_ticket + r.solde_ticket,
         total_baggage: acc.total_baggage + r.total_baggage,
       }), { departures: 0, seats_sold: 0, total_ticket: 0, total_rations: 0, total_carburant: 0, total_peages: 0, total_autres: 0, total_charges: 0, solde_ticket: 0, total_baggage: 0 });
+      // The ramassages of the same days, as on the guichet's ramassage report (13/12/2026)
+      const days = targets.map(d => d.departure_date).filter(Boolean).sort();
+      let ramassage: BordereauRecettesData['ramassage'] = null;
+      if (session?.station_id && days.length > 0) {
+        try {
+          const { rows: ram } = await loadStationRamassages({ stationId: session.station_id, from: days[0], to: days[days.length - 1], withDevice: true });
+          ramassage = { count: ram.length, amount: ram.reduce((s, r) => s + (Number(r.collected_amount) || 0), 0) };
+        } catch { /* printed without the ramassage lines */ }
+      }
       const now = trustedNow();
       const pad = (n: number) => String(n).padStart(2, '0');
       const data: BordereauRecettesData = {
@@ -701,6 +711,7 @@ export default function POSDeparts() {
         print_time: `${pad(now.getHours())}:${pad(now.getMinutes())}`,
         rows,
         totals,
+        ramassage,
       };
       printRecettesBordereau({ data, phoneLine: phoneLine || cachedTicketPhoneLine(session?.counter_id) || undefined });
     } catch {

@@ -2,11 +2,10 @@ import { useState, useEffect, useCallback, useRef, type ReactNode } from 'react'
 import { supabase } from '@/services/supabase';
 import { fetchStationRouteIds } from '@/services/stationRoutes.service';
 import { Download, Printer, Bus, RefreshCw, Filter, FileText, WifiOff } from 'lucide-react';
-import { isOnline } from '@/services/pos/syncEngine';
 import { getLignes } from '@/services/pos/departService';
-import { cachedReportRows, keepReportRows, withDeviceChanges, type ReportRamassage } from '@/services/pos/ramassageReport';
+import { currentBusPlates, loadStationRamassages, ramassageDay } from '@/services/pos/ramassageReport';
 import { format, subDays, startOfWeek, startOfYear } from 'date-fns';
-import { safeFormat } from '@/utils/safeFormat';
+import { safeFormat, safeFormatISO } from '@/utils/safeFormat';
 import toast from 'react-hot-toast';
 import { printRamassageReportThermal } from '@/services/pos/printService';
 import ChangeRequestButton from '@/components/shared/ChangeRequestButton';
@@ -36,6 +35,7 @@ interface RamassageRow {
   status: string;
   route_id?: string | null;
   destination_station_id?: string | null;
+  bus_id?: string | null;
   /** Recorded on this device and not yet sent (guichet offline) */
   not_sent?: boolean;
 }
@@ -122,45 +122,14 @@ export default function RamassageReportView({ stationId, stationName, title = 'R
   const load = useCallback(async (silent = false) => {
     if (!stationId) return;
     if (!silent) setLoading(true); else setRefreshing(true);
-    let serverRows: RamassageRow[] | null = null;
-    if (!withDevice || isOnline()) {
-      try {
-        let q = supabase
-          .from('ramassage_notifications')
-          .select('*')
-          .eq('status', 'done')
-          .eq('destination_station_id', stationId)
-          .gte('collected_at', `${dateFrom}T00:00:00`)
-          .lte('collected_at', `${dateTo}T23:59:59`)
-          .order('collected_at', { ascending: false });
-
-        if (filterRoute !== 'all') q = q.eq('route_id', filterRoute);
-
-        const { data, error } = await q;
-        if (!error) serverRows = (data as RamassageRow[]) ?? [];
-      } catch {
-        // network cut: the device's copy below
-      }
-    }
-
-    let result: RamassageRow[] = serverRows ?? [];
-    if (withDevice) {
-      if (serverRows) void keepReportRows(stationId, serverRows as unknown as ReportRamassage[]);
-      // Server's list (or, without network, the copy kept on the device) + what was recorded
-      // on this device and not yet sent
-      const base = (serverRows ?? (await cachedReportRows(stationId))) as unknown as ReportRamassage[];
-      const { rows: merged, notSent } = await withDeviceChanges(stationId, base);
-      result = (merged as unknown as RamassageRow[])
-        .filter(r => r.status === 'done' && (r.destination_station_id ?? stationId) === stationId)
-        .filter(r => {
-          const day = (r.collected_at ?? r.created_at ?? '').slice(0, 10);
-          return day >= dateFrom && day <= dateTo;
-        })
-        .filter(r => filterRoute === 'all' || r.route_id === filterRoute)
-        .map(r => (notSent.has(r.id) ? { ...r, not_sent: true } : r))
-        .sort((a, b) => (b.collected_at ?? b.created_at ?? '').localeCompare(a.collected_at ?? a.created_at ?? ''));
-      setDeviceOnly(!serverRows);
-    }
+    // Same list, same day (the bus's departure) and same bus as the platform (13/12/2026)
+    const { rows: loaded, deviceOnly: offline } = await loadStationRamassages({
+      stationId, from: dateFrom, to: dateTo, withDevice, routeId: filterRoute !== 'all' ? filterRoute : null,
+    });
+    let result = loaded as unknown as RamassageRow[];
+    const plates = await currentBusPlates(result.map(r => r.bus_id ?? ''));
+    result = result.map(r => (r.bus_id && plates[r.bus_id] ? { ...r, bus_registration: plates[r.bus_id] } : r));
+    if (withDevice) setDeviceOnly(offline);
 
     if (filterPlate.trim()) {
       const p = filterPlate.trim().toLowerCase();
@@ -192,7 +161,7 @@ export default function RamassageReportView({ stationId, stationName, title = 'R
   const exportExcel = () => {
     const wb = XLSX.utils.book_new();
     const sheetRows = rows.map(r => ({
-      'Date': safeFormat(r.collected_at ?? r.created_at, 'dd/MM/yyyy'),
+      'Date': safeFormatISO(ramassageDay(r), 'dd/MM/yyyy'),
       'Heure': r.departure_datetime ? safeFormat(r.departure_datetime, 'HH:mm') : '—',
       'Type': r.is_direct ? 'Direct' : 'Ligne',
       'N° Départ': r.departure_number ?? '—',
@@ -251,7 +220,7 @@ export default function RamassageReportView({ stationId, stationName, title = 'R
         total_seats: fmtN(totals.places),
         total_amount: fmtFCFA(totals.amount),
         rows: rows.map(r => ({
-          date: safeFormat(r.collected_at ?? r.created_at, 'dd/MM/yyyy'),
+          date: safeFormatISO(ramassageDay(r), 'dd/MM/yyyy'),
           heure: r.departure_datetime ? safeFormat(r.departure_datetime, 'HH:mm') : '—',
           type: r.is_direct ? 'Direct' : 'Ligne',
           departure_number: r.departure_number != null ? String(r.departure_number) : '—',
@@ -411,7 +380,7 @@ export default function RamassageReportView({ stationId, stationName, title = 'R
                 ) : rows.map(r => (
                   <tr key={r.id} className="border-t" style={{ borderColor: 'var(--border)' }}>
                     <td className="px-3 py-2.5 text-sm whitespace-nowrap" style={{ color: 'var(--text-primary)' }}>
-                      {safeFormat(r.collected_at ?? r.created_at, 'dd/MM/yyyy')}
+                      {safeFormatISO(ramassageDay(r), 'dd/MM/yyyy')}
                     </td>
                     <td className="px-3 py-2.5 text-sm" style={{ color: 'var(--text-primary)' }}>
                       {r.departure_datetime ? safeFormat(r.departure_datetime, 'HH:mm') : '—'}
