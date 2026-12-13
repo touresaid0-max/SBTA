@@ -1345,6 +1345,8 @@ function buildHTMLRecettesBordereau(data: PrintRecettesData, settings: PrintSett
     <div class="sep"></div>
     <div class="recap-row recap-bold"><span>TOTAL DEPENSES:</span><span>${fmt(bordereau.totals.total_charges)}</span></div>
     <div class="recap-row recap-bold"><span>SOLDE TICKET:</span><span>${fmt(bordereau.totals.solde_ticket)}</span></div>
+    ${bordereau.ramassage && bordereau.ramassage.count > 0 ? `<div class="recap-row"><span>RAMASSAGE (${bordereau.ramassage.count}):</span><span>${fmt(bordereau.ramassage.amount)}</span></div>
+    <div class="recap-row recap-bold"><span>SOLDE + RAMASSAGE:</span><span>${fmt(bordereau.totals.solde_ticket + bordereau.ramassage.amount)}</span></div>` : ''}
     <div class="recap-row"><span>TOTAL BAGAGE:</span><span>${fmt(bordereau.totals.total_baggage)}</span></div>
     <div class="recap-row"><span>NB VEHICULES:</span><span>${bordereau.totals.departures}</span></div>
     <div class="recap-row"><span>NB SIEGES:</span><span>${fmtNum(bordereau.totals.seats_sold)}</span></div>

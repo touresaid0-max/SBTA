@@ -651,6 +651,11 @@ export function buildRecettesESCPOS(data: PrintRecettesData, settings: PrintSett
   parts.push(...separator());
   recap('TOTAL DEPENSES:', fmt(bordereau.totals.total_charges), true);
   recap('SOLDE TICKET:', fmt(bordereau.totals.solde_ticket), true);
+  // Ramassages of the same days (13/12/2026): the solde the platform shows
+  if (bordereau.ramassage && bordereau.ramassage.count > 0) {
+    recap(`RAMASSAGE (${bordereau.ramassage.count}):`, fmt(bordereau.ramassage.amount));
+    recap('SOLDE + RAMASSAGE:', fmt(bordereau.totals.solde_ticket + bordereau.ramassage.amount), true);
+  }
   recap('TOTAL BAGAGE:', fmt(bordereau.totals.total_baggage));
   recap('NB VEHICULES:', String(bordereau.totals.departures));
   recap('NB SIEGES:', fmtNum(bordereau.totals.seats_sold));
