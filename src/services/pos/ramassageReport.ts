@@ -88,14 +88,16 @@ export async function withDeviceChanges(stationId: string, rows: ReportRamassage
 }
 
 /**
- * Day of a ramassage in every report (13/12/2026): the day of the bus's departure, as the platform
- * (Rapports voyage) counts it; the encashment day only for a ramassage without one. The guichet's
- * report took the encashment day: a bus left on the 10th and collected on the 11th counted on the
- * 10th on the platform and on the 11th at the guichet.
+ * Day of a ramassage in every report, the same as the platform (13/12/2026):
+ * - a ramassage direct: the day it was encashed (the system's time). The date typed by the
+ *   guichetier is not reliable: at Bouaké, ramassages encashed on the 8th and 9th at night were
+ *   typed with the next day;
+ * - a ramassage de ligne: the day of its departure (the platform counts it with the departure).
  */
-export function ramassageDay(r: { departure_datetime?: unknown; collected_at?: string | null; created_at?: string | null }): string {
+export function ramassageDay(r: { is_direct?: unknown; departure_datetime?: unknown; collected_at?: string | null; created_at?: string | null }): string {
   const dep = typeof r.departure_datetime === 'string' ? r.departure_datetime : '';
-  return (dep || r.collected_at || r.created_at || '').slice(0, 10);
+  const day = r.is_direct ? (r.collected_at || dep || r.created_at) : (dep || r.collected_at || r.created_at);
+  return (day || '').slice(0, 10);
 }
 
 export interface LoadRamassagesOptions {
@@ -108,7 +110,7 @@ export interface LoadRamassagesOptions {
 }
 
 /**
- * The validated ramassages of a station over a period, by the day of their departure: the
+ * The validated ramassages of a station over a period, by their day (ramassageDay): the
  * guichet's report and the bordereau des recettes read the same list (13/12/2026).
  * `deviceOnly`: the server did not answer, the list comes from the device.
  */
@@ -123,7 +125,8 @@ export async function loadStationRamassages(opts: LoadRamassagesOptions): Promis
         .select('*')
         .eq('status', 'done')
         .eq('destination_station_id', stationId)
-        .or(`and(departure_datetime.gte.${start},departure_datetime.lte.${end}),and(departure_datetime.is.null,collected_at.gte.${start},collected_at.lte.${end})`)
+        // Direct: by the encashment day; ligne: by the departure day (ramassageDay)
+        .or(`and(is_direct.eq.true,collected_at.gte.${start},collected_at.lte.${end}),and(is_direct.eq.false,departure_datetime.gte.${start},departure_datetime.lte.${end}),and(is_direct.eq.false,departure_datetime.is.null,collected_at.gte.${start},collected_at.lte.${end})`)
         .order('collected_at', { ascending: false });
       if (routeId) q = q.eq('route_id', routeId);
       const { data, error } = await q;
