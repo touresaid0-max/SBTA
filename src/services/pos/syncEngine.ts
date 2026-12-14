@@ -657,8 +657,46 @@ async function executeInsert(
       }
       throw lastError;
     }
+    // Ticket number taken (14/12/2026): the number is drawn at random on the device (8 characters)
+    // and another ticket of the network already had it. The server refused the sale for good, so
+    // a ticket sold, paid and printed at the guichet never reached the platform (Bouaké, 10 and
+    // 11/12: the bordereau and the platform differed by one ticket each day). Now:
+    // - the same sale already on the server under that number (same departure, same seat):
+    //   nothing to send, the server keeps its copy;
+    // - another ticket: this one gets a number that cannot exist and is sent again.
+    if (store === 'tickets' && isTicketNumberTaken(error)) {
+      const taken = String(payload.booking_reference ?? '');
+      const { data: other } = await supabase.from(table).select('id, schedule_id, seat_numbers').eq('booking_reference', taken).maybeSingle();
+      const seats = (v: unknown) => (Array.isArray(v) ? v.map(String).sort().join(',') : '');
+      if (other && other.schedule_id === payload.schedule_id && seats(other.seat_numbers) === seats(payload.seat_numbers)) return;
+      let lastError: typeof error = error;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const newNumber = uniqueTicketNumber();
+        payload.booking_reference = newNumber;
+        const { error: retryError } = await supabase.from(table).insert(payload);
+        if (!retryError || isAlreadyReceived(retryError)) {
+          const localId = record.id as string;
+          const existing = await db.tickets.get(localId);
+          if (existing) await db.tickets.put({ ...existing, ticket_number: retryError ? existing.ticket_number : newNumber, synced: true });
+          return;
+        }
+        if (!isTicketNumberTaken(retryError)) throw retryError;
+        lastError = retryError;
+      }
+      throw lastError;
+    }
     throw error;
   }
+}
+
+/** The server refused the ticket because its number exists (not because the ticket itself does) */
+function isTicketNumberTaken(error: { code?: string; message?: string } | null): boolean {
+  return !!error && error.code === '23505' && /booking_reference/.test(error.message ?? '');
+}
+
+/** A ticket number no other ticket can have: the year and 12 random characters */
+function uniqueTicketNumber(): string {
+  return `${trustedNow().getFullYear()}-${uuidV4().replace(/-/g, '').slice(0, 12).toUpperCase()}`;
 }
 
 /** Why the server refused a departure: its station, and the guichetier's now. */
