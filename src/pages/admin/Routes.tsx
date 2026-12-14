@@ -443,6 +443,8 @@ export default function Routes() {
       message: `Supprimer l'itinéraire « ${name} » ?\nSes arrêts, tarifs et rattachements aux guichets seront retirés, les départs vides supprimés.`,
       confirmLabel: 'Supprimer',
       danger: true,
+      typeToConfirm: name,
+      typeToConfirmWhat: "de l'itinéraire",
     }))) return;
     let { error } = await supabase.rpc('admin_delete_route', { p_route_id: id });
     const withSales = /DEPARTS_AVEC_VENTES:(\{.*\})/.exec(error?.message ?? '');

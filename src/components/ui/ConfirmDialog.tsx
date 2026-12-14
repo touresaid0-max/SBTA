@@ -16,6 +16,13 @@ export interface ConfirmOptions {
   /** A text to write before confirming (reason of a forced deletion): its minimum length */
   reasonMinLength?: number;
   reasonLabel?: string;
+  /**
+   * A name to type before the button is enabled, like deleting a GitHub repository (14/12/2026):
+   * « Adjame – Daloa » typed as « adjame - daloa » counts (case, accents, dashes, spaces).
+   */
+  typeToConfirm?: string;
+  /** What the name is: « de la gare », « de l'itinéraire »… */
+  typeToConfirmWhat?: string;
 }
 
 function open(options: ConfirmOptions): Promise<string | null> {

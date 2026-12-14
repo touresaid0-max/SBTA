@@ -634,6 +634,8 @@ export default function Stations() {
       message: `Supprimer la gare « ${name} » ?\nLes personnes, le chef de gare et les guichets affectés seront détachés, les départs vides supprimés.`,
       confirmLabel: 'Supprimer',
       danger: true,
+      typeToConfirm: name,
+      typeToConfirmWhat: "de la gare",
     }))) return;
     let { error } = await supabase.rpc('admin_delete_station', { p_station_id: id });
     const withSales = /DEPARTS_AVEC_VENTES:(\{.*\})/.exec(error?.message ?? '');
