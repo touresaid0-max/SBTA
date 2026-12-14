@@ -159,6 +159,11 @@ export interface BordereauRecettesData {
    * did. Absent: not printed.
    */
   ramassage?: { count: number; amount: number } | null
+  /**
+   * Operations of this guichet not yet on the server when printing (14/12/2026): the bordereau
+   * counts them, the platform does not yet. Printed as a warning when above 0.
+   */
+  unsent?: number
 }
 
 export interface BordereauRamassageData {
