@@ -3,6 +3,7 @@ import { supabase } from '../../services/supabase';
 import toast from 'react-hot-toast';
 import { Plus, CreditCard as Edit2, Trash2, Search, Package } from 'lucide-react';
 import { formatCurrency } from '../../utils/formatCurrency';
+import { confirmDialog } from '@/components/ui/ConfirmDialog';
 
 interface Part {
   id: string;
@@ -223,7 +224,7 @@ export default function Parts() {
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Êtes-vous sûr de vouloir supprimer cette pièce ?')) return;
+    if (!await confirmDialog('Êtes-vous sûr de vouloir supprimer cette pièce ?')) return;
 
     try {
       const { error } = await supabase.from('spare_parts').delete().eq('id', id);

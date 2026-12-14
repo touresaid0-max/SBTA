@@ -37,6 +37,7 @@ import PhoneInputCI from '@/components/shared/PhoneInputCI';
 import { isValidPhoneCI, phoneCIError, toStoredPhoneCI } from '@/utils/phoneCI';
 import { cleanText, TEXT_LIMITS } from '@/utils/textInput';
 import { checkAmounts, AMOUNT_RULES } from '@/utils/amountLimits';
+import { confirmDialog } from '@/components/ui/ConfirmDialog';
 
 // A bus can be shared by several stations, each on its own départ: the structure
 // only shows the sales of this départ, never those of the other stations.
@@ -771,7 +772,7 @@ export default function POSVente() {
     const seats = seatRanges(unprinted.map(t => t.seat_number));
     const message = `Imprimer ${unprinted.length} ticket${unprinted.length > 1 ? 's' : ''} (siège${unprinted.length > 1 ? 's' : ''} ${seats}) ?\n\n`
       + 'Vérifiez d\'abord qu\'ils ne sont pas déjà sortis de l\'imprimante : sinon ils seraient imprimés deux fois.';
-    if (!window.confirm(message)) return;
+    if (!await confirmDialog(message)) return;
     await printTicketsBatch(unprinted, saleDepart ?? depart, session?.station_name);
   };
 

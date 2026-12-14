@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { Route as RouteIcon, Plus, CreditCard as Edit2, Trash2, MapPin, Search, X, ArrowDown, GripVertical } from 'lucide-react';
 import { supabase } from '../../services/supabase';
 import toast from 'react-hot-toast';
+import { confirmDialog, reasonDialog } from '@/components/ui/ConfirmDialog';
 
 interface City {
   id: string;
@@ -432,21 +433,38 @@ export default function Routes() {
     setShowForm(true);
   };
 
+  // Deletion through the server (14/12/2026): what only holds it (assignments, empty departures) is
+  // cleared; departures with sales need a second confirmation with a reason; history (couriers,
+  // recettes…) refuses it with a clear message. The raw DELETE answered in English (foreign key).
   const handleDelete = async (id: string) => {
-    if (!confirm('Voulez-vous vraiment supprimer cet itinéraire?')) return;
-
-    try {
-      const { error } = await supabase
-        .from('routes')
-        .delete()
-        .eq('id', id);
-
-      if (error) throw error;
-      toast.success('Itinéraire supprimé');
-      loadData();
-    } catch (error: any) {
-      toast.error(error.message);
+    const name = routes.find(x => x.id === id)?.name ?? '';
+    if (!(await confirmDialog({
+      title: "Supprimer l'itinéraire",
+      message: `Supprimer l'itinéraire « ${name} » ?\nSes arrêts, tarifs et rattachements aux guichets seront retirés, les départs vides supprimés.`,
+      confirmLabel: 'Supprimer',
+      danger: true,
+    }))) return;
+    let { error } = await supabase.rpc('admin_delete_route', { p_route_id: id });
+    const withSales = /DEPARTS_AVEC_VENTES:(\{.*\})/.exec(error?.message ?? '');
+    if (withSales) {
+      const info = JSON.parse(withSales[1]) as { departs: number; tickets: number; montant: number; courriers: number };
+      const reason = await reasonDialog({
+        title: 'Départs avec ventes',
+        message: `L'itinéraire « ${name} » a ${info.departs} départ(s) avec ventes : ${info.tickets} ticket(s) pour ${Number(info.montant).toLocaleString('fr-FR')} F${info.courriers ? `, ${info.courriers} courrier(s)` : ''}.\n\nSupprimer quand même ? Ces départs seront supprimés (une copie est gardée dans le journal d'audit) et les courriers détachés.`,
+        reasonMinLength: 5,
+        reasonLabel: 'Motif de la suppression',
+        confirmLabel: 'Supprimer quand même',
+        danger: true,
+      });
+      if (reason === null) return;
+      ({ error } = await supabase.rpc('admin_delete_route', { p_route_id: id, p_force: true, p_reason: reason }));
     }
+    if (error) {
+      toast.error(error.message, { duration: 9000 });
+      return;
+    }
+    toast.success(`Itinéraire « ${name} » supprimé`);
+    loadData();
   };
 
   const resetForm = () => {

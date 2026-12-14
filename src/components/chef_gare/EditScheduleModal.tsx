@@ -4,6 +4,7 @@ import { supabase } from '../../services/supabase'
 import { fetchStationRouteIds } from '../../services/stationRoutes.service'
 import toast from 'react-hot-toast'
 import { generateBookingReference } from '../../utils/generateBookingReference'
+import { confirmDialog } from '@/components/ui/ConfirmDialog';
 
 interface ScheduleData {
   id: string
@@ -205,7 +206,7 @@ export default function EditScheduleModal({ schedule, stationId, userId, onClose
       return
     }
     if (seatWarning) {
-      const confirm = window.confirm(
+      const confirm = await confirmDialog(
         `Attention : le nouveau vehicule n'a que ${selectedBus!.capacity} places mais ${schedule.seats_reserved} reservations existent deja. Les ${overflowCount} reservations excedentaires seront automatiquement transferees en priorite vers le prochain depart de la meme ligne. Les billets actuels seront annules et de nouveaux billets seront generes pour le prochain depart, sans frais supplementaires pour les passagers. Voulez-vous continuer ?`
       )
       if (!confirm) return

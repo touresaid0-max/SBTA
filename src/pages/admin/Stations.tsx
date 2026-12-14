@@ -5,6 +5,7 @@ import toast from 'react-hot-toast';
 import Pagination from '../../components/pos/Pagination';
 import { usePagination } from '../../hooks/usePagination';
 import { useNavigate } from 'react-router-dom';
+import { confirmDialog, reasonDialog } from '@/components/ui/ConfirmDialog';
 
 interface StationAgent {
   id: string;
@@ -623,21 +624,38 @@ export default function Stations() {
     setShowForm(true);
   };
 
+  // Deletion through the server (14/12/2026): what only holds it (assignments, empty departures) is
+  // cleared; departures with sales need a second confirmation with a reason; history (couriers,
+  // recettes…) refuses it with a clear message. The raw DELETE answered in English (foreign key).
   const handleDelete = async (id: string) => {
-    if (!confirm('Voulez-vous vraiment supprimer cette gare?')) return;
-
-    try {
-      const { error } = await supabase
-        .from('stations')
-        .delete()
-        .eq('id', id);
-
-      if (error) throw error;
-      toast.success('Gare supprimée');
-      loadData();
-    } catch (error: any) {
-      toast.error(error.message);
+    const name = stations.find(x => x.id === id)?.name ?? '';
+    if (!(await confirmDialog({
+      title: 'Supprimer la gare',
+      message: `Supprimer la gare « ${name} » ?\nLes personnes, le chef de gare et les guichets affectés seront détachés, les départs vides supprimés.`,
+      confirmLabel: 'Supprimer',
+      danger: true,
+    }))) return;
+    let { error } = await supabase.rpc('admin_delete_station', { p_station_id: id });
+    const withSales = /DEPARTS_AVEC_VENTES:(\{.*\})/.exec(error?.message ?? '');
+    if (withSales) {
+      const info = JSON.parse(withSales[1]) as { departs: number; tickets: number; montant: number; courriers: number };
+      const reason = await reasonDialog({
+        title: 'Départs avec ventes',
+        message: `La gare « ${name} » a ${info.departs} départ(s) avec ventes : ${info.tickets} ticket(s) pour ${Number(info.montant).toLocaleString('fr-FR')} F${info.courriers ? `, ${info.courriers} courrier(s)` : ''}.\n\nSupprimer quand même ? Ces départs seront supprimés (une copie est gardée dans le journal d'audit) et les courriers détachés.`,
+        reasonMinLength: 5,
+        reasonLabel: 'Motif de la suppression',
+        confirmLabel: 'Supprimer quand même',
+        danger: true,
+      });
+      if (reason === null) return;
+      ({ error } = await supabase.rpc('admin_delete_station', { p_station_id: id, p_force: true, p_reason: reason }));
     }
+    if (error) {
+      toast.error(error.message, { duration: 9000 });
+      return;
+    }
+    toast.success(`Gare « ${name} » supprimée`);
+    loadData();
   };
 
   const resetForm = () => {

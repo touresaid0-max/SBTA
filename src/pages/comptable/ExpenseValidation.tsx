@@ -7,6 +7,7 @@ import { formatCurrency } from '../../utils/formatCurrency';
 import { useAuthStore } from '../../store/authStore';
 import { useComptableCompanies } from '../../hooks/useComptableCompanies';
 import { CompanyFilterBar } from '../../components/shared/CompanyFilterBar';
+import { confirmDialog } from '@/components/ui/ConfirmDialog';
 
 interface Expense {
   id: string;
@@ -116,7 +117,7 @@ export default function ExpenseValidation() {
   };
 
   const handleValidate = async (expense: Expense) => {
-    if (!confirm(`Valider la charge de ${formatCurrency(expense.amount)} ?`)) return;
+    if (!await confirmDialog(`Valider la charge de ${formatCurrency(expense.amount)} ?`)) return;
     try {
       setProcessing(true);
       const { error } = await supabase

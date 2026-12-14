@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { safeFormat } from '@/utils/safeFormat';
 import { formatCurrency } from '../../utils/formatCurrency';
+import { confirmDialog } from '@/components/ui/ConfirmDialog';
 
 interface FuelVoucher {
   id: string;
@@ -119,7 +120,7 @@ export default function FuelVouchersValidation() {
   };
 
   const handleValidate = async (voucher: FuelVoucher) => {
-    if (!confirm(`Valider le bon ${voucher.voucher_number} pour ${formatCurrency(voucher.estimated_amount)} ?`)) return;
+    if (!await confirmDialog(`Valider le bon ${voucher.voucher_number} pour ${formatCurrency(voucher.estimated_amount)} ?`)) return;
     try {
       setProcessing(true);
       const { error } = await supabase

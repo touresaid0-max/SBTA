@@ -6,6 +6,7 @@ import { fetchEmployees } from '@/services/hr.service'
 import { resolveCompanyIds } from '@/utils/companyGroups'
 import { CompanyGroupSelect } from '@/components/shared/CompanyGroupSelect'
 import type { EmployeeLoan, Employee } from '@/types/hr.types'
+import { confirmDialog } from '@/components/ui/ConfirmDialog';
 
 const fmt = (n: number) => new Intl.NumberFormat('fr-FR').format(Math.round(n))
 
@@ -157,7 +158,7 @@ export default function LoansPage() {
   }
 
   const cancelLoan = async (id: string) => {
-    if (!confirm('Annuler cet emprunt ?')) return
+    if (!await confirmDialog('Annuler cet emprunt ?')) return
     const { error } = await supabase.from('employee_loans').update({
       status: 'annule', updated_at: new Date().toISOString(),
     }).eq('id', id)

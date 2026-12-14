@@ -11,6 +11,7 @@ import { ConnectionBanner } from '@/components/pos/ConnectionBanner';
 import { StorageAlert } from '@/components/pos/StorageAlert';
 import { useAutoSync } from '@/services/pos/useAutoSync';
 import { flushSyncQueue, getPendingCount, isOnline, isServerSessionOfAnotherUser, retryAllRefused } from '@/services/pos/syncEngine';
+import { confirmDialog } from '@/components/ui/ConfirmDialog';
 
 interface TileConfig {
   label: string;
@@ -32,7 +33,7 @@ export default function POSAccueil() {
   const handleLogout = async () => {
     const pending = await getPendingCount();
     const many = pending > 1;
-    if (pending > 0 && !window.confirm(
+    if (pending > 0 && !await confirmDialog(
       `${pending} opération${many ? 's' : ''} pas encore envoyée${many ? 's' : ''} au serveur. `
       + `${many ? 'Elles resteront' : 'Elle restera'} sur ce poste et ${many ? 'partiront' : 'partira'} `
       + 'automatiquement dès qu\'il aura Internet, même si un autre guichetier s\'y connecte. Ne videz pas le navigateur.\n\n'

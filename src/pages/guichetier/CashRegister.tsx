@@ -15,6 +15,7 @@ import { useAuthStore } from '../../store/authStore';
 import { printBaggageTicket, type BaggageTicketData } from '../../utils/printBaggageTicket';
 import { fetchAllPages } from '../../utils/fetchAllPages';
 import { useLatestRequest } from '@/hooks/useLatestRequest';
+import { confirmDialog } from '@/components/ui/ConfirmDialog';
 
 interface Transaction {
   id: string;
@@ -292,8 +293,8 @@ export default function CashRegister() {
     return '\u2014';
   };
 
-  const closeCashRegister = () => {
-    if (!confirm('Voulez-vous cloturer la caisse ? Cela generera un rapport PDF.')) return;
+  const closeCashRegister = async () => {
+    if (!await confirmDialog('Voulez-vous cloturer la caisse ? Cela generera un rapport PDF.')) return;
     generateCashRegisterReport();
     toast.success('Caisse cloturee - Rapport genere');
   };

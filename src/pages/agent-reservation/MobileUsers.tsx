@@ -3,6 +3,7 @@ import { Search, UserCheck, UserX, Users as UsersIcon } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { fetchMobileUsers, setUserStatus, type MobileUser } from '@/services/agentReservation.service';
 import { Badge, USER_STATUS_LABELS, USER_STATUS_COLORS, useRealtimeSync } from './shared';
+import { confirmDialog } from '@/components/ui/ConfirmDialog';
 
 export default function MobileUsers() {
   const [users, setUsers] = useState<MobileUser[]>([]);
@@ -32,7 +33,7 @@ export default function MobileUsers() {
 
   const toggleStatus = async (u: MobileUser) => {
     const next = u.status === 'suspended' ? 'active' : 'suspended';
-    if (!window.confirm(next === 'suspended' ? `Suspendre ${u.full_name} ?` : `Réactiver ${u.full_name} ?`)) return;
+    if (!await confirmDialog(next === 'suspended' ? `Suspendre ${u.full_name} ?` : `Réactiver ${u.full_name} ?`)) return;
     setBusyId(u.id);
     try {
       await setUserStatus(u.id, next);

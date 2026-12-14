@@ -6,6 +6,7 @@ import KPICard from '../../components/shared/KPICard';
 import { formatCurrency } from '../../utils/formatCurrency';
 import toast from 'react-hot-toast';
 import type { Company, Bus } from '../../types';
+import { confirmDialog } from '@/components/ui/ConfirmDialog';
 
 export default function Companies() {
   const [companies, setCompanies] = useState<Company[]>([]);
@@ -134,7 +135,7 @@ export default function Companies() {
   };
 
   const handleDelete = async (company: Company) => {
-    if (!confirm(`Êtes-vous sûr de vouloir supprimer "${company.name}" ?`)) return;
+    if (!await confirmDialog(`Êtes-vous sûr de vouloir supprimer "${company.name}" ?`)) return;
 
     try {
       const { error } = await supabase

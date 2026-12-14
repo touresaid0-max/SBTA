@@ -10,6 +10,7 @@ import {
 } from '@/services/kiosk.service';
 import { supabase } from '@/services/supabase';
 import { useRealtimeSync } from '@/pages/agent-reservation/shared';
+import { confirmDialog } from '@/components/ui/ConfirmDialog';
 
 interface Station { id: string; name: string; }
 
@@ -82,7 +83,7 @@ export default function KioskDashboard() {
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Supprimer cette borne ?')) return;
+    if (!await confirmDialog('Supprimer cette borne ?')) return;
     try {
       await deleteKiosk(id);
       toast.success('Borne supprimée');

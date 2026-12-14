@@ -3,6 +3,7 @@ import { Plus, Pencil, Trash2, X, HelpCircle, ChevronDown } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { fetchFaqs, saveFaq, deleteFaq, type Faq } from '@/services/agentReservation.service';
 import { useRealtimeSync } from './shared';
+import { confirmDialog } from '@/components/ui/ConfirmDialog';
 
 const CATEGORIES = ['general', 'reservation', 'paiement', 'annulation', 'compte'];
 const CATEGORY_LABELS: Record<string, string> = {
@@ -49,7 +50,7 @@ export default function FaqPage() {
   };
 
   const handleDelete = async (f: Faq) => {
-    if (!window.confirm(`Supprimer cette FAQ ?\n\n"${f.question}"`)) return;
+    if (!await confirmDialog(`Supprimer cette FAQ ?\n\n"${f.question}"`)) return;
     try {
       await deleteFaq(f.id);
       toast.success('FAQ supprimée');

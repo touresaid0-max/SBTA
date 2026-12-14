@@ -3,6 +3,7 @@ import { RotateCcw, Save, Loader2 } from 'lucide-react';
 import { supabase } from '../../services/supabase';
 import toast from 'react-hot-toast';
 import type { UserRole } from '../../types';
+import { confirmDialog } from '@/components/ui/ConfirmDialog';
 
 interface DbRole { id: string; name: string; display_name: string; level: number }
 interface DbPermission { id: string; name: string; display_name: string; resource: string; action: string }
@@ -81,8 +82,8 @@ export default function Roles() {
     });
   };
 
-  const resetRole = (role: DbRole) => {
-    if (!confirm(`Réinitialiser les permissions pour "${role.display_name}" ?`)) return;
+  const resetRole = async (role: DbRole) => {
+    if (!await confirmDialog(`Réinitialiser les permissions pour "${role.display_name}" ?`)) return;
     setMatrix(prev => {
       const original = new Set(originalMatrix[role.id] || []);
       return { ...prev, [role.id]: original };

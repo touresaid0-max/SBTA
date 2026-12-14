@@ -22,6 +22,7 @@ import { formatDistanceToNow } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import type { UserRole } from '../../types';
 import { fetchAllPages } from '../../utils/fetchAllPages';
+import { confirmDialog } from '@/components/ui/ConfirmDialog';
 
 interface UserRow {
   id: string;
@@ -566,7 +567,7 @@ export default function Users() {
   const handleToggleStatus = async (user: UserRow) => {
     const newStatus = user.status === 'active' ? 'suspended' : 'active';
     const displayName = user.first_name ? `${user.first_name} ${user.last_name}` : user.full_name;
-    if (!confirm(`Confirmer ${newStatus === 'suspended' ? 'la suspension' : 'la réactivation'} de "${displayName}" ?`)) return;
+    if (!await confirmDialog(`Confirmer ${newStatus === 'suspended' ? 'la suspension' : 'la réactivation'} de "${displayName}" ?`)) return;
     try {
       const { error } = await supabase.from('users').update({ status: newStatus, is_active: newStatus === 'active' }).eq('id', user.id);
       if (error) throw error;

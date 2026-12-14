@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import { DollarSign, CheckCircle, XCircle, Eye, RefreshCw, Filter } from 'lucide-react';
 import { safeFormat } from '@/utils/safeFormat';
 import { formatCurrency } from '../../utils/formatCurrency';
+import { confirmDialog } from '@/components/ui/ConfirmDialog';
 
 interface Refund {
   id: string;
@@ -90,7 +91,7 @@ export default function Refunds() {
   };
 
   const handleApproveRefund = async (refund: Refund) => {
-    if (!confirm(`Voulez-vous approuver le remboursement de ${formatCurrency(refund.price)} ?`)) return;
+    if (!await confirmDialog(`Voulez-vous approuver le remboursement de ${formatCurrency(refund.price)} ?`)) return;
 
     try {
       setProcessing(true);
@@ -115,7 +116,7 @@ export default function Refunds() {
   };
 
   const handleRejectRefund = async (refund: Refund) => {
-    if (!confirm('Voulez-vous rejeter cette demande de remboursement ?')) return;
+    if (!await confirmDialog('Voulez-vous rejeter cette demande de remboursement ?')) return;
 
     try {
       setProcessing(true);

@@ -5,6 +5,7 @@ import { format } from 'date-fns';
 import { safeFormat } from '@/utils/safeFormat';
 import { useAuthStore } from '@/store/authStore'
 import { supabase } from '@/services/supabase'
+import { confirmDialog } from '@/components/ui/ConfirmDialog';
 
 interface ParcelExpense {
   id: string
@@ -166,7 +167,7 @@ export default function AgentColisExpenses() {
   }
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Supprimer cette depense ?')) return
+    if (!await confirmDialog('Supprimer cette depense ?')) return
     const { error } = await supabase.from('parcel_service_expenses').delete().eq('id', id)
     if (error) toast.error('Erreur suppression')
     else { toast.success('Supprimee'); fetchExpenses() }

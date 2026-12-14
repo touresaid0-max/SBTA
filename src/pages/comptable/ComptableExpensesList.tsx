@@ -11,6 +11,7 @@ import { useComptableCompanies } from '@/hooks/useComptableCompanies'
 import { CompanyFilterBar } from '@/components/shared/CompanyFilterBar'
 import type { VehicleExpense, ExpenseCategory } from '@/types/chargeAchat.types'
 import { useLatestRequest } from '@/hooks/useLatestRequest';
+import { confirmDialog } from '@/components/ui/ConfirmDialog';
 
 const PAGE_SIZE = 20
 const fmt = (n: number) => new Intl.NumberFormat('fr-FR').format(n) + ' XOF'
@@ -121,7 +122,7 @@ export default function ComptableExpensesList() {
   const openConfirmValidate = (e: VehicleExpense) => setConfirmExpense(e)
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Supprimer cette dépense ?')) return
+    if (!await confirmDialog('Supprimer cette dépense ?')) return
     setDeleting(id)
     const { error } = await supabase.from('vehicle_expenses').delete().eq('id', id)
     if (error) { toast.error('Erreur lors de la suppression'); setDeleting(null); return }

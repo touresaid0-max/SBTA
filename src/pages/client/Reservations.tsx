@@ -7,6 +7,7 @@ import { format } from 'date-fns';
 import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 import { formatCurrency } from '../../utils/formatCurrency';
+import { confirmDialog } from '@/components/ui/ConfirmDialog';
 
 interface Reservation {
   id: string;
@@ -101,7 +102,7 @@ export default function ClientReservations() {
   };
 
   const handleCancel = async (reservation: Reservation) => {
-    if (!confirm('Confirmer l\'annulation de cette réservation ?')) return;
+    if (!await confirmDialog('Confirmer l\'annulation de cette réservation ?')) return;
     try {
       setCancelling(true);
       const { error } = await supabase

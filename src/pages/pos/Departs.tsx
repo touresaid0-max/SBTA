@@ -50,6 +50,7 @@ import { trustedNow, trustedNowIso } from '@/services/offline/deviceClock';
 import { isDepartSaleOver } from '@/services/pos/closureRule';
 import { loadStationRamassages } from '@/services/pos/ramassageReport';
 import { getTicketPhoneLine, cachedTicketPhoneLine } from '@/services/ticketPhones.service';
+import { confirmDialog } from '@/components/ui/ConfirmDialog';
 
 /** Name of a line without the extra spaces (start, end, doubled), as the line filter compares it. */
 function lineKey(name: string | null | undefined): string {
@@ -919,7 +920,7 @@ export default function POSDeparts() {
             return (
               <button
                 onClick={async () => {
-                  if (!window.confirm(`Clôturer ${closable.length} départ${closable.length > 1 ? 's' : ''} : #${closable.map(d => d.route_number).join(', #')} ?\n\nPlus aucune vente ne sera possible sur ${closable.length > 1 ? 'ces départs' : 'ce départ'}.`)) return;
+                  if (!await confirmDialog(`Clôturer ${closable.length} départ${closable.length > 1 ? 's' : ''} : #${closable.map(d => d.route_number).join(', #')} ?\n\nPlus aucune vente ne sera possible sur ${closable.length > 1 ? 'ces départs' : 'ce départ'}.`)) return;
                   setActionLoading(true);
                   try {
                     for (const d of closable) await cloturerDepart(d.id, session?.full_name);

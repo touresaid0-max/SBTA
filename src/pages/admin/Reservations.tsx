@@ -7,6 +7,7 @@ import { formatCurrency } from '../../utils/formatCurrency';
 import StatusBadge from '../../components/shared/StatusBadge';
 import { QRCodeSVG } from 'qrcode.react';
 import jsPDF from 'jspdf';
+import { confirmDialog } from '@/components/ui/ConfirmDialog';
 
 interface Reservation {
   id: string;
@@ -100,7 +101,7 @@ export default function Reservations() {
   };
 
   const handleCancelReservation = async (id: string) => {
-    if (!confirm('Voulez-vous vraiment annuler cette réservation ?')) return;
+    if (!await confirmDialog('Voulez-vous vraiment annuler cette réservation ?')) return;
 
     try {
       const { error } = await supabase
@@ -118,7 +119,7 @@ export default function Reservations() {
   };
 
   const handleRefund = async (id: string) => {
-    if (!confirm('Voulez-vous vraiment rembourser cette réservation ?')) return;
+    if (!await confirmDialog('Voulez-vous vraiment rembourser cette réservation ?')) return;
 
     try {
       const { error } = await supabase

@@ -5,6 +5,7 @@ import { supabase } from '@/services/supabase'
 import { useAuthStore } from '@/store/authStore'
 import { useComptableCompanies, type CompanyInfo } from '@/hooks/useComptableCompanies'
 import { CompanyFilterBar } from '@/components/shared/CompanyFilterBar'
+import { confirmDialog } from '@/components/ui/ConfirmDialog';
 
 const fmt = (n: number) => new Intl.NumberFormat('fr-FR').format(n)
 
@@ -148,7 +149,7 @@ export default function ComptableStock() {
   }
 
   const deleteItem = async (id: string) => {
-    if (!confirm('Supprimer cet article ? Les mouvements associés seront aussi supprimés.')) return
+    if (!await confirmDialog('Supprimer cet article ? Les mouvements associés seront aussi supprimés.')) return
     const { error } = await supabase.from('comptable_stock_items').delete().eq('id', id)
     if (error) { toast.error('Erreur lors de la suppression'); return }
     toast.success('Article supprimé')
