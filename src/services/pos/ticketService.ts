@@ -197,8 +197,10 @@ export async function getSoldSeats(departId: string): Promise<number[]> {
 
 export function generateTicketNumber(_stationAgencyCode?: string): string {
   const year = trustedNow().getFullYear();
-  // Same format on every page (the fallback of a non-secure page used to give a longer number)
-  return `${year}-${uuidV4().slice(0, 8).toUpperCase()}`;
+  // Same format on every page (the fallback of a non-secure page used to give a longer number).
+  // 10 random characters (14/12/2026): with 8, two tickets of the network drew the same number
+  // now and then, and the server refused the second sale (Bouaké, 10 and 11/12)
+  return `${year}-${uuidV4().replace(/-/g, '').slice(0, 10).toUpperCase()}`;
 }
 
 // Climatisé or not no longer adds 10 %: the admin gives a tarif climatisé and a tarif sans clim per
