@@ -1284,6 +1284,22 @@ export async function retryAllRefused(): Promise<number> {
   return db.sync_queue.where('status').equals('failed').modify({ status: 'pending', tries: 0, sending_since: undefined });
 }
 
+let sharedPcExpensesRetried = false;
+
+/**
+ * Expenses refused because the guichetier logged in was not the one of the departure's guichet
+ * (14/12/2026): a guichet PC shared by two guichetiers sent the first one's expenses with the
+ * second one's session (ADJAME-BOUAKE, 10/12/2026). The server now accepts a guichetier of the
+ * same station: once per session these are sent again, without anyone clicking. Returns how many.
+ */
+export async function retryRefusedSharedPcExpenses(): Promise<number> {
+  if (sharedPcExpensesRetried) return 0;
+  sharedPcExpensesRetried = true;
+  return db.sync_queue.where('status').equals('failed')
+    .filter(i => i.entity === 'depenses' && /pas celui de votre guichet|celle d.un autre guichet/i.test(String(i.last_error ?? '')))
+    .modify({ status: 'pending', tries: 0, sending_since: undefined });
+}
+
 let takenNumbersRetried = false;
 
 /**
