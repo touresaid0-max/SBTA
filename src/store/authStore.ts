@@ -33,6 +33,8 @@ export interface UserProfile {
   organization_id?: string;
   company_id?: string;
   assigned_company_ids?: string[];
+  /** Gestionnaire (14/12/2026): the companies he may switch to; company_id is the active one */
+  gestionnaire_company_ids?: string[];
   station_id?: string | null;
   station_name?: string | null;
   station_phone?: string | null;
@@ -371,11 +373,22 @@ export const useAuthStore = create<AuthState>()(
           assignedCompanyIds = (ccData ?? []).map((c: any) => c.company_id);
         }
 
+        // 6. Gestionnaire: the companies he may switch to (gestionnaire_companies, 14/12/2026)
+        let gestionnaireCompanyIds: string[] | undefined;
+        if ((profile as { role?: string }).role === 'gestionnaire') {
+          const { data: gcData } = await supabase
+            .from('gestionnaire_companies')
+            .select('company_id')
+            .eq('user_id', uid);
+          gestionnaireCompanyIds = (gcData ?? []).map((c: { company_id: string }) => c.company_id);
+        }
+
         set({
           user: {
             ...profile,
             permissions,
             assigned_company_ids: assignedCompanyIds,
+            gestionnaire_company_ids: gestionnaireCompanyIds,
             station_name:  stationData?.name  ?? (profile as any).station_name  ?? null,
             station_phone: stationData?.phone ?? (profile as any).station_phone ?? null,
           } as UserProfile,
