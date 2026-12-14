@@ -1352,6 +1352,9 @@ function buildHTMLRecettesBordereau(data: PrintRecettesData, settings: PrintSett
     <div class="recap-row"><span>NB SIEGES:</span><span>${fmtNum(bordereau.totals.seats_sold)}</span></div>
   </div>
   <div class="dsep"></div>
+  ${bordereau.unsent && bordereau.unsent > 0 ? `<div class="recap-row recap-bold" style="justify-content:center;text-align:center">ATTENTION : ${bordereau.unsent} OPERATION${bordereau.unsent > 1 ? 'S' : ''} NON ENVOYEE${bordereau.unsent > 1 ? 'S' : ''} AU SERVEUR</div>
+  <div style="text-align:center;font-size:85%">Les chiffres de la plateforme peuvent differer de ce bordereau.</div>
+  <div class="dsep"></div>` : ''}
   <div class="printed">Imprime le ${escapeHtml(bordereau.print_date)} a ${escapeHtml(bordereau.print_time)}</div>
   <script>window.onload=function(){setTimeout(function(){window.close();},500);}</script>
 </body></html>`;

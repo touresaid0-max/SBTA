@@ -1284,6 +1284,21 @@ export async function retryAllRefused(): Promise<number> {
   return db.sync_queue.where('status').equals('failed').modify({ status: 'pending', tries: 0, sending_since: undefined });
 }
 
+let takenNumbersRetried = false;
+
+/**
+ * Tickets refused because their number was taken (14/12/2026): before the new number was given
+ * automatically, these sales stayed refused on the device for good (Bouaké, 4 tickets). Once per
+ * session they are sent again, without anyone clicking « Tout réessayer ». Returns how many.
+ */
+export async function retryTakenTicketNumbers(): Promise<number> {
+  if (takenNumbersRetried) return 0;
+  takenNumbersRetried = true;
+  return db.sync_queue.where('status').equals('failed')
+    .filter(i => i.entity === 'tickets' && i.op === 'insert' && /booking_reference/.test(String(i.last_error ?? '')))
+    .modify({ status: 'pending', tries: 0, sending_since: undefined });
+}
+
 /**
  * Gives up a failed or refused operation, with the reason written by the guichetier. It stays on
  * the device as a trace (never sent, no longer counted): a sale is money already collected.

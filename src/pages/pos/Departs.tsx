@@ -21,7 +21,7 @@ import {
 } from '@/services/pos/departService';
 import { getByDeparts, groupByDepart, syncDepartsAndTicketsFromServer, lastServerSyncAt, POS_SERVER_SYNCED_EVENT, type ServerSyncResult } from '@/services/pos/offlineStore';
 import { supabase } from '@/services/supabase';
-import { isOnline } from '@/services/pos/syncEngine';
+import { getPendingCount, isOnline } from '@/services/pos/syncEngine';
 import { getDepensesForDepart } from '@/services/pos/depenseService';
 import { getBagagesForDepart } from '@/services/pos/bagageService';
 import type { TicketRecord, BagageRecord, DepenseRecord } from '@/services/pos/db';
@@ -698,6 +698,8 @@ export default function POSDeparts() {
           ramassage = { count: ram.length, amount: ram.reduce((s, r) => s + (Number(r.collected_amount) || 0), 0) };
         } catch { /* printed without the ramassage lines */ }
       }
+      // Operations not yet on the server: the platform will not show the same figures (14/12/2026)
+      const unsent = await getPendingCount().catch(() => 0);
       const now = trustedNow();
       const pad = (n: number) => String(n).padStart(2, '0');
       const data: BordereauRecettesData = {
@@ -712,6 +714,7 @@ export default function POSDeparts() {
         rows,
         totals,
         ramassage,
+        unsent,
       };
       printRecettesBordereau({ data, phoneLine: phoneLine || cachedTicketPhoneLine(session?.counter_id) || undefined });
     } catch {

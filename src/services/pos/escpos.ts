@@ -664,6 +664,16 @@ export function buildRecettesESCPOS(data: PrintRecettesData, settings: PrintSett
 
   // ── PIED ──────────────────────────────────────────────────────────
   parts.push(setAlign('center'));
+  // Operations not yet on the server (14/12/2026): the platform will not show the same figures
+  if (bordereau.unsent && bordereau.unsent > 0) {
+    const n = bordereau.unsent;
+    parts.push(setBold(true));
+    parts.push(...line(`ATTENTION : ${n} OPERATION${n > 1 ? 'S' : ''} NON`));
+    parts.push(...line(`ENVOYEE${n > 1 ? 'S' : ''} AU SERVEUR`));
+    parts.push(setBold(false));
+    parts.push(...line('La plateforme peut differer de ce bordereau'));
+    parts.push(...doubleSep());
+  }
   parts.push(...line(`Imprime le ${bordereau.print_date} a ${bordereau.print_time}`));
 
   parts.push(lineFeed(2));
