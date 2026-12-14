@@ -6,6 +6,7 @@ import Pagination from '../../components/pos/Pagination';
 import { usePagination } from '../../hooks/usePagination';
 import { useNavigate } from 'react-router-dom';
 import { confirmDialog, reasonDialog } from '@/components/ui/ConfirmDialog';
+import { forcedDeletionText, readForcedDeletion } from '@/utils/forcedDeletion';
 
 interface StationAgent {
   id: string;
@@ -638,16 +639,18 @@ export default function Stations() {
       typeToConfirmWhat: "de la gare",
     }))) return;
     let { error } = await supabase.rpc('admin_delete_station', { p_station_id: id });
-    const withSales = /DEPARTS_AVEC_VENTES:(\{.*\})/.exec(error?.message ?? '');
-    if (withSales) {
-      const info = JSON.parse(withSales[1]) as { departs: number; tickets: number; montant: number; courriers: number };
+    // Departures with sales or history: everything that would be erased, then reason + name
+    const toConfirm = readForcedDeletion(error?.message);
+    if (toConfirm) {
       const reason = await reasonDialog({
-        title: 'Départs avec ventes',
-        message: `La gare « ${name} » a ${info.departs} départ(s) avec ventes : ${info.tickets} ticket(s) pour ${Number(info.montant).toLocaleString('fr-FR')} F${info.courriers ? `, ${info.courriers} courrier(s)` : ''}.\n\nSupprimer quand même ? Ces départs seront supprimés (une copie est gardée dans le journal d'audit) et les courriers détachés.`,
+        title: 'Suppression forcée',
+        message: `La gare « ${name} » contient :\n${forcedDeletionText(toConfirm)}\n\nSupprimer quand même ? Tout est d'abord copié dans le journal d'audit, puis effacé définitivement.`,
         reasonMinLength: 5,
         reasonLabel: 'Motif de la suppression',
         confirmLabel: 'Supprimer quand même',
         danger: true,
+        typeToConfirm: name,
+        typeToConfirmWhat: "de la gare",
       });
       if (reason === null) return;
       ({ error } = await supabase.rpc('admin_delete_station', { p_station_id: id, p_force: true, p_reason: reason }));
