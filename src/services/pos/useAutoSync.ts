@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { useConnection } from './ConnectionContext';
-import { flushSyncQueue, getPendingCount, onOnlineChange, isOnline, getLastSyncError, isServerSessionOfAnotherUser, recoverUnqueuedRecords, retryTakenTicketNumbers } from './syncEngine';
+import { flushSyncQueue, getPendingCount, onOnlineChange, isOnline, getLastSyncError, isServerSessionOfAnotherUser, recoverUnqueuedRecords, retryTakenTicketNumbers, retryRefusedSharedPcExpenses } from './syncEngine';
 import { syncDepartsAndTicketsFromServer, POS_SERVER_SYNCED_EVENT } from './offlineStore';
 import { refreshAllReferentiels } from './referentiels';
 import { ensureAuthSession } from './offlineAuth';
@@ -60,6 +60,8 @@ export function useAutoSync(stationId?: string, courrierEnabled = false) {
       await recoverUnqueuedRecords().catch(() => { /* tried again at the next sync */ });
       // Tickets refused for a number already taken: sent again with a new number (once per session)
       await retryTakenTicketNumbers().catch(() => { /* tried again at the next session */ });
+      // Expenses refused on a guichet PC shared by two guichetiers: sent again (once per session)
+      await retryRefusedSharedPcExpenses().catch(() => { /* tried again at the next session */ });
       if (await getPendingCount() > 0) {
         // Before flushing, ensure the Supabase auth session is still valid.
         // After a long offline period the access token may have expired.
