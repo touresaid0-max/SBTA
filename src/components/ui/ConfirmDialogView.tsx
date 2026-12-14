@@ -3,6 +3,10 @@ import { AlertTriangle, HelpCircle } from 'lucide-react';
 import type { ConfirmOptions } from './ConfirmDialog';
 
 /** The window drawn by confirmDialog / reasonDialog (ConfirmDialog.tsx) */
+/** Same rule as the deletion of a departure (DeleteScheduleDialog) */
+const normalizeName = (v: string) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .replace(/[‐‑‒–—−]/g, '-').replace(/\s*-\s*/g, ' - ').replace(/\s+/g, ' ').trim().toLowerCase();
+
 function guessDanger(text: string): boolean {
   return /supprim|annul|rejet|suspend|clôtur|clotur|irréversible|effac|retir|lever/i.test(text);
 }
@@ -13,14 +17,19 @@ export default function ConfirmDialogView({ options, onDone }: { options: Confir
   const [reason, setReason] = useState('');
   const okRef = useRef<HTMLButtonElement>(null);
   const reasonRef = useRef<HTMLTextAreaElement>(null);
-  const canConfirm = !needsReason || reason.trim().length >= (options.reasonMinLength ?? 0);
+  const [typed, setTyped] = useState('');
+  const needsName = !!options.typeToConfirm;
+  const nameOk = !needsName || normalizeName(typed) === normalizeName(options.typeToConfirm ?? '');
+  const reasonOk = !needsReason || reason.trim().length >= (options.reasonMinLength ?? 0);
+  const canConfirm = reasonOk && nameOk;
+  const nameRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    (needsReason ? reasonRef.current : okRef.current)?.focus();
+    (needsReason ? reasonRef.current : needsName ? nameRef.current : okRef.current)?.focus();
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onDone(null); };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [needsReason, onDone]);
+  }, [needsReason, needsName, onDone]);
 
   const color = danger ? '#DC2626' : 'var(--primary, #0B7439)';
   const Icon = danger ? AlertTriangle : HelpCircle;
@@ -53,6 +62,25 @@ export default function ConfirmDialogView({ options, onDone }: { options: Confir
                   placeholder={`${options.reasonMinLength} caractères au moins`}
                 />
               </label>
+            )}
+            {needsName && (
+              <div className="mt-3 space-y-1">
+                <label className="block text-sm" style={{ color: 'var(--text-secondary, #374151)' }}>
+                  Pour confirmer, tapez le nom {options.typeToConfirmWhat ?? ''} <strong style={{ color: 'var(--text-primary, #111827)' }}>{options.typeToConfirm}</strong>
+                </label>
+                <input
+                  ref={nameRef}
+                  value={typed}
+                  onChange={e => setTyped(e.target.value)}
+                  onKeyDown={e => { if (e.key === 'Enter' && canConfirm) onDone(reason.trim()); }}
+                  autoComplete="off"
+                  className="w-full rounded-lg border px-3 py-2 text-sm outline-none"
+                  style={{ borderColor: nameOk && typed.trim() ? '#12B76A' : typed.trim() ? '#F04438' : 'var(--border, #D1D5DB)' }}
+                />
+                {typed.trim() !== '' && (
+                  <p className="text-xs" style={{ color: nameOk ? '#067647' : '#B42318' }}>{nameOk ? '✓ Nom correct' : 'Le nom ne correspond pas'}</p>
+                )}
+              </div>
             )}
           </div>
         </div>
