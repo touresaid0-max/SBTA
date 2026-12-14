@@ -4,6 +4,7 @@ import { Plus, Search, CreditCard as Edit2, Trash2, Download, Filter, ChevronLef
 import toast from 'react-hot-toast'
 import { supabase } from '@/services/supabase'
 import type { FixedExpense, FixedExpenseType } from '@/types/chargeAchat.types'
+import { confirmDialog } from '@/components/ui/ConfirmDialog';
 
 interface GarageOption { id: string; name: string; city: string; region: string | null }
 
@@ -44,7 +45,7 @@ export default function FixedExpensesList() {
   useEffect(() => { loadData() }, [])
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Supprimer cette charge fixe ?')) return
+    if (!await confirmDialog('Supprimer cette charge fixe ?')) return
     const { error } = await supabase.from('fixed_expenses').delete().eq('id', id)
     if (error) { toast.error(error.message); return }
     toast.success('Charge supprimee')

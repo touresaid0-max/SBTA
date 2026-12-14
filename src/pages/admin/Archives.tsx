@@ -11,6 +11,7 @@ import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 import toast from 'react-hot-toast';
 import { useLatestRequest } from '@/hooks/useLatestRequest';
+import { confirmDialog } from '@/components/ui/ConfirmDialog';
 
 interface RunDetail {
   source_table: string;
@@ -112,7 +113,7 @@ export default function Archives() {
 
   const runNow = async () => {
     if (!isAdmin) return;
-    if (!window.confirm(
+    if (!await confirmDialog(
       "Lancer l'archivage maintenant ?\n\nLes données plus anciennes que la durée de conservation configurée seront déplacées vers les archives (consultables) et retirées des tables actives."
     )) return;
     setRunning(true);

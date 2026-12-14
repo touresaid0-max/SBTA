@@ -5,6 +5,7 @@ import toast from 'react-hot-toast';
 import Pagination from '../../components/pos/Pagination';
 import { usePagination } from '../../hooks/usePagination';
 import CourierDestinationsEditor, { loadCounterCourierDestinations, saveCounterCourierDestinations, type CourierDestinationOverrides } from '../../components/admin/CourierDestinationsEditor';
+import { confirmDialog } from '@/components/ui/ConfirmDialog';
 
 interface Counter {
   id: string;
@@ -247,7 +248,7 @@ export default function Counters() {
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Voulez-vous vraiment supprimer ce guichet?')) return;
+    if (!await confirmDialog('Voulez-vous vraiment supprimer ce guichet?')) return;
 
     try {
       const { error } = await supabase

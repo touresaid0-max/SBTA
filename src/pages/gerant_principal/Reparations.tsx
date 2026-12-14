@@ -10,6 +10,7 @@ import { supabase } from '@/services/supabase'
 import type { GarageReparation, GarageReparationPiece, GarageTypeTechnicien, GarageBus, GaragePiece, ReparationStatut } from '@/types/garage.types'
 import { formatDate } from '@/components/garage/reportHelpers'
 import { formatCurrency } from '@/utils/formatCurrency'
+import { confirmDialog } from '@/components/ui/ConfirmDialog';
 
 const STATUT_COLORS: Record<ReparationStatut, { bg: string; text: string; label: string }> = {
   BROUILLON:     { bg: 'bg-[#E5E7EB]', text: 'text-[#6B7280]', label: 'BROUILLON' },
@@ -538,7 +539,7 @@ export default function GarageReparations() {
   }
 
   const handleDelete = async (r: GarageReparation) => {
-    if (!confirm('Supprimer cette réparation ?')) return
+    if (!await confirmDialog('Supprimer cette réparation ?')) return
     try { await deleteReparation(r.id); toast.success('Réparation supprimée'); load() }
     catch (err: unknown) { toast.error((err as Error).message || 'Erreur') }
   }

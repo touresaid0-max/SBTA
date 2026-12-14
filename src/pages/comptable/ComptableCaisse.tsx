@@ -8,6 +8,7 @@ import { supabase } from '@/services/supabase'
 import { useAuthStore } from '@/store/authStore'
 import { useComptableCompanies, type CompanyInfo } from '@/hooks/useComptableCompanies'
 import { CompanyFilterBar } from '@/components/shared/CompanyFilterBar'
+import { confirmDialog } from '@/components/ui/ConfirmDialog';
 
 const fmt = (n: number) => new Intl.NumberFormat('fr-FR').format(n) + ' XOF'
 
@@ -125,7 +126,7 @@ export default function ComptableCaisse() {
   }
 
   const deleteEntry = async (id: string) => {
-    if (!confirm('Supprimer cette entrée ?')) return
+    if (!await confirmDialog('Supprimer cette entrée ?')) return
     const { error } = await supabase.from('comptable_caisse_entries').delete().eq('id', id)
     if (error) { toast.error('Erreur'); return }
     toast.success('Supprimée')

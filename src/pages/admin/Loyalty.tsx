@@ -6,6 +6,7 @@ import { BarChart, Bar, PieChart, Pie, Cell, LineChart, Line, XAxis, YAxis, Cart
 import { format, subMonths, startOfMonth } from 'date-fns';
 import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
+import { confirmDialog } from '@/components/ui/ConfirmDialog';
 
 type Tab = 'members' | 'catalog' | 'redemptions' | 'stats';
 
@@ -181,7 +182,7 @@ export default function Loyalty() {
   };
 
   const handleDeleteReward = async (id: string) => {
-    if (!confirm('Supprimer cette récompense ?')) return;
+    if (!await confirmDialog('Supprimer cette récompense ?')) return;
 
     try {
       const { error } = await supabase

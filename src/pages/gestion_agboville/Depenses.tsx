@@ -14,6 +14,7 @@ import toast from 'react-hot-toast'
 import * as XLSX from 'xlsx'
 import html2canvas from 'html2canvas'
 import jsPDF from 'jspdf'
+import { confirmDialog } from '@/components/ui/ConfirmDialog';
 
 type TypeFilter = 'all' | 'AO' | 'HAO'
 type PeriodPreset = 'journalier' | 'hebdomadaire' | 'mensuel' | 'annuel' | 'custom'
@@ -139,7 +140,7 @@ export default function Depenses() {
   })
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Confirmer la suppression de cette dépense ?')) return
+    if (!await confirmDialog('Confirmer la suppression de cette dépense ?')) return
     try {
       await deleteDepense(id)
       toast.success('Dépense supprimée')

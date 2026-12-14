@@ -9,6 +9,7 @@ import { fetchAllParcels, fetchParcelAgentInfo, updateParcelFields, deleteParcel
 import { buildReceiptData, printParcelTicket } from '@/utils/printParcelTicket'
 import { supabase } from '@/services/supabase'
 import type { Parcel, ParcelStatus } from '@/types/parcel.types'
+import { confirmDialog } from '@/components/ui/ConfirmDialog';
 
 const STATUS_CONFIG: Record<ParcelStatus, { label: string; color: string; bg: string }> = {
   enregistre:    { label: 'Enregistré',    color: '#0B7439', bg: '#d4edda' },
@@ -290,7 +291,7 @@ export default function SuperviseurParcelsList() {
   }
 
   async function handleDelete(parcel: Parcel) {
-    if (!confirm(`Supprimer le courrier ${parcel.parcel_code} ? Cette action est irréversible.`)) return
+    if (!await confirmDialog(`Supprimer le courrier ${parcel.parcel_code} ? Cette action est irréversible.`)) return
     try {
       await deleteParcel(parcel.id)
       toast.success('Courrier supprimé')

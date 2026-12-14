@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { supabase } from '../../services/supabase';
 import toast from 'react-hot-toast';
 import { Plus, CreditCard as Edit2, Trash2, Search, Building2, Power } from 'lucide-react';
+import { confirmDialog } from '@/components/ui/ConfirmDialog';
 
 interface Supplier {
   id: string;
@@ -140,7 +141,7 @@ export default function Suppliers() {
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Êtes-vous sûr de vouloir supprimer ce fournisseur ?')) return;
+    if (!await confirmDialog('Êtes-vous sûr de vouloir supprimer ce fournisseur ?')) return;
 
     try {
       const { error } = await supabase

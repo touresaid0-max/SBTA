@@ -19,6 +19,7 @@ import { trustedNow, trustedNowIso } from '@/services/offline/deviceClock';
 import { uuidV4 } from '@/utils/uuid';
 import { cleanMultiline, TEXT_LIMITS } from '@/utils/textInput';
 import { checkAmounts, AMOUNT_RULES } from '@/utils/amountLimits';
+import { confirmDialog } from '@/components/ui/ConfirmDialog';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface RouteOption {
@@ -665,7 +666,7 @@ export default function POSConvois() {
       { value: Number(form.autres_amount) || 0, rule: AMOUNT_RULES.convoyCharge, detail: 'autres' },
     ]);
     if (!amountCheck.ok) { if (amountCheck.error) toast.error(amountCheck.error); return; }
-    if (isOverload && !window.confirm(`Risque de surcharge : ${passengers} passagers pour ${busCapacity} places. Continuer ?`)) return;
+    if (isOverload && !await confirmDialog(`Risque de surcharge : ${passengers} passagers pour ${busCapacity} places. Continuer ?`)) return;
 
     setSubmitting(true);
     try {

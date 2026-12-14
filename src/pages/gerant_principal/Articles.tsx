@@ -5,6 +5,7 @@ import ListPage from '@/components/garage/ListPage'
 import { fetchPieces, createPiece, updatePiece, deletePiece, fetchFamilles, fetchSousFamilles } from '@/services/garageSbta.service'
 import type { GaragePiece, GarageFamille, GarageSousFamille } from '@/types/garage.types'
 import { formatFCFA } from '@/components/garage/reportHelpers'
+import { confirmDialog } from '@/components/ui/ConfirmDialog';
 
 export default function GaragePieces() {
   const [pieces, setPieces] = useState<GaragePiece[]>([])
@@ -76,7 +77,7 @@ export default function GaragePieces() {
   }
 
   const handleDelete = async (p: GaragePiece) => {
-    if (!confirm(`Supprimer la pièce "${p.nom}" ?`)) return
+    if (!await confirmDialog(`Supprimer la pièce "${p.nom}" ?`)) return
     try { await deletePiece(p.id); toast.success('Pièce supprimée'); load() }
     catch (err: unknown) { toast.error((err as Error).message || 'Erreur') }
   }

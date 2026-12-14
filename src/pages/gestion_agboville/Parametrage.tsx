@@ -5,6 +5,7 @@ import {
 } from '@/services/abg.service'
 import { Settings, Plus, Pencil, Trash2, X, Check, Eye, EyeOff } from 'lucide-react'
 import toast from 'react-hot-toast'
+import { confirmDialog } from '@/components/ui/ConfirmDialog';
 
 const inputCls = 'w-full border border-[#E2EAE5] rounded-lg px-3 py-2 text-sm text-[#374151] focus:outline-none focus:border-[#0B7439] transition-colors'
 
@@ -33,7 +34,7 @@ export default function Parametrage() {
   const currentCats = tab === 'AO' ? aoCats : haoCats
 
   const handleDelete = async (cat: AbgDepenseCategory) => {
-    if (!confirm(`Supprimer la catégorie « ${cat.label} » ?`)) return
+    if (!await confirmDialog(`Supprimer la catégorie « ${cat.label} » ?`)) return
     try {
       await deleteDepenseCategory(cat.id)
       toast.success('Catégorie supprimée')

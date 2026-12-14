@@ -8,6 +8,7 @@ import { resolveCompanyIds, buildCompanyGroups } from '@/utils/companyGroups'
 import { computePayroll, payrollFromSlip } from '@/utils/ivorianPayroll'
 import { fetchPrimeMaps, applyPrimesToSlip, seniorityLabel, EMPTY_PRIME_MAP, type PrimeMap } from '@/utils/employeePrimes'
 import type { PaySlip, Employee, DeductionDetail } from '@/types/hr.types'
+import { confirmDialog } from '@/components/ui/ConfirmDialog';
 
 const fmt = (n: number) => new Intl.NumberFormat('fr-FR').format(Math.round(n))
 const MONTHS = ['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre']
@@ -358,7 +359,7 @@ export default function PaySlipsPage() {
   }
 
   const deleteSlip = async (id: string) => {
-    if (!confirm('Supprimer ce bulletin ?')) return
+    if (!await confirmDialog('Supprimer ce bulletin ?')) return
     const { error } = await supabase.from('pay_slips').delete().eq('id', id)
     if (error) { toast.error(error.message); return }
     toast.success('Bulletin supprime')
@@ -368,7 +369,7 @@ export default function PaySlipsPage() {
   const validateAll = async () => {
     const drafts = filtered.filter(s => s.status === 'draft')
     if (drafts.length === 0) return
-    if (!confirm(`Valider ${drafts.length} bulletin(s) ?`)) return
+    if (!await confirmDialog(`Valider ${drafts.length} bulletin(s) ?`)) return
     const { error } = await supabase.from('pay_slips').update({
       status: 'validated', validated_at: new Date().toISOString(), updated_at: new Date().toISOString(),
     }).in('id', drafts.map(s => s.id))

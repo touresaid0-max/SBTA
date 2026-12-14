@@ -11,6 +11,7 @@ import { formatCurrency } from '../../utils/formatCurrency';
 import { useAuthStore } from '../../store/authStore';
 import { useComptableCompanies } from '../../hooks/useComptableCompanies';
 import { CompanyFilterBar } from '../../components/shared/CompanyFilterBar';
+import { confirmDialog } from '@/components/ui/ConfirmDialog';
 
 interface Bus {
   id: string;
@@ -200,7 +201,7 @@ export default function ComptableExpenses() {
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Supprimer cette charge ?')) return;
+    if (!await confirmDialog('Supprimer cette charge ?')) return;
     try {
       const { error } = await supabase.from('bus_expenses').delete().eq('id', id);
       if (error) throw error;
@@ -212,7 +213,7 @@ export default function ComptableExpenses() {
   };
 
   const handleValidate = async (exp: Expense) => {
-    if (!confirm(`Valider la charge de ${formatCurrency(exp.amount)} ?`)) return;
+    if (!await confirmDialog(`Valider la charge de ${formatCurrency(exp.amount)} ?`)) return;
     try {
       setProcessing(true);
       const { error } = await supabase

@@ -5,6 +5,7 @@ import { Plus, CreditCard as Edit2, Trash2, Search, FileText, AlertTriangle, Cal
 import { format } from 'date-fns';
 import { safeFormat } from '@/utils/safeFormat';
 import { formatCurrency } from '../../utils/formatCurrency';
+import { confirmDialog } from '@/components/ui/ConfirmDialog';
 
 interface Expense {
   id: string;
@@ -224,7 +225,7 @@ export default function Expenses() {
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Êtes-vous sûr de vouloir supprimer cette charge ?')) return;
+    if (!await confirmDialog('Êtes-vous sûr de vouloir supprimer cette charge ?')) return;
 
     try {
       const { error } = await supabase.from('bus_expenses').delete().eq('id', id);

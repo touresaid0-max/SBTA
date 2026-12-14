@@ -4,6 +4,7 @@ import { supabase } from '../../services/supabase';
 import toast from 'react-hot-toast';
 import Pagination from '../../components/pos/Pagination';
 import { usePagination } from '../../hooks/usePagination';
+import { confirmDialog } from '@/components/ui/ConfirmDialog';
 
 interface City {
   id: string;
@@ -94,7 +95,7 @@ export default function Cities() {
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Voulez-vous vraiment supprimer cette ville?')) return;
+    if (!await confirmDialog('Voulez-vous vraiment supprimer cette ville?')) return;
 
     try {
       const { error } = await supabase

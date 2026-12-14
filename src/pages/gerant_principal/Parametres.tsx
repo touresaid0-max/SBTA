@@ -17,6 +17,7 @@ import { createEmployeeByHR } from '@/services/employeeAccount.service'
 import { deactivateEmployee, reactivateEmployee } from '@/services/hr.service'
 import ChangeRequestButton from '@/components/shared/ChangeRequestButton'
 import GarageReports from './Reports'
+import { confirmDialog } from '@/components/ui/ConfirmDialog';
 
 type Section = 'fournisseurs' | 'cars' | 'types_techniciens' | 'techniciens' | 'familles' | 'sous_familles' | 'rapports'
 
@@ -200,7 +201,7 @@ function FournisseursSection({ data, loading, onReload, modal, setModal }: {
         rowActions={(f: GarageFournisseur) => (
           <div className="flex items-center justify-center gap-1">
             <button onClick={() => openEdit(f)} className="p-1.5 rounded-lg hover:bg-[#FEF3C7] text-[#D97706]"><Pencil className="w-4 h-4" /></button>
-            <button onClick={async () => { if (confirm('Supprimer ?')) { await deleteFournisseur(f.id); toast.success('Supprimé'); onReload() } }} className="p-1.5 rounded-lg hover:bg-[#FEF2F2] text-[#AF3029]"><X className="w-4 h-4" /></button>
+            <button onClick={async () => { if (await confirmDialog('Supprimer ?')) { await deleteFournisseur(f.id); toast.success('Supprimé'); onReload() } }} className="p-1.5 rounded-lg hover:bg-[#FEF2F2] text-[#AF3029]"><X className="w-4 h-4" /></button>
           </div>
         )}
       />
@@ -247,7 +248,7 @@ function CarsSection({ data, groupes, loading, onReload, modal, setModal }: {
         rowActions={(c: GarageCar) => (
           <div className="flex items-center justify-center gap-1">
             <button onClick={() => openEdit(c)} className="p-1.5 rounded-lg hover:bg-[#FEF3C7] text-[#D97706]"><Pencil className="w-4 h-4" /></button>
-            <button onClick={async () => { if (confirm('Supprimer ?')) { await deleteCar(c.id); toast.success('Supprimé'); onReload() } }} className="p-1.5 rounded-lg hover:bg-[#FEF2F2] text-[#AF3029]"><X className="w-4 h-4" /></button>
+            <button onClick={async () => { if (await confirmDialog('Supprimer ?')) { await deleteCar(c.id); toast.success('Supprimé'); onReload() } }} className="p-1.5 rounded-lg hover:bg-[#FEF2F2] text-[#AF3029]"><X className="w-4 h-4" /></button>
           </div>
         )}
       />
@@ -292,7 +293,7 @@ function TypesTechSection({ data, loading, onReload, modal, setModal }: {
         rowActions={(t: GarageTypeTechnicien) => (
           <div className="flex items-center justify-center gap-1">
             <button onClick={() => openEdit(t)} className="p-1.5 rounded-lg hover:bg-[#FEF3C7] text-[#D97706]"><Pencil className="w-4 h-4" /></button>
-            <button onClick={async () => { if (confirm('Supprimer ?')) { await deleteTypeTechnicien(t.id); toast.success('Supprimé'); onReload() } }} className="p-1.5 rounded-lg hover:bg-[#FEF2F2] text-[#AF3029]"><X className="w-4 h-4" /></button>
+            <button onClick={async () => { if (await confirmDialog('Supprimer ?')) { await deleteTypeTechnicien(t.id); toast.success('Supprimé'); onReload() } }} className="p-1.5 rounded-lg hover:bg-[#FEF2F2] text-[#AF3029]"><X className="w-4 h-4" /></button>
           </div>
         )}
       />
@@ -333,7 +334,7 @@ function FamillesSection({ data, loading, onReload, modal, setModal }: {
         rowActions={(f: GarageFamille) => (
           <div className="flex items-center justify-center gap-1">
             <button onClick={() => openEdit(f)} className="p-1.5 rounded-lg hover:bg-[#FEF3C7] text-[#D97706]"><Pencil className="w-4 h-4" /></button>
-            <button onClick={async () => { if (confirm('Supprimer ?')) { await deleteFamille(f.id); toast.success('Supprimé'); onReload() } }} className="p-1.5 rounded-lg hover:bg-[#FEF2F2] text-[#AF3029]"><X className="w-4 h-4" /></button>
+            <button onClick={async () => { if (await confirmDialog('Supprimer ?')) { await deleteFamille(f.id); toast.success('Supprimé'); onReload() } }} className="p-1.5 rounded-lg hover:bg-[#FEF2F2] text-[#AF3029]"><X className="w-4 h-4" /></button>
           </div>
         )}
       />
@@ -377,7 +378,7 @@ function SousFamillesSection({ data, familles, loading, onReload, modal, setModa
         rowActions={(sf: GarageSousFamille) => (
           <div className="flex items-center justify-center gap-1">
             <button onClick={() => openEdit(sf)} className="p-1.5 rounded-lg hover:bg-[#FEF3C7] text-[#D97706]"><Pencil className="w-4 h-4" /></button>
-            <button onClick={async () => { if (confirm('Supprimer ?')) { await deleteSousFamille(sf.id); toast.success('Supprimé'); onReload() } }} className="p-1.5 rounded-lg hover:bg-[#FEF2F2] text-[#AF3029]"><X className="w-4 h-4" /></button>
+            <button onClick={async () => { if (await confirmDialog('Supprimer ?')) { await deleteSousFamille(sf.id); toast.success('Supprimé'); onReload() } }} className="p-1.5 rounded-lg hover:bg-[#FEF2F2] text-[#AF3029]"><X className="w-4 h-4" /></button>
           </div>
         )}
       />

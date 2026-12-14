@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import { formatCurrency } from '@/utils/formatCurrency';
 import { fetchBookings, cancelBooking, type MobileBooking } from '@/services/agentReservation.service';
 import { Badge, STATUS_LABELS, STATUS_COLORS, PAYMENT_LABELS, PAYMENT_COLORS, useRealtimeSync } from './shared';
+import { confirmDialog } from '@/components/ui/ConfirmDialog';
 
 export default function Tickets() {
   const [bookings, setBookings] = useState<MobileBooking[]>([]);
@@ -35,7 +36,7 @@ export default function Tickets() {
   }, [bookings, search, statusFilter]);
 
   const handleCancel = async (b: MobileBooking) => {
-    if (!window.confirm(`Annuler le billet ${b.booking_ref} ?`)) return;
+    if (!await confirmDialog(`Annuler le billet ${b.booking_ref} ?`)) return;
     setCancelling(true);
     try {
       await cancelBooking(b.id);

@@ -13,6 +13,7 @@ import { safeFormatISO } from '@/utils/safeFormat';
 import { formatCurrency, formatNumber } from '../../utils/formatCurrency';
 import ExportButton from '../../components/shared/ExportButton';
 import { useLatestRequest } from '@/hooks/useLatestRequest';
+import { confirmDialog } from '@/components/ui/ConfirmDialog';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface RouteOption {
@@ -546,7 +547,7 @@ export default function Convoys() {
       { value: Number(form.autres_amount) || 0, rule: AMOUNT_RULES.convoyCharge, detail: 'autres' },
     ]);
     if (!amountCheck.ok) { if (amountCheck.error) toast.error(amountCheck.error); return; }
-    if (isOverload && !window.confirm(`Risque de surcharge : ${passengers} passagers pour ${busCapacity} places. Continuer ?`)) return;
+    if (isOverload && !await confirmDialog(`Risque de surcharge : ${passengers} passagers pour ${busCapacity} places. Continuer ?`)) return;
     const observation = cleanMultiline(form.observation, TEXT_LIMITS.note) || null;
 
     setSubmitting(true);

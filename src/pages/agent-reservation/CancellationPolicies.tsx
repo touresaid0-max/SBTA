@@ -3,6 +3,7 @@ import { Plus, Pencil, Trash2, X, ShieldCheck, Clock } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { fetchPolicies, savePolicy, deletePolicy, type CancellationPolicy } from '@/services/agentReservation.service';
 import { useRealtimeSync } from './shared';
+import { confirmDialog } from '@/components/ui/ConfirmDialog';
 
 type Draft = Partial<CancellationPolicy> & { id?: string };
 
@@ -41,7 +42,7 @@ export default function CancellationPolicies() {
   };
 
   const handleDelete = async (p: CancellationPolicy) => {
-    if (!window.confirm(`Supprimer la politique "${p.title}" ?`)) return;
+    if (!await confirmDialog(`Supprimer la politique "${p.title}" ?`)) return;
     try {
       await deletePolicy(p.id);
       toast.success('Politique supprimée');

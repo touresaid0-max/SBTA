@@ -8,6 +8,7 @@ import { supabase } from '@/services/supabase'
 import { useAuthStore } from '@/store/authStore'
 import { useComptableCompanies, type CompanyInfo } from '@/hooks/useComptableCompanies'
 import { CompanyFilterBar } from '@/components/shared/CompanyFilterBar'
+import { confirmDialog } from '@/components/ui/ConfirmDialog';
 
 interface StockMovement {
   id: string
@@ -138,7 +139,7 @@ export default function ComptableStockMovements() {
   }
 
   const deleteMovement = async (id: string) => {
-    if (!confirm('Supprimer ce mouvement ?')) return
+    if (!await confirmDialog('Supprimer ce mouvement ?')) return
     const { error } = await supabase.from('comptable_stock_movements').delete().eq('id', id)
     if (error) { toast.error('Erreur'); return }
     toast.success('Mouvement supprimé')

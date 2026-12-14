@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { supabase } from '../../services/supabase';
 import toast from 'react-hot-toast';
 import { Building2, ArrowLeft, MapPin, Phone, Mail, Monitor, Users, BarChart3, Plus, CreditCard as Edit2, Trash2, UserCheck, Luggage } from 'lucide-react';
+import { confirmDialog } from '@/components/ui/ConfirmDialog';
 
 interface Station {
   id: string;
@@ -232,7 +233,7 @@ export default function StationDetail() {
   };
 
   const handleDeleteCounter = async (counterId: string) => {
-    if (!confirm('Voulez-vous vraiment supprimer ce guichet?')) return;
+    if (!await confirmDialog('Voulez-vous vraiment supprimer ce guichet?')) return;
 
     try {
       const { error } = await supabase

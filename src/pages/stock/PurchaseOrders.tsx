@@ -6,6 +6,7 @@ import { safeFormat } from '@/utils/safeFormat';
 import { useNavigate } from 'react-router-dom';
 import { formatCurrency } from '../../utils/formatCurrency';
 import { PURCHASE_ORDER_STATUS, statusInfo } from '../../services/purchaseOrders';
+import { confirmDialog } from '@/components/ui/ConfirmDialog';
 
 interface PurchaseOrder {
   id: string;
@@ -57,7 +58,7 @@ export default function PurchaseOrders() {
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Êtes-vous sûr de vouloir supprimer ce bon de commande ?')) return;
+    if (!await confirmDialog('Êtes-vous sûr de vouloir supprimer ce bon de commande ?')) return;
 
     try {
       const { data, error } = await supabase

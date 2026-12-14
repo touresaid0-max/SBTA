@@ -4,6 +4,7 @@ import toast from 'react-hot-toast'
 import { supabase } from '@/services/supabase'
 import { fetchEmployees } from '@/services/hr.service'
 import type { EmployeeSuspension, Employee } from '@/types/hr.types'
+import { confirmDialog } from '@/components/ui/ConfirmDialog';
 
 const SUSPENSION_TYPES: Record<string, string> = {
   absence_prolongee: 'Absence prolongee',
@@ -93,7 +94,7 @@ export default function SuspensionsPage() {
   }
 
   const liftSuspension = async (id: string) => {
-    if (!confirm('Lever cette suspension ?')) return
+    if (!await confirmDialog('Lever cette suspension ?')) return
     const { error } = await supabase.from('employee_suspensions').update({
       is_active: false, lifted_at: new Date().toISOString(), updated_at: new Date().toISOString(),
     }).eq('id', id)
