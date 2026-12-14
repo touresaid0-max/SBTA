@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
-import { BarChart3, Loader2, FileText, FileSpreadsheet, Building2, Hash, Banknote, MessageSquare, Wallet, TrendingDown, Calculator, Filter } from 'lucide-react'
+import { BarChart3, Loader2, FileText, FileSpreadsheet, Building2, Hash, Banknote, MessageSquare, Wallet, TrendingDown, Calculator, Filter, ChevronRight, ChevronDown } from 'lucide-react'
 import { format, startOfDay, endOfDay, startOfMonth, endOfMonth, startOfYear, endOfYear, subMonths } from 'date-fns'
 import { supabase } from '@/services/supabase'
 import jsPDF from 'jspdf'
@@ -38,9 +38,7 @@ const ROLE_LABELS: Record<string, string> = {
 
 const frDate = (d: Date) => format(d, 'dd/MM/yyyy')
 
-interface StationDetail {
-  stationId: string
-  stationName: string
+interface Amounts {
   operations: number
   revenue: number
   smsFees: number
@@ -49,6 +47,23 @@ interface StationDetail {
   deductions: number
   soldeNet: number
 }
+
+/** One courier agent of a station (14/12/2026): his couriers and the expenses he entered */
+interface AgentDetail extends Amounts {
+  key: string
+  /** « 152 — YAO Marc »: his courier code (agency code + his digit) and his name */
+  label: string
+}
+
+interface StationDetail extends Amounts {
+  stationId: string
+  stationName: string
+  /** The station's total split by agent: their sum is the station's line */
+  agents: AgentDetail[]
+}
+
+const PAGE = 1000
+const emptyAmounts = (): Amounts => ({ operations: 0, revenue: 0, smsFees: 0, depenses: 0, ratios: 0, deductions: 0, soldeNet: 0 })
 
 // Same computation as the Rapport Bagage: the current day, month or year, the last 6 months, or the dates chosen
 function getDateRange(period: PeriodType, customFrom: string, customTo: string) {
@@ -112,60 +127,112 @@ export default function ConsolidatedReport() {
     const isCurrent = beginRequest();
     setLoading(true)
 
-    let parcelsQ = supabase
-      .from('parcels')
-      .select('origin_station_id, total_amount, delivery_fee, sms_tracking_fee, origin_station:stations!origin_station_id(id, name)')
-      .gte('created_at', range.isoFrom)
-      .lte('created_at', range.isoTo)
+    // Page by page: a month of every station holds more than the 1 000 rows of one answer, and the
+    // totals were then cut without warning (as in Recettes par gare)
+    type ParcelRow = {
+      id: string; parcel_code: string | null; registered_by: string | null; origin_station_id: string | null
+      total_amount: number | null; delivery_fee: number | null; sms_tracking_fee: number | null
+      origin_station: { name: string | null; agency_code: string | null } | null
+    }
+    const parcels: ParcelRow[] = []
+    for (let from = 0; ; from += PAGE) {
+      let parcelsQ = supabase
+        .from('parcels')
+        .select('id, parcel_code, registered_by, origin_station_id, total_amount, delivery_fee, sms_tracking_fee, origin_station:stations!origin_station_id(id, name, agency_code)')
+        .gte('created_at', range.isoFrom)
+        .lte('created_at', range.isoTo)
+        .order('created_at', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, from + PAGE - 1)
+      if (stationFilter) parcelsQ = parcelsQ.eq('origin_station_id', stationFilter)
+      // One agent: his couriers
+      if (agentFilter) parcelsQ = parcelsQ.eq('registered_by', agentFilter)
+      const { data: page, error } = await parcelsQ
+      if (!isCurrent()) return
+      if (error) { toast.error('Erreur de chargement des courriers'); setLoading(false); return }
+      parcels.push(...((page ?? []) as unknown as ParcelRow[]))
+      if (!page || page.length < PAGE) break
+    }
 
     let expQ = supabase
       .from('parcel_service_expenses')
-      .select('station_id, expense_type, amount, station:stations!station_id(id, name)')
+      .select('station_id, agent_id, expense_type, amount, station:stations!station_id(id, name)')
       .gte('expense_date', range.from)
       .lte('expense_date', range.to)
+    if (stationFilter) expQ = expQ.eq('station_id', stationFilter)
+    // One agent: the expenses he entered
+    if (agentFilter) expQ = expQ.eq('agent_id', agentFilter)
 
-    if (stationFilter) {
-      parcelsQ = parcelsQ.eq('origin_station_id', stationFilter)
-      expQ = expQ.eq('station_id', stationFilter)
-    }
-    // One agent: his couriers, and the expenses he entered
-    if (agentFilter) {
-      parcelsQ = parcelsQ.eq('registered_by', agentFilter)
-      expQ = expQ.eq('agent_id', agentFilter)
-    }
-
-    const [parcelsRes, expRes] = await Promise.all([parcelsQ, expQ])
+    const [expRes, namesRes] = await Promise.all([
+      expQ,
+      supabase.rpc('courier_report_agents', { p_from: range.isoFrom, p_to: range.isoTo, p_station_id: stationFilter || null }),
+    ])
     if (!isCurrent()) return;
 
-    const map = new Map<string, StationDetail>()
+    const names = new Map<string, string>()
+    for (const a of (namesRes.data ?? []) as { user_id: string; full_name: string | null }[]) names.set(a.user_id, a.full_name || 'Agent sans nom')
+
+    const map = new Map<string, StationDetail & { agentMap: Map<string, AgentDetail> }>()
     const ensure = (sid: string, sname: string) => {
-      if (!map.has(sid)) map.set(sid, { stationId: sid, stationName: sname, operations: 0, revenue: 0, smsFees: 0, depenses: 0, ratios: 0, deductions: 0, soldeNet: 0 })
+      if (!map.has(sid)) map.set(sid, { stationId: sid, stationName: sname, ...emptyAmounts(), agents: [], agentMap: new Map() })
       return map.get(sid)!
     }
+    const agentOf = (row: StationDetail & { agentMap: Map<string, AgentDetail> }, who: string | null) => {
+      const key = who ?? 'inconnu'
+      if (!row.agentMap.has(key)) row.agentMap.set(key, { key, label: who ? (names.get(who) ?? 'Agent') : 'Agent non renseigné', ...emptyAmounts() })
+      return row.agentMap.get(key)!
+    }
+    // The courier code of each agent, read in the codes of his couriers (agency code + his digit)
+    const agentCodes = new Map<string, Set<string>>()
 
-    for (const p of parcelsRes.data || []) {
-      const st = (p as any).origin_station
-      const row = ensure(p.origin_station_id || 'x', st?.name || 'Inconnue')
-      row.operations++
-      row.revenue += parcelRevenue(p)
+    for (const p of parcels) {
+      const st = p.origin_station
+      const sid = p.origin_station_id || 'x'
+      const row = ensure(sid, st?.name || 'Inconnue')
+      const who = (p.registered_by as string | null) ?? null
+      const ag = agentOf(row, who)
+      row.operations++; ag.operations++
+      const amount = parcelRevenue(p)
+      row.revenue += amount; ag.revenue += amount
+      const ac = String(st?.agency_code ?? '').trim()
+      const code = String(p.parcel_code ?? '')
+      if (who && ac && /^\d{7,12}$/.test(code) && code.startsWith(ac)) {
+        const set = agentCodes.get(`${sid}|${who}`) ?? new Set<string>()
+        set.add(code.slice(0, ac.length + 1)); agentCodes.set(`${sid}|${who}`, set)
+      }
     }
 
     for (const e of expRes.data || []) {
       const st = (e as any).station
       const row = ensure(e.station_id || 'x', st?.name || 'Inconnue')
-      if (e.expense_type === 'depense') row.depenses += (e.amount || 0)
-      else row.ratios += (e.amount || 0)
+      const ag = agentOf(row, (e as any).agent_id ?? null)
+      const amount = e.amount || 0
+      if (e.expense_type === 'depense') { row.depenses += amount; ag.depenses += amount }
+      else { row.ratios += amount; ag.ratios += amount }
     }
 
+    const finish = (a: Amounts) => {
+      a.smsFees = a.operations * SMS_UNIT_COST
+      a.deductions = a.depenses + a.ratios
+      a.soldeNet = a.revenue - a.deductions
+    }
     for (const row of map.values()) {
-      row.smsFees = row.operations * SMS_UNIT_COST
-      row.deductions = row.depenses + row.ratios
-      row.soldeNet = row.revenue - row.deductions
+      finish(row)
+      for (const ag of row.agentMap.values()) {
+        finish(ag)
+        const codes = [...(agentCodes.get(`${row.stationId}|${ag.key}`) ?? [])].sort()
+        if (codes.length) ag.label = `${codes.join(' / ')} — ${ag.label}`
+      }
+      row.agents = [...row.agentMap.values()].sort((a, b) => b.soldeNet - a.soldeNet)
     }
 
-    setDetails(Array.from(map.values()).sort((a, b) => b.revenue - a.revenue))
+    setDetails(Array.from(map.values()).map(({ agentMap: _m, ...r }) => { void _m; return r }).sort((a, b) => b.revenue - a.revenue))
     if (isCurrent()) setLoading(false)
   }, [range, stationFilter, agentFilter, beginRequest])
+
+  // Stations opened to show their agents
+  const [open, setOpen] = useState<Set<string>>(new Set())
+  const toggle = (id: string) => setOpen(prev => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next })
 
   useEffect(() => { fetchData() }, [fetchData])
 
@@ -228,6 +295,21 @@ export default function ConsolidatedReport() {
       doc.text(fmt(r.deductions), cols[7], y)
       doc.text(fmt(r.soldeNet), cols[8], y)
       y += 5.5
+      // The station's agents, under it
+      doc.setFontSize(7)
+      for (const a of r.agents) {
+        if (y > 190) { doc.addPage(); y = 20 }
+        doc.text(`· ${a.label}`.substring(0, 30), cols[1] + 3, y)
+        doc.text(String(a.operations), cols[2], y)
+        doc.text(fmt(a.revenue), cols[3], y)
+        doc.text(fmt(a.smsFees), cols[4], y)
+        doc.text(fmt(a.depenses), cols[5], y)
+        doc.text(fmt(a.ratios), cols[6], y)
+        doc.text(fmt(a.deductions), cols[7], y)
+        doc.text(fmt(a.soldeNet), cols[8], y)
+        y += 4.5
+      }
+      doc.setFontSize(8)
     })
 
     doc.save(`rapport_consolide_courrier_${fileDate}.pdf`)
@@ -260,6 +342,19 @@ export default function ConsolidatedReport() {
     const ws = XLSX.utils.json_to_sheet(data)
     const wb = XLSX.utils.book_new()
     XLSX.utils.book_append_sheet(wb, ws, 'Consolide')
+    // Each station split by agent (their sum is the station's line)
+    const perAgent = details.flatMap(r => r.agents.map(a => ({
+      'Gare': r.stationName,
+      'Code — agent': a.label,
+      'Operations': a.operations,
+      'Recettes (FCFA)': a.revenue,
+      'Frais SMS (FCFA)': a.smsFees,
+      'Depenses (FCFA)': a.depenses,
+      'Ratios (FCFA)': a.ratios,
+      'Deductions (FCFA)': a.deductions,
+      'Solde Net (FCFA)': a.soldeNet,
+    })))
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(perAgent), 'Par agent')
     XLSX.writeFile(wb, `rapport_consolide_courrier_${fileDate}.xlsx`)
     toast.success('Excel exporté')
   }
@@ -371,6 +466,7 @@ export default function ConsolidatedReport() {
           <div className="bg-white rounded-xl border shadow-sm overflow-hidden">
             <div className="px-5 py-3 border-b bg-gray-50">
               <h2 className="font-semibold text-gray-800">Détail par gare</h2>
+              <p className="text-xs text-gray-500">Cliquez sur une gare pour voir chaque agent courrier : la somme des agents donne la ligne de la gare.</p>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
@@ -388,19 +484,41 @@ export default function ConsolidatedReport() {
                   </tr>
                 </thead>
                 <tbody className="divide-y">
-                  {details.map((r, i) => (
-                    <tr key={r.stationId} className="hover:bg-gray-50 transition-colors">
-                      <td className="px-3 py-2.5 text-gray-500">{i + 1}</td>
-                      <td className="px-3 py-2.5 font-medium text-gray-900">{r.stationName}</td>
-                      <td className="px-3 py-2.5 text-right">{r.operations}</td>
-                      <td className="px-3 py-2.5 text-right text-green-700 font-medium">{fmt(r.revenue)}</td>
-                      <td className="px-3 py-2.5 text-right text-sky-600">{fmt(r.smsFees)}</td>
-                      <td className="px-3 py-2.5 text-right text-red-600">{fmt(r.depenses)}</td>
-                      <td className="px-3 py-2.5 text-right text-orange-600">{fmt(r.ratios)}</td>
-                      <td className="px-3 py-2.5 text-right text-red-700 font-medium">{fmt(r.deductions)}</td>
-                      <td className={`px-3 py-2.5 text-right font-semibold ${r.soldeNet >= 0 ? 'text-green-700' : 'text-red-700'}`}>{fmt(r.soldeNet)}</td>
-                    </tr>
-                  ))}
+                  {details.map((r, i) => {
+                    const isOpen = open.has(r.stationId)
+                    return [
+                      <tr key={r.stationId} onClick={() => toggle(r.stationId)} className="hover:bg-gray-50 transition-colors cursor-pointer" title="Voir le détail par agent">
+                        <td className="px-3 py-2.5 text-gray-500">{i + 1}</td>
+                        <td className="px-3 py-2.5 font-medium text-gray-900">
+                          <span className="inline-flex items-center gap-1">
+                            {isOpen ? <ChevronDown className="w-4 h-4 text-green-600" /> : <ChevronRight className="w-4 h-4 text-gray-400" />}
+                            {r.stationName}
+                            <span className="text-xs font-normal text-gray-400">({r.agents.filter(a => a.key !== 'inconnu').length} agent{r.agents.filter(a => a.key !== 'inconnu').length > 1 ? 's' : ''})</span>
+                          </span>
+                        </td>
+                        <td className="px-3 py-2.5 text-right">{r.operations}</td>
+                        <td className="px-3 py-2.5 text-right text-green-700 font-medium">{fmt(r.revenue)}</td>
+                        <td className="px-3 py-2.5 text-right text-sky-600">{fmt(r.smsFees)}</td>
+                        <td className="px-3 py-2.5 text-right text-red-600">{fmt(r.depenses)}</td>
+                        <td className="px-3 py-2.5 text-right text-orange-600">{fmt(r.ratios)}</td>
+                        <td className="px-3 py-2.5 text-right text-red-700 font-medium">{fmt(r.deductions)}</td>
+                        <td className={`px-3 py-2.5 text-right font-semibold ${r.soldeNet >= 0 ? 'text-green-700' : 'text-red-700'}`}>{fmt(r.soldeNet)}</td>
+                      </tr>,
+                      isOpen && r.agents.map(a => (
+                        <tr key={`${r.stationId}-${a.key}`} className="bg-green-50/50 text-[13px]">
+                          <td />
+                          <td className="px-3 py-2 pl-9 font-semibold text-gray-800 whitespace-nowrap">{a.label}</td>
+                          <td className="px-3 py-2 text-right">{a.operations}</td>
+                          <td className="px-3 py-2 text-right text-green-700">{fmt(a.revenue)}</td>
+                          <td className="px-3 py-2 text-right text-sky-600">{fmt(a.smsFees)}</td>
+                          <td className="px-3 py-2 text-right text-red-600">{fmt(a.depenses)}</td>
+                          <td className="px-3 py-2 text-right text-orange-600">{fmt(a.ratios)}</td>
+                          <td className="px-3 py-2 text-right text-red-700">{fmt(a.deductions)}</td>
+                          <td className={`px-3 py-2 text-right font-semibold ${a.soldeNet >= 0 ? 'text-green-700' : 'text-red-700'}`}>{fmt(a.soldeNet)}</td>
+                        </tr>
+                      )),
+                    ]
+                  })}
                   {details.length === 0 && (
                     <tr><td colSpan={9} className="px-4 py-8 text-center text-gray-400">Aucune donnée pour cette période</td></tr>
                   )}
