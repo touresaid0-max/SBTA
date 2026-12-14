@@ -320,8 +320,9 @@ export default function Users() {
       if (!editingUser) {
         if (!formData.send_invitation && !formData.password) { toast.error('Le mot de passe est requis'); return; }
         if (!formData.send_invitation && formData.password.length < 8) { toast.error('Minimum 8 caractères'); return; }
-        if (OPERATIONAL_ROLES.includes(formData.role) && !formData.company_id) { toast.error('La société est obligatoire'); return; }
+        if (OPERATIONAL_ROLES.includes(formData.role) && formData.role !== 'gestionnaire' && !formData.company_id) { toast.error('La société est obligatoire'); return; }
         if (formData.role === 'comptable' && comptableAssignedCompanies.length === 0) { toast.error('Affectez au moins une société au comptable'); return; }
+        if (formData.role === 'gestionnaire' && comptableAssignedCompanies.length === 0) { toast.error('Affectez au moins une société au gestionnaire'); return; }
         if (REQUIRES_STATION.includes(formData.role) && !formData.station_id) { toast.error("La gare d'affectation est obligatoire pour ce poste"); return; }
         if (formData.role === 'bagagiste' && formData.tpe_pos_enabled && formData.tpe_mode === 'avec_guichet' && (!formData.station_id || !formData.tpe_counter_id)) {
           toast.error('Sélectionnez la gare et le guichet POS pour le mode TPE avec guichet');
@@ -339,6 +340,8 @@ export default function Users() {
         };
         if (!formData.send_invitation) payload.password = formData.password;
         if (OPERATIONAL_ROLES.includes(formData.role)) payload.company_id = formData.company_id || null;
+        // Gestionnaire (14/12/2026): several companies; the first one is active at the start
+        if (formData.role === 'gestionnaire') payload.company_id = comptableAssignedCompanies[0];
         if (formData.role === 'comptable') payload.assigned_company_ids = comptableAssignedCompanies;
         if (CAN_HAVE_STATION.includes(formData.role)) payload.station_id = formData.station_id || null;
         if (formData.role === 'chauffeur') {
@@ -378,6 +381,11 @@ export default function Users() {
         }
 
         // Comptable company assignments are saved by the edge function (service role)
+        // Gestionnaire: his companies, saved once his account exists
+        if (formData.role === 'gestionnaire' && createdId) {
+          const { error: syncError } = await supabase.rpc('sync_gestionnaire_companies', { p_user_id: createdId, p_company_ids: comptableAssignedCompanies });
+          if (syncError) toast.error(`Sociétés du gestionnaire non enregistrées : ${syncError.message}`);
+        }
         toast.success(formData.send_invitation ? 'Invitation envoyée' : 'Utilisateur créé');
         await new Promise(r => setTimeout(r, 500));
       } else {
@@ -398,7 +406,10 @@ export default function Users() {
           phone: formData.phone || null,
           role: formData.role,
           employee_id: formData.employee_id || null,
-          company_id: formData.company_id || null,
+          // Gestionnaire: his active company stays if it is still one of his companies
+          company_id: formData.role === 'gestionnaire'
+            ? (comptableAssignedCompanies.includes(formData.company_id) ? formData.company_id : (comptableAssignedCompanies[0] ?? null))
+            : (formData.company_id || null),
           status: formData.status,
           is_active: formData.status === 'active',
         };
@@ -431,6 +442,7 @@ export default function Users() {
           updateData.tpe_pos_enabled = false;
           updateData.tpe_mode = 'sans_guichet';
         }
+        if (formData.role === 'gestionnaire' && comptableAssignedCompanies.length === 0) { toast.error('Affectez au moins une société au gestionnaire'); return; }
         const { error } = await supabase.from('users').update(updateData).eq('id', editingUser.id);
         if (error) throw error;
         // assigned_route_ids is stored on employees; its database trigger syncs counter_routes.
@@ -451,6 +463,10 @@ export default function Users() {
           if (syncError) {
             toast.error(`Erreur lors de l'affectation des sociétés: ${syncError.message}`);
           }
+        }
+        if (formData.role === 'gestionnaire') {
+          const { error: syncError } = await supabase.rpc('sync_gestionnaire_companies', { p_user_id: editingUser.id, p_company_ids: comptableAssignedCompanies });
+          if (syncError) toast.error(`Sociétés du gestionnaire non enregistrées : ${syncError.message}`);
         }
 
         // Courier agent destinations (none kept when the user is no longer a courier agent)
@@ -533,6 +549,14 @@ export default function Users() {
       const assigned = (ccData ?? []).map((c: any) => c.company_id);
       setComptableAssignedCompanies(assigned);
       setEditingUser({ ...user, assigned_company_ids: assigned });
+    } else if (user.role === 'gestionnaire') {
+      // His companies (14/12/2026); before, only his one company
+      const { data: gcData } = await supabase
+        .from('gestionnaire_companies')
+        .select('company_id')
+        .eq('user_id', user.id);
+      const assigned = (gcData ?? []).map((c: { company_id: string }) => c.company_id);
+      setComptableAssignedCompanies(assigned.length > 0 ? assigned : (user.company_id ? [user.company_id] : []));
     } else {
       setComptableAssignedCompanies([]);
     }
@@ -1399,7 +1423,7 @@ export default function Users() {
                   </select>
                 </div>
               )}
-              {OPERATIONAL_ROLES.includes(formData.role) && (
+              {OPERATIONAL_ROLES.includes(formData.role) && formData.role !== 'gestionnaire' && (
                 <div className="p-4 rounded-lg" style={{ backgroundColor: 'var(--info-light)' }}>
                   <div className="flex gap-2 mb-2">
                     <AlertCircle className="w-5 h-5 flex-shrink-0" style={{ color: 'var(--info)' }} />
@@ -1413,7 +1437,7 @@ export default function Users() {
                   </select>
                 </div>
               )}
-              {formData.role === 'comptable' && (
+              {(formData.role === 'comptable' || formData.role === 'gestionnaire') && (
                 <div className="p-4 rounded-lg" style={{ backgroundColor: '#FEF3C7', border: '1px solid #FCD34D' }}>
                   <div className="flex gap-2 mb-2">
                     <AlertCircle className="w-5 h-5 flex-shrink-0" style={{ color: '#D97706' }} />
@@ -1422,7 +1446,9 @@ export default function Users() {
                     </label>
                   </div>
                   <p className="text-xs mb-3" style={{ color: '#92400E' }}>
-                    Sélectionnez une ou plusieurs sociétés. Le comptable ne pourra accéder qu'aux données de ces sociétés.
+                    {formData.role === 'gestionnaire'
+                      ? 'Sélectionnez une ou plusieurs sociétés. Le gestionnaire travaille sur une société à la fois et passe de l\'une à l\'autre avec le sélecteur « Société » en haut de ses écrans.'
+                      : 'Sélectionnez une ou plusieurs sociétés. Le comptable ne pourra accéder qu\'aux données de ces sociétés.'}
                   </p>
                   <div className="space-y-1.5 max-h-48 overflow-y-auto">
                     {companies.map(c => (
