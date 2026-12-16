@@ -817,6 +817,8 @@ export const PrintService = {
     onPrinted?: (ticket: TicketRecord) => Promise<void> | void;
     /** Called when a ticket marked printed could not be sent after all */
     onNotPrinted?: (ticket: TicketRecord) => Promise<void> | void;
+    /** Tickets printed with the DUPLICATA mark (already sent to the printer once) */
+    isDuplicate?: (ticket: TicketRecord) => boolean;
   }): Promise<TicketRecord[]> {
     const markPrinted = async (ticket: TicketRecord) => {
       try { await data.onPrinted?.(ticket); } catch { /* marked again at the end of the series */ }
@@ -840,7 +842,7 @@ export const PrintService = {
       const cutSettings = { ...settings, auto_cut: true };
       const printed: TicketRecord[] = [];
       for (const ticket of ordered) {
-        const bytes = buildTicketESCPOS({ ticket, depart: data.depart, stationName: data.stationName, phoneLine: data.phoneLine }, cutSettings, logo);
+        const bytes = buildTicketESCPOS({ ticket, depart: data.depart, stationName: data.stationName, phoneLine: data.phoneLine, duplicate: data.isDuplicate?.(ticket) }, cutSettings, logo);
         await markPrinted(ticket);
         const result = await sendThermal(thermal.send, bytes, printed.length > 0 ? NEXT_TICKET_WAIT_MS : thermal.connectMs, thermal.serial);
         if (result === 'unavailable') { await markNotPrinted(ticket); break; }
@@ -864,6 +866,7 @@ export const PrintService = {
         depart: data.depart,
         stationName: data.stationName,
         phoneLine: data.phoneLine,
+        duplicate: data.isDuplicate?.(ticket),
       }, settings);
       if (!ok) { await markNotPrinted(ticket); break; }
       printed.push(ticket);
