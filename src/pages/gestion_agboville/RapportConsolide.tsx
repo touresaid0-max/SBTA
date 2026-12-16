@@ -129,10 +129,14 @@ export default function RapportConsolide() {
   const report = useMemo(() => {
     const validScheduleIds = new Set(filteredSchedules.map(s => s.id))
 
+    // Recettes = tickets only, as the Suivi des recettes and the bordereau (16/12/2026): the baggage
+    // was added in, and the same day showed ~360 000 F more here than on the bordereau
     let totalRecettes = 0
+    let totalBagages = 0
     for (const r of reservations) {
       if (!validScheduleIds.has(r.schedule_id)) continue
-      totalRecettes += safe(r.amount) + safe(r.baggage)
+      totalRecettes += safe(r.amount)
+      totalBagages += safe(r.baggage)
     }
 
     let rations = 0, carburant = 0, peages = 0, autres = 0
@@ -181,13 +185,14 @@ export default function RapportConsolide() {
     const totalChargesGeneral = totalChargesPr + totalDepensesAo + totalDepensesHao
     const beneficeNet = totalRecettes - totalChargesGeneral
 
-    return { totalRecettes, rations, carburant, peages, autres, totalChargesPr, totalDepensesAo, totalDepensesHao, totalChargesGeneral, beneficeNet }
+    return { totalRecettes, totalBagages, rations, carburant, peages, autres, totalChargesPr, totalDepensesAo, totalDepensesHao, totalChargesGeneral, beneficeNet }
   }, [filteredSchedules, reservations, charges, depenses, filters, companies, buses])
 
   const exportExcel = () => {
     const wb = XLSX.utils.book_new()
     const data = [
-      { 'Indicateur': 'Total recettes', 'Montant': report.totalRecettes },
+      { 'Indicateur': 'Total recettes (tickets)', 'Montant': report.totalRecettes },
+      { 'Indicateur': 'Bagages (à part, non compris dans le bénéfice)', 'Montant': report.totalBagages },
       { 'Indicateur': 'Péages', 'Montant': report.peages },
       { 'Indicateur': 'Rations', 'Montant': report.rations },
       { 'Indicateur': 'Carburant', 'Montant': report.carburant },
@@ -348,7 +353,8 @@ export default function RapportConsolide() {
                   </tr>
                 </thead>
                 <tbody>
-                  {lineItem('Total recettes', report.totalRecettes, true)}
+                  {lineItem('Total recettes (tickets)', report.totalRecettes, true)}
+                  {lineItem('Bagages (à part, non compris dans le bénéfice)', report.totalBagages)}
                   {lineItem('Péages', report.peages)}
                   {lineItem('Rations', report.rations)}
                   {lineItem('Carburant', report.carburant)}
@@ -368,7 +374,7 @@ export default function RapportConsolide() {
                   ? <TrendingUp className="w-8 h-8 text-green-600" />
                   : <TrendingDown className="w-8 h-8 text-red-600" />}
                 <div>
-                  <p className="text-xs font-semibold text-[#6B7280]">Bénéfice net = Total recettes − Total charges − Dépenses AO − Dépenses HAO</p>
+                  <p className="text-xs font-semibold text-[#6B7280]">Bénéfice net = Total recettes (tickets) − Total charges − Dépenses AO − Dépenses HAO</p>
                   <p className="text-2xl font-bold" style={{ color: report.beneficeNet >= 0 ? '#10B981' : '#EF4444' }}>
                     {fmt(report.beneficeNet)}
                   </p>
