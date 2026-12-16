@@ -210,6 +210,11 @@ export default function Counters() {
         if (error) throw error;
         counterId = (data as { id: string } | null)?.id ?? null;
       }
+      // The guichetier takes the station of his guichet (16/12/2026): moved to a guichet of another
+      // station, he kept the former one on his account and worked under it
+      if (dataToSubmit.assigned_user_id && formData.station_id) {
+        await supabase.from('users').update({ station_id: formData.station_id }).eq('id', dataToSubmit.assigned_user_id);
+      }
       // Courier destinations of the guichet (only when they could be read: never erased by mistake)
       if (counterId && formData.courrier_enabled && courierOverrides) {
         try {
