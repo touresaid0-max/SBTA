@@ -707,16 +707,21 @@ export default function POSVente() {
     // Each ticket is marked printed when it is SENT to the printer, before it comes out: a series
     // cut part-way (screen left, page reloaded, update) offered again tickets already sent — they
     // were printed twice (13/11/2026, Mirador: 46 tickets printed again). Unmarked if not sent.
+    // print_sent stays once set: unmarked after a printer that did not answer in time, the ticket
+    // may still have come out — printed again, it carries DUPLICATA (16/12/2026, guichet HUGUES)
     const markPrinted = (ticket: TicketRecord) =>
-      localUpdate<TicketRecord>('tickets', ticket.id, { printed: true, printed_at: trustedNowIso() }).then(() => undefined);
+      localUpdate<TicketRecord>('tickets', ticket.id, { printed: true, printed_at: trustedNowIso(), print_sent: true }).then(() => undefined);
     const markNotPrinted = (ticket: TicketRecord) =>
       localUpdate<TicketRecord>('tickets', ticket.id, { printed: false, printed_at: undefined }).then(() => undefined);
+    // Read as they were before this print: already sent to the printer once → DUPLICATA
+    const alreadySent = new Set(ticketsToPrint.filter(t => t.print_sent).map(t => t.id));
+    const isDuplicate = (ticket: TicketRecord) => alreadySent.has(ticket.id);
     try {
       if (ticketsToPrint.length > 1) {
-        succeeded = await PrintService.printTicketsSequence({ tickets: ticketsToPrint, depart: dep, stationName: stName, phoneLine: ticketPhoneLine, onPrinted: markPrinted, onNotPrinted: markNotPrinted });
+        succeeded = await PrintService.printTicketsSequence({ tickets: ticketsToPrint, depart: dep, stationName: stName, phoneLine: ticketPhoneLine, onPrinted: markPrinted, onNotPrinted: markNotPrinted, isDuplicate });
       } else {
         await markPrinted(ticketsToPrint[0]);
-        if (await PrintService.printTickets({ tickets: ticketsToPrint, depart: dep, stationName: stName, phoneLine: ticketPhoneLine })) {
+        if (await PrintService.printTickets({ tickets: ticketsToPrint, depart: dep, stationName: stName, phoneLine: ticketPhoneLine, duplicate: isDuplicate(ticketsToPrint[0]) })) {
           succeeded = ticketsToPrint;
         } else {
           await markNotPrinted(ticketsToPrint[0]);

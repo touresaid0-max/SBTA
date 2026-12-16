@@ -102,6 +102,11 @@ export interface TicketRecord {
   status: string;
   printed?: boolean;
   printed_at?: string;
+  /** Sent to the printer at least once (kept on the device only, never cleared): printed again
+   *  by « Reprendre l'impression », the ticket carries DUPLICATA. A ticket unmarked after a printer
+   *  that did not answer in time may still have come out (16/12/2026, Adjamé, guichet HUGUES:
+   *  seats 25 and 49 of departure 15 printed twice without DUPLICATA). */
+  print_sent?: boolean;
   /** Sold on this device (kept on the device only): with print_ticket and not printed yet, the
    *  guichetier can still print it, without the admin's authorization (see neverPrinted) */
   sold_here?: boolean;
