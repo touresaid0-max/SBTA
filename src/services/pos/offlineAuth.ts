@@ -139,7 +139,10 @@ export async function login(email: string, password: string): Promise<POSLoginRe
             session.counter_number = counter.counter_number as string;
             session.courrier_enabled = counter.courrier_enabled === true;
 
-            if (!session.station_id && counter.station_id) {
+            // The guichet's station is the guichetier's station (16/12/2026): a guichetier moved to a
+            // guichet of another station kept the station of his account (users.station_id), and his
+            // ramassages and sales at SAN PEDRO - BOUAKE (guichet MOISE) went to SAN PEDRO - ABIDJAN
+            if (counter.station_id && session.station_id !== counter.station_id) {
               session.station_id = counter.station_id;
               const stationName = (counter.stations as { name?: string } | null)?.name;
               if (stationName) session.station_name = stationName;
