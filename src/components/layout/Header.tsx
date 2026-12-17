@@ -6,6 +6,7 @@ import { countPendingAccounts } from '../../services/employeeAccount.service';
 import { supabase } from '../../services/supabase';
 import toast from 'react-hot-toast';
 import GestionnaireCompanySwitch from '@/components/layout/GestionnaireCompanySwitch';
+import ChefGareStationSwitch from '@/components/layout/ChefGareStationSwitch';
 
 const ROLE_LABELS: Record<string, string> = {
   admin: 'Administrateur',
@@ -236,6 +237,9 @@ export default function Header({ onMenuToggle }: HeaderProps) {
       <div className="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
         {/* Gestionnaire with several companies: the company he works on (14/12/2026) */}
         {user?.role === 'gestionnaire' && <GestionnaireCompanySwitch />}
+
+        {/* Chef de gare of several stations: the station he works on (17/12/2026) */}
+        {user?.role === 'chef_gare' && <ChefGareStationSwitch />}
 
         {/* Guichet badge */}
         {user?.role === 'guichetier' && counterNumber && (
