@@ -109,6 +109,8 @@ export interface BordereauDepartData {
   total_autres:        number
   convoy_amount:       number
   is_convoy:           boolean
+  /** Passengers of the convoy, on a departure with tickets sold on its remaining seats */
+  convoy_passengers?:  number
   solde_ticket:        number
   total_baggage:       number
   sold_seat_numbers:   string[]
@@ -140,6 +142,19 @@ export interface BordereauRecettesData {
     total_charges:       number
     solde_ticket:        number
     total_baggage:       number
+    /**
+     * Convoy of this departure (17/12/2026): its amount is part of total_ticket, its expenses of
+     * total_charges; seats_sold counts the tickets only. `counted_on_outward`: return leg of a round
+     * trip, whose amount and expenses are counted on the outward leg.
+     */
+    convoy?: {
+      passengers: number
+      amount:     number
+      charges:    number
+      ticket_amount: number
+      seat_numbers:  string[]
+      counted_on_outward?: boolean
+    }
   }>
   totals: {
     departures:      number
@@ -152,6 +167,10 @@ export interface BordereauRecettesData {
     total_charges:   number
     solde_ticket:    number
     total_baggage:   number
+    /** Absent or 0: no convoy on the bordereau, printed as before */
+    convoys?:           number
+    convoy_amount?:     number
+    convoy_passengers?: number
   }
   /**
    * Ramassages validated at the station on the days of the bordereau (13/12/2026), the same list

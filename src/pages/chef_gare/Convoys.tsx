@@ -466,12 +466,15 @@ export default function Convoys() {
   }), [convoys, filterRoute, filterBus, filterDriver, filterCompany]);
 
   const kpis = useMemo(() => {
-    const totalAmount = filteredConvoys.reduce((s, c) => s + c.amount, 0);
-    const totalChargesAll = filteredConvoys.reduce((s, c) => s + c.ratio_amount + c.carburant_amount + c.peage_amount + c.autres_amount, 0);
-    const totalRatio = filteredConvoys.reduce((s, c) => s + c.ratio_amount, 0);
-    const totalCarburant = filteredConvoys.reduce((s, c) => s + c.carburant_amount, 0);
-    const totalPeage = filteredConvoys.reduce((s, c) => s + c.peage_amount, 0);
-    const totalAutres = filteredConvoys.reduce((s, c) => s + c.autres_amount, 0);
+    // A round trip has one amount for both legs: its return leg is not counted again (17/12/2026)
+    const returns = new Set(convoys.map(c => c.return_convoy_id).filter(Boolean));
+    const counted = filteredConvoys.filter(c => !returns.has(c.id));
+    const totalAmount = counted.reduce((s, c) => s + c.amount, 0);
+    const totalChargesAll = counted.reduce((s, c) => s + c.ratio_amount + c.carburant_amount + c.peage_amount + c.autres_amount, 0);
+    const totalRatio = counted.reduce((s, c) => s + c.ratio_amount, 0);
+    const totalCarburant = counted.reduce((s, c) => s + c.carburant_amount, 0);
+    const totalPeage = counted.reduce((s, c) => s + c.peage_amount, 0);
+    const totalAutres = counted.reduce((s, c) => s + c.autres_amount, 0);
     const totalSolde = totalAmount - totalChargesAll;
     const totalPassengers = filteredConvoys.reduce((s, c) => s + c.passengers_count, 0);
     return {
@@ -479,7 +482,7 @@ export default function Convoys() {
       totalRatio, totalCarburant, totalPeage, totalAutres,
       count: filteredConvoys.length, totalPassengers,
     };
-  }, [filteredConvoys]);
+  }, [filteredConvoys, convoys]);
 
   // ─── Modal handlers ─────────────────────────────────────────────────────────
   const openCreate = () => {

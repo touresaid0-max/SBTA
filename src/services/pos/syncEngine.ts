@@ -1045,6 +1045,8 @@ async function requeueMissingDeparts(): Promise<void> {
       departsRequeued.add(id);
       if (onServer.has(id)) continue; // it arrived meanwhile: the sales go at the next sending
       const local = await db.departs.get(id);
+      // A convoy's departure is sent by its own operation (« convoi_trajets »), never as an ordinary one
+      if (local?.convoy) continue;
       if (local) {
         await db.sync_queue.add({
           entity: 'departs', op: 'insert', payload: local as unknown as Record<string, unknown>,

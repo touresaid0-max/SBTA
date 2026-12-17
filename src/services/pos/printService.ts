@@ -1256,7 +1256,29 @@ function buildHTMLRecettesBordereau(data: PrintRecettesData, settings: PrintSett
 
   // One line per departure, 7 columns. The amounts overlapped in Courier (a wide font) on 54 mm:
   // the table now uses a narrow font and the whole width, and the registration is not cut.
-  const rowsHtml = bordereau.rows.map(row => `<tr>
+  // A convoy (17/12/2026): a box under its row, with the convoy apart from the seats sold
+  const dl = (label: string, value = '', bold = false) =>
+    `<div class="dl${bold ? ' b' : ''}"><span>${escapeHtml(label)}</span><span>${escapeHtml(value)}</span></div>`;
+  const convoyBox = (row: PrintRecettesData['data']['rows'][number]): string => {
+    const cv = row.convoy;
+    if (!cv) return '';
+    return `<tr><td colspan="7" class="det"><div class="cvbox">
+        ${dl('** CONVOI **', (row.registration_number || '').toUpperCase(), true)}
+        ${dl('Nombre de sièges', fmtNum(cv.passengers))}
+        ${cv.counted_on_outward ? dl('Montant et dépenses', 'comptés à l’aller') : `${dl('Montant', fmt(cv.amount))}
+        ${dl('Dépenses', fmt(cv.charges))}
+        ${dl('SOLDE CONVOI', fmt(cv.amount - cv.charges), true)}`}
+        <div class="dash"></div>
+        ${cv.seat_numbers.length > 0
+    ? dl(`+ ${cv.seat_numbers.length} SIEGE${cv.seat_numbers.length > 1 ? 'S' : ''} VENDU${cv.seat_numbers.length > 1 ? 'S' : ''}`, fmt(cv.ticket_amount), true)
+      + `<div class="dl seats"><span>Sièges n° ${escapeHtml(cv.seat_numbers.join('-'))}</span></div>`
+    : dl('AUCUN SIEGE VENDU')}
+      </div></td></tr>`;
+  };
+  const convoys = bordereau.totals.convoys ?? 0;
+  const convoyTotal = bordereau.totals.convoy_amount ?? 0;
+
+  const rowsHtml = bordereau.rows.map(row => `<tr${row.convoy ? ' class="cv"' : ''}>
       <td class="immat">${escapeHtml((row.registration_number || '').toUpperCase())}</td>
       <td class="c">${escapeHtml(String(row.departure_number ?? ''))}</td>
       <td class="c">${escapeHtml(fmtNum(row.seats_sold))}</td>
@@ -1264,7 +1286,7 @@ function buildHTMLRecettesBordereau(data: PrintRecettesData, settings: PrintSett
       <td class="r">${escapeHtml(fmtCell(row.total_charges))}</td>
       <td class="r">${escapeHtml(fmtCell(row.solde_ticket))}</td>
       <td class="r">${escapeHtml(fmtCell(row.total_baggage))}</td>
-    </tr>`).join('');
+    </tr>${convoyBox(row)}`).join('');
 
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
   @page { size: ${mm}mm auto; margin: 0; }
@@ -1296,6 +1318,14 @@ function buildHTMLRecettesBordereau(data: PrintRecettesData, settings: PrintSett
   /* A dotted line between the amount columns: they can no longer be read as one number */
   td.r, th.r { border-left: 1px dotted #000; padding-left: 2px; padding-right: 1px; }
   tr.tot td { font-weight: 800; border-top: 1px solid #000; padding-top: 2px; }
+  tr.cv td { border-top: 1px dashed #000; }
+  td.det { padding: 0 0 2px; }
+  .cvbox { border: 1px solid #000; padding: 1px 3px; }
+  .cvbox .dash { border-top: 1px dashed #000; margin: 1px 0; }
+  .dl { display: flex; justify-content: space-between; gap: 6px; }
+  .dl span { font-size: 9.5px; font-weight: 700; }
+  .dl.b span { font-weight: 900; }
+  .dl.seats span { white-space: normal; overflow-wrap: anywhere; }
   .recap { font-size: 11px; font-weight: 800; padding: 1px 0; }
   .recap-row { display: flex; justify-content: space-between; padding: 1px 0; }
   .recap-bold { font-weight: 900; }
@@ -1321,7 +1351,7 @@ function buildHTMLRecettesBordereau(data: PrintRecettesData, settings: PrintSett
         <th class="l">IMMAT</th>
         <th class="c">N°</th>
         <th class="c">SIEG</th>
-        <th class="r">MT TIC</th>
+        <th class="r">${convoys > 0 ? 'MONTANT' : 'MT TIC'}</th>
         <th class="r">DEP R/P</th>
         <th class="r">SOLDE</th>
         <th class="r">BAG</th>
@@ -1351,19 +1381,23 @@ function buildHTMLRecettesBordereau(data: PrintRecettesData, settings: PrintSett
   </script>
   <div class="dsep"></div>
   <div class="recap">
-    <div class="recap-row recap-bold"><span>TOTAL TICKETS:</span><span>${fmt(bordereau.totals.total_ticket)}</span></div>
+    ${convoys > 0 ? `<div class="recap-row recap-bold"><span>TOTAL TICKETS (${fmtNum(bordereau.totals.seats_sold)} sièges):</span><span>${fmt(bordereau.totals.total_ticket - convoyTotal)}</span></div>
+    <div class="recap-row recap-bold"><span>TOTAL CONVOIS (${convoys}):</span><span>${fmt(convoyTotal)}</span></div>
+    <div class="sep"></div>
+    <div class="recap-row recap-bold"><span>TOTAL RECETTES:</span><span>${fmt(bordereau.totals.total_ticket)}</span></div>` : `<div class="recap-row recap-bold"><span>TOTAL TICKETS:</span><span>${fmt(bordereau.totals.total_ticket)}</span></div>`}
     ${bordereau.totals.total_rations > 0 ? `<div class="recap-row"><span>  RATIONS:</span><span>${fmt(bordereau.totals.total_rations)}</span></div>` : ''}
     ${bordereau.totals.total_carburant > 0 ? `<div class="recap-row"><span>  CARBURANT:</span><span>${fmt(bordereau.totals.total_carburant)}</span></div>` : ''}
     ${bordereau.totals.total_peages > 0 ? `<div class="recap-row"><span>  PEAGES:</span><span>${fmt(bordereau.totals.total_peages)}</span></div>` : ''}
     ${bordereau.totals.total_autres > 0 ? `<div class="recap-row"><span>  AUTRES:</span><span>${fmt(bordereau.totals.total_autres)}</span></div>` : ''}
     <div class="sep"></div>
     <div class="recap-row recap-bold"><span>TOTAL DEPENSES:</span><span>${fmt(bordereau.totals.total_charges)}</span></div>
-    <div class="recap-row recap-bold"><span>SOLDE TICKET:</span><span>${fmt(bordereau.totals.solde_ticket)}</span></div>
+    <div class="recap-row recap-bold"><span>${convoys > 0 ? 'SOLDE' : 'SOLDE TICKET'}:</span><span>${fmt(bordereau.totals.solde_ticket)}</span></div>
     ${bordereau.ramassage && bordereau.ramassage.count > 0 ? `<div class="recap-row"><span>RAMASSAGE (${bordereau.ramassage.count}):</span><span>${fmt(bordereau.ramassage.amount)}</span></div>
     <div class="recap-row recap-bold"><span>SOLDE + RAMASSAGE:</span><span>${fmt(bordereau.totals.solde_ticket + bordereau.ramassage.amount)}</span></div>` : ''}
     <div class="recap-row"><span>TOTAL BAGAGE:</span><span>${fmt(bordereau.totals.total_baggage)}</span></div>
-    <div class="recap-row"><span>NB VEHICULES:</span><span>${bordereau.totals.departures}</span></div>
-    <div class="recap-row"><span>NB SIEGES:</span><span>${fmtNum(bordereau.totals.seats_sold)}</span></div>
+    <div class="recap-row"><span>NB VEHICULES:</span><span>${bordereau.totals.departures}${convoys > 0 ? ` (dont ${convoys} convoi${convoys > 1 ? 's' : ''})` : ''}</span></div>
+    <div class="recap-row"><span>${convoys > 0 ? 'NB SIEGES VENDUS' : 'NB SIEGES'}:</span><span>${fmtNum(bordereau.totals.seats_sold)}</span></div>
+    ${convoys > 0 ? `<div class="recap-row"><span>PASSAGERS CONVOI:</span><span>${fmtNum(bordereau.totals.convoy_passengers ?? 0)}</span></div>` : ''}
   </div>
   <div class="dsep"></div>
   ${bordereau.unsent && bordereau.unsent > 0 ? `<div class="recap-row recap-bold" style="justify-content:center;text-align:center">ATTENTION : ${bordereau.unsent} OPERATION${bordereau.unsent > 1 ? 'S' : ''} NON ENVOYEE${bordereau.unsent > 1 ? 'S' : ''} AU SERVEUR</div>
@@ -1482,12 +1516,13 @@ function buildHTMLBordereauDepart(data: PrintBordereauDepartData, settings: Prin
   `
     : `
     <div class="tot-row"><span>MT TOTAL TICKET :</span><span class="v">${fmtNum(bord.total_ticket_amount)}</span></div>
+    ${bord.convoy_passengers ? `<div class="tot-row"><span>MT CONVOI (${fmtNum(bord.convoy_passengers)} PASSAGERS) :</span><span class="v">${fmtNum(bord.convoy_amount)}</span></div>` : ''}
     <div class="tot-row"><span>MT TOTAL DEPENSES (R/P.) :</span><span class="v">${fmtNum(bord.total_charges)}</span></div>
     ${bord.total_rations > 0 ? `<div class="tot-row sub"><span>RATIONS :</span><span class="v">${fmtNum(bord.total_rations)}</span></div>` : ''}
     ${bord.total_carburant > 0 ? `<div class="tot-row sub"><span>CARBURANT :</span><span class="v">${fmtNum(bord.total_carburant)}</span></div>` : ''}
     ${bord.total_peages > 0 ? `<div class="tot-row sub"><span>PEAGES :</span><span class="v">${fmtNum(bord.total_peages)}</span></div>` : ''}
     ${bord.total_autres > 0 ? `<div class="tot-row sub"><span>AUTRES :</span><span class="v">${fmtNum(bord.total_autres)}</span></div>` : ''}
-    <div class="tot-row"><span>SOLDE TICKETS :</span><span class="v">${fmtNum(bord.solde_ticket)}</span></div>
+    <div class="tot-row"><span>${bord.convoy_passengers ? 'SOLDE' : 'SOLDE TICKETS'} :</span><span class="v">${fmtNum(bord.solde_ticket)}</span></div>
     <div class="tot-row"><span>MT TOTAL BAGAGE :</span><span class="v">${fmtNum(bord.total_baggage)}</span></div>
   `;
 
