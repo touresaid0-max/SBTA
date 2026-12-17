@@ -8,6 +8,8 @@ export interface PrintCustomization {
   parcel_notes: string[]
   baggage_notes: string[]
   tpe_baggage_notice: string | null
+  /** Message printed at the bottom of every ticket (voyage, bagage, courrier); empty: each keeps its own */
+  ticket_footer_lines: string[]
   updated_at: string | null
 }
 
@@ -31,6 +33,7 @@ const DEFAULTS: PrintCustomization = {
     "NB : PASSE UN DELAI DE 14 JOURS, SBTA N'EST PAS RESPONSABLE EN CAS DE PERTE DE COLIS.",
   ],
   tpe_baggage_notice: DEFAULT_TPE_BAGGAGE_NOTICE,
+  ticket_footer_lines: [],
   updated_at: null,
 }
 
@@ -90,7 +93,7 @@ export async function getPrintCustomization(): Promise<PrintCustomization> {
 }
 
 export async function savePrintCustomization(
-  updates: Partial<Pick<PrintCustomization, 'bus_ticket_phones' | 'bus_ticket_notes' | 'parcel_notes' | 'baggage_notes' | 'tpe_baggage_notice'>>,
+  updates: Partial<Pick<PrintCustomization, 'bus_ticket_phones' | 'bus_ticket_notes' | 'parcel_notes' | 'baggage_notes' | 'tpe_baggage_notice' | 'ticket_footer_lines'>>,
 ): Promise<PrintCustomization> {
   const { data, error } = await supabase
     .from('print_customization')
@@ -109,6 +112,15 @@ export async function savePrintCustomization(
   cacheTime = Date.now()
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(cached)) } catch { /* kept for this page only */ }
   return cached
+}
+
+/**
+ * The end-of-ticket message, at once: the copy kept on the device, refreshed in the background.
+ * A thermal print does not wait for the server for it (each ticket of a series would).
+ */
+export function ticketFooterLines(): string[] {
+  if (!cached || Date.now() - cacheTime >= CACHE_TTL) void getPrintCustomization().catch(() => undefined)
+  return (keptCopy().ticket_footer_lines ?? []).map(l => l.trim()).filter(Boolean)
 }
 
 export function invalidatePrintCustomizationCache(): void {

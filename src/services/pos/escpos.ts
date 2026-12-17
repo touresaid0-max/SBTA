@@ -12,6 +12,8 @@ export interface PrintTicketData {
   phoneLine?: string;
   /** Reprint authorized by the admin — printed with a DUPLICATA mention */
   duplicate?: boolean;
+  /** End-of-ticket message set by the admin (Personnalisation d'impression), client part only */
+  footerMessage?: string[];
 }
 
 export interface PrintBagageData {
@@ -19,6 +21,21 @@ export interface PrintBagageData {
   depart: DepartRecord;
   stationName?: string;
   phoneLine?: string;
+  /** End-of-ticket message set by the admin (Personnalisation d'impression), client part only */
+  footerMessage?: string[];
+}
+
+/** A message line cut at word boundaries to the width of the paper */
+function wrapWords(s: string, w: number): string[] {
+  const out: string[] = [];
+  let current = '';
+  for (const word of s.trim().split(/\s+/).filter(Boolean)) {
+    if (!current) current = word.slice(0, w);
+    else if (current.length + 1 + word.length <= w) current += ' ' + word;
+    else { out.push(current); current = word.slice(0, w); }
+  }
+  if (current) out.push(current);
+  return out;
 }
 
 type PrintableType = 'ticket' | 'bagage';
@@ -289,8 +306,15 @@ export function buildTicketESCPOS(data: PrintTicketData, settings: PrintSettings
   parts.push(text(`+${'-'.repeat(innerW)}+`), lineFeed());
 
   parts.push(setAlign('center'));
-  for (const line of settings.footer_lines) {
-    parts.push(text(line), lineFeed());
+  if (data.footerMessage?.length) {
+    // The admin's message (Personnalisation d'impression), for every guichet at once
+    parts.push(setBold(true));
+    for (const line of data.footerMessage) for (const l of wrapWords(line, w)) parts.push(text(l), lineFeed());
+    parts.push(setBold(false));
+  } else {
+    for (const line of settings.footer_lines) {
+      parts.push(text(line), lineFeed());
+    }
   }
   parts.push(text('Bon voyage!'), lineFeed());
 
@@ -431,6 +455,11 @@ export function buildBagageESCPOS(data: PrintBagageData, settings: PrintSettings
     parts.push(setBold(true), ...line(`CONTACT : ${contact}`), setBold(false));
     parts.push(...separator());
     parts.push(setAlign('center'), ...line(`Imprime le : ${printed}`), setAlign('left'));
+    if (!isSouche && data.footerMessage?.length) {
+      parts.push(setAlign('center'), setBold(true));
+      for (const m of data.footerMessage) for (const l of wrapWords(m, w)) parts.push(...line(l));
+      parts.push(setBold(false), setAlign('left'));
+    }
   };
 
   renderBlock(false);
@@ -498,6 +527,11 @@ export function buildTpeBagageESCPOS(data: PrintBagageData, settings: PrintSetti
     if (declared > 0) parts.push(setBold(true), ...pair('VALEUR DECLAREE:', `${declared.toLocaleString('fr-FR').replace(/\u202f/g, ' ')} F`), setBold(false), ...separator());
     parts.push(...separator(), setBold(true), ...line(`PROPRIETAIRE : ${owner}`), ...line(`CONTACT : ${contact}`), setBold(false), ...separator());
     parts.push(setAlign('center'), ...line(`Imprime le : ${printed}`), setAlign('left'));
+    if (!souche && data.footerMessage?.length) {
+      parts.push(setAlign('center'), setBold(true));
+      for (const m of data.footerMessage) for (const l of wrapWords(m, w)) parts.push(...line(l));
+      parts.push(setBold(false), setAlign('left'));
+    }
     if (notice && notice.trim()) {
       const words = notice.trim().split(/\s+/);
       let current = '';
