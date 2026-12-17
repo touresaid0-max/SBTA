@@ -11,7 +11,9 @@ import { format, startOfWeek, endOfWeek, startOfMonth, endOfMonth } from 'date-f
 import { safeFormatISO } from '@/utils/safeFormat';
 import { formatCurrency, formatNumber } from '@/utils/formatCurrency';
 import { printConvoyBordereau, type PrintConvoyData } from '@/services/pos/printService';
-import { db } from '@/services/pos/db';
+import { db, type DepartRecord } from '@/services/pos/db';
+import { convoySeatRange } from '@/services/pos/convoySeats';
+import { getVehicules, isSequentialNumberingStation, nextDepartureNumber, nextRouteNumber } from '@/services/pos/departService';
 import { enqueueInsert, isOnline } from '@/services/pos/syncEngine';
 import { useConnection } from '@/services/pos/ConnectionContext';
 import ChangeRequestButton from '@/components/shared/ChangeRequestButton';
@@ -33,6 +35,8 @@ interface RouteOption {
 interface BusOption {
   id: string; registration_number: string; model: string | null; capacity: number;
   company: { id: string; name: string } | null; company_id: string | null;
+  /** First seat sold on this bus. Absent from the lists kept on the device before 17/12/2026 */
+  seats_sold_from?: number | null;
 }
 interface DriverOption { id: string; full_name: string; phone: string | null }
 interface StationOption { id: string; name: string; city_id: string }
@@ -320,7 +324,7 @@ export default function POSConvois() {
             .order('name'),
           supabase
             .from('buses')
-            .select('id, registration_number, model, capacity, company_id, company:company_id(id, name)')
+            .select('id, registration_number, model, capacity, seats_sold_from, company_id, company:company_id(id, name)')
             .in('status', ['disponible', 'en_service'])
             .is('archived_at', null)
             .order('registration_number'),
@@ -559,6 +563,8 @@ export default function POSConvois() {
   const busCapacity = selectedBus?.capacity ?? 0;
   const passengers = parseInt(form.passengers_count) || 0;
   const isOverload = busCapacity > 0 && passengers > busCapacity;
+  // Seats the convoy leaves: sold at this guichet, from the Départs list
+  const seatsLeft = busCapacity > 0 && passengers > 0 ? Math.max(0, busCapacity - passengers) : 0;
 
   const totalCharges = (Number(form.ratio_amount) || 0) + (Number(form.carburant_amount) || 0)
     + (Number(form.peage_amount) || 0) + (Number(form.autres_amount) || 0);
@@ -571,12 +577,15 @@ export default function POSConvois() {
   }), [convoys, filterRoute, filterBus]);
 
   const kpis = useMemo(() => {
-    const totalAmount = filteredConvoys.reduce((s, c) => s + c.amount, 0);
-    const totalChargesAll = filteredConvoys.reduce((s, c) => s + c.ratio_amount + c.carburant_amount + c.peage_amount + c.autres_amount, 0);
-    const totalRatio = filteredConvoys.reduce((s, c) => s + c.ratio_amount, 0);
-    const totalCarburant = filteredConvoys.reduce((s, c) => s + c.carburant_amount, 0);
-    const totalPeage = filteredConvoys.reduce((s, c) => s + c.peage_amount, 0);
-    const totalAutres = filteredConvoys.reduce((s, c) => s + c.autres_amount, 0);
+    // A round trip has one amount for both legs: its return leg is not counted again (17/12/2026)
+    const returns = new Set(convoys.map(c => c.return_convoy_id).filter(Boolean));
+    const counted = filteredConvoys.filter(c => !returns.has(c.id));
+    const totalAmount = counted.reduce((s, c) => s + c.amount, 0);
+    const totalChargesAll = counted.reduce((s, c) => s + c.ratio_amount + c.carburant_amount + c.peage_amount + c.autres_amount, 0);
+    const totalRatio = counted.reduce((s, c) => s + c.ratio_amount, 0);
+    const totalCarburant = counted.reduce((s, c) => s + c.carburant_amount, 0);
+    const totalPeage = counted.reduce((s, c) => s + c.peage_amount, 0);
+    const totalAutres = counted.reduce((s, c) => s + c.autres_amount, 0);
     const totalSolde = totalAmount - totalChargesAll;
     const totalPassengers = filteredConvoys.reduce((s, c) => s + c.passengers_count, 0);
     return {
@@ -584,7 +593,7 @@ export default function POSConvois() {
       totalRatio, totalCarburant, totalPeage, totalAutres,
       count: filteredConvoys.length, totalPassengers,
     };
-  }, [filteredConvoys]);
+  }, [filteredConvoys, convoys]);
 
   // ─── Modal handlers ─────────────────────────────────────────────────────────
   const openCreate = () => {
@@ -727,6 +736,74 @@ export default function POSConvois() {
         });
       }
 
+      // Seats left (17/12/2026): the trip takes a number of this counter and shows among the
+      // departures, where these seats are sold. A full convoy keeps to the Convoi screen.
+      const departs: DepartRecord[] = [];
+      if (seatsLeft > 0) {
+        const sequential = await isSequentialNumberingStation(stationId);
+        const firstSeat = selectedBus?.seats_sold_from
+          ?? (await getVehicules().catch(() => [])).find(v => v.id === form.bus_id)?.seats_sold_from;
+        const seats = convoySeatRange(Number(firstSeat) || 1, busCapacity, passengersCount);
+        for (const [index, trip] of schedulesToInsert.entries()) {
+          const date = String(trip.departure_datetime).slice(0, 10);
+          let departureNumber = await nextDepartureNumber(stationId, counterId ?? undefined, date);
+          let routeNumber = await nextRouteNumber(stationId, trip.route_id, counterId ?? undefined, date);
+          // The other leg, not saved yet, may have taken these numbers
+          for (const d of departs) {
+            if (d.departure_date !== date) continue;
+            departureNumber = Math.max(departureNumber, d.departure_number + 1);
+            if (sequential || d.route_id === trip.route_id) routeNumber = Math.max(routeNumber, d.route_number + 1);
+          }
+          const routeName = (systemRoutes.find(r => r.id === trip.route_id) ?? allRoutes.find(r => r.id === trip.route_id))?.name?.trim();
+          Object.assign(trip, {
+            counter_id: counterId ?? null,
+            departure_number: departureNumber,
+            route_number: routeNumber,
+            route_name: routeName ?? null,
+          });
+          const now = trustedNowIso();
+          departs.push({
+            id: trip.id,
+            departure_number: departureNumber,
+            route_number: routeNumber,
+            route_id: trip.route_id,
+            route_name: routeName,
+            bus_id: form.bus_id,
+            bus_plate: selectedBus?.registration_number,
+            bus_name: selectedBus?.registration_number,
+            driver_id: form.driver_id,
+            driver_name: drivers.find(d => d.id === form.driver_id)?.full_name,
+            departure_datetime: trip.departure_datetime,
+            departure_date: date,
+            departure_time: String(trip.departure_datetime).slice(11, 16),
+            is_ac: false,
+            is_no_ac: false,
+            is_ramassage: false,
+            status: 'convoi',
+            ...seats,
+            seats_sold: 0,
+            station_id: stationId,
+            station_name: stationName ?? undefined,
+            counter_id: counterId ?? undefined,
+            cloture: false,
+            mt_ticket: 0, mt_bagage: 0, tot_depense: 0, solde: 0, caisse: 0, breakdown_transfer: 0,
+            confirmed: false,
+            cancelled: false,
+            convoy: {
+              passengers: passengersCount,
+              amount,
+              ratio: charges.ratio_amount,
+              carburant: charges.carburant_amount,
+              peage: charges.peage_amount,
+              autres: charges.autres_amount,
+              ...(index > 0 ? { is_return: true } : {}),
+            },
+            created_at: now,
+            updated_at: now,
+          });
+        }
+      }
+
       const convoyBase = { amount, passengers_count: passengersCount, observation, ...charges };
       const allerConvoyId = uuidV4();
       const retourConvoyId = hasRetour ? uuidV4() : null;
@@ -774,11 +851,13 @@ export default function POSConvois() {
 
       // Trips first, then the convoys pointing to them (the queue is sent in this order)
       const results = [
-        await enqueueInsert('convoi_trajets', { id: allerScheduleId, rows: schedulesToInsert }),
+        await enqueueInsert('convoi_trajets', { id: allerScheduleId, rows: schedulesToInsert }, undefined,
+          departs.length > 0 ? { table: db.departs, write: () => db.departs.bulkPut(departs) } : undefined),
         await enqueueInsert('convois', { id: allerConvoyId, rows: convoysToInsert }, { row: createdConvoy }),
       ];
 
-      toast.success(savedMessage('Convoi enregistré', results));
+      toast.success(savedMessage('Convoi enregistré', results)
+        + (seatsLeft > 0 ? ` — ${seatsLeft} place${seatsLeft > 1 ? 's' : ''} à vendre dans la liste des départs` : ''));
 
       setShowModal(false);
       setForm(EMPTY_FORM);
@@ -1150,8 +1229,10 @@ export default function POSConvois() {
                   <label className="block mb-1.5 text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>
                     Nombre de passagers
                     {busCapacity > 0 && (
-                      <span className="ml-2 text-xs font-normal" style={{ color: 'var(--text-muted)' }}>
-                        (capacité : {busCapacity})
+                      <span className="ml-1 text-[11px] tracking-tight whitespace-nowrap font-normal" style={{ color: 'var(--text-muted)' }}>
+                        (capacité : {busCapacity}{passengers > 0 && !isOverload && (
+                          <> · reste : <strong style={{ color: seatsLeft > 0 ? 'var(--primary)' : 'var(--text-muted)' }}>{seatsLeft} place{seatsLeft > 1 ? 's' : ''}</strong></>
+                        )})
                       </span>
                     )}
                   </label>
@@ -1167,6 +1248,11 @@ export default function POSConvois() {
                     <p className="mt-1.5 text-xs flex items-center gap-1" style={{ color: '#DC2626' }}>
                       <AlertTriangle className="w-3.5 h-3.5" />
                       Risque de surcharge : {passengers} passagers pour {busCapacity} places
+                    </p>
+                  )}
+                  {seatsLeft > 0 && !isOverload && (
+                    <p className="mt-1.5 text-xs" style={{ color: '#C2410C' }}>
+                      Le convoi apparaîtra dans la liste des départs : {seatsLeft} place{seatsLeft > 1 ? 's' : ''} à vendre.
                     </p>
                   )}
                 </div>

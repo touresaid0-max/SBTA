@@ -639,7 +639,9 @@ export function buildRecettesESCPOS(data: PrintRecettesData, settings: PrintSett
   const places = (n: number) => `${fmtNum(n)} place${n > 1 ? 's' : ''}`;
   const bag = (n: number) => (n > 0 ? ` Bag ${fmtNum(n)}` : '');
 
-  parts.push(setBold(true), ...line(amounts('TICKETS', 'DEPENSES', 'SOLDE')), setBold(false));
+  const convoys = bordereau.totals.convoys ?? 0;
+  const convoyTotal = bordereau.totals.convoy_amount ?? 0;
+  parts.push(setBold(true), ...line(amounts(convoys > 0 ? 'MONTANT' : 'TICKETS', 'DEPENSES', 'SOLDE')), setBold(false));
   parts.push(...separator());
 
   for (const row of bordereau.rows) {
@@ -647,6 +649,44 @@ export function buildRecettesESCPOS(data: PrintRecettesData, settings: PrintSett
     const head = `${bus} N°${row.departure_number ?? ''} ${places(row.seats_sold)}${bag(row.total_baggage)}`;
     parts.push(setBold(true), ...line(truncate(head, w)), setBold(false));
     parts.push(...line(amounts(fmtNum(row.total_ticket), fmtNum(row.total_charges), fmtNum(row.solde_ticket))));
+    // A convoy (17/12/2026): a box under its row, with the convoy apart from the seats sold
+    const cv = row.convoy;
+    if (cv) {
+      const inner = w - 4;
+      const boxed = (s: string) => line(`| ${s.slice(0, inner).padEnd(inner)} |`);
+      const pair = (label: string, value: string, bold = false) => {
+        const content = label + ' '.repeat(Math.max(1, inner - label.length - value.length)) + value;
+        parts.push(...(bold ? [setBold(true), ...boxed(content), setBold(false)] : boxed(content)));
+      };
+      const rule = (ch: string) => line(`+${ch.repeat(w - 2)}+`);
+      parts.push(...rule('-'));
+      pair('** CONVOI **', bus, true);
+      pair('Nombre de sieges', fmtNum(cv.passengers));
+      if (cv.counted_on_outward) {
+        pair('Montant et depenses', "comptes a l'aller");
+      } else {
+        pair('Montant', fmt(cv.amount));
+        pair('Depenses', fmt(cv.charges));
+        pair('SOLDE CONVOI', fmt(cv.amount - cv.charges), true);
+      }
+      parts.push(...line(`|${'- '.repeat(w).slice(0, w - 2)}|`));
+      const sold = cv.seat_numbers.length;
+      if (sold > 0) {
+        const s = sold > 1 ? 'S' : '';
+        pair(`+ ${sold} SIEGE${s} VENDU${s}`, fmt(cv.ticket_amount), true);
+        // Seat numbers on as many lines as needed, never cut inside a number
+        let current = 'Sieges n° ';
+        cv.seat_numbers.forEach((seat, i) => {
+          const piece = i < sold - 1 ? `${seat}-` : seat;
+          if (current.length + piece.length > inner) { parts.push(...boxed(current)); current = ''; }
+          current += piece;
+        });
+        parts.push(...boxed(current));
+      } else {
+        pair('AUCUN SIEGE VENDU', '');
+      }
+      parts.push(...rule('-'));
+    }
   }
 
   parts.push(...separator());
@@ -673,7 +713,14 @@ export function buildRecettesESCPOS(data: PrintRecettesData, settings: PrintSett
     if (bold) parts.push(setBold(false));
   };
 
-  recap('TOTAL TICKETS:', fmt(bordereau.totals.total_ticket), true);
+  if (convoys > 0) {
+    recap(`TOTAL TICKETS (${fmtNum(bordereau.totals.seats_sold)} sieges):`, fmt(bordereau.totals.total_ticket - convoyTotal), true);
+    recap(`TOTAL CONVOIS (${convoys}):`, fmt(convoyTotal), true);
+    parts.push(...separator());
+    recap('TOTAL RECETTES:', fmt(bordereau.totals.total_ticket), true);
+  } else {
+    recap('TOTAL TICKETS:', fmt(bordereau.totals.total_ticket), true);
+  }
   if (bordereau.totals.total_rations > 0)
     recap('  RATIONS:', fmt(bordereau.totals.total_rations));
   if (bordereau.totals.total_carburant > 0)
@@ -684,15 +731,16 @@ export function buildRecettesESCPOS(data: PrintRecettesData, settings: PrintSett
     recap('  AUTRES:', fmt(bordereau.totals.total_autres));
   parts.push(...separator());
   recap('TOTAL DEPENSES:', fmt(bordereau.totals.total_charges), true);
-  recap('SOLDE TICKET:', fmt(bordereau.totals.solde_ticket), true);
+  recap(convoys > 0 ? 'SOLDE:' : 'SOLDE TICKET:', fmt(bordereau.totals.solde_ticket), true);
   // Ramassages of the same days (13/12/2026): the solde the platform shows
   if (bordereau.ramassage && bordereau.ramassage.count > 0) {
     recap(`RAMASSAGE (${bordereau.ramassage.count}):`, fmt(bordereau.ramassage.amount));
     recap('SOLDE + RAMASSAGE:', fmt(bordereau.totals.solde_ticket + bordereau.ramassage.amount), true);
   }
   recap('TOTAL BAGAGE:', fmt(bordereau.totals.total_baggage));
-  recap('NB VEHICULES:', String(bordereau.totals.departures));
-  recap('NB SIEGES:', fmtNum(bordereau.totals.seats_sold));
+  recap('NB VEHICULES:', `${bordereau.totals.departures}${convoys > 0 ? ` (dont ${convoys} convoi${convoys > 1 ? 's' : ''})` : ''}`);
+  recap(convoys > 0 ? 'NB SIEGES VENDUS:' : 'NB SIEGES:', fmtNum(bordereau.totals.seats_sold));
+  if (convoys > 0) recap('PASSAGERS CONVOI:', fmtNum(bordereau.totals.convoy_passengers ?? 0));
 
   parts.push(...doubleSep());
 
@@ -885,6 +933,7 @@ export function buildBordereauDepartESCPOS(data: PrintBordereauDepartData, setti
     };
     parts.push(...line());
     recap('MT TOTAL TICKET :', fmtNum(bord.total_ticket_amount), true);
+    if (bord.convoy_passengers) recap(`MT CONVOI (${fmtNum(bord.convoy_passengers)} PASSAGERS) :`, fmtNum(bord.convoy_amount), true);
     parts.push(...separator());
     recap('MT TOTAL DEPENSES (R/P.) :', fmtNum(bord.total_charges), true);
     if (bord.total_rations > 0)     recap('   RATIONS :', fmtNum(bord.total_rations));
@@ -892,7 +941,7 @@ export function buildBordereauDepartESCPOS(data: PrintBordereauDepartData, setti
     if (bord.total_peages > 0)      recap('   PEAGES :', fmtNum(bord.total_peages));
     if (bord.total_autres > 0)      recap('   AUTRES :', fmtNum(bord.total_autres));
     parts.push(...separator());
-    recap('SOLDE TICKETS :', fmtNum(bord.solde_ticket), true);
+    recap(bord.convoy_passengers ? 'SOLDE :' : 'SOLDE TICKETS :', fmtNum(bord.solde_ticket), true);
     parts.push(...separator());
     recap('MT TOTAL BAGAGE :', fmtNum(bord.total_baggage), true);
   }

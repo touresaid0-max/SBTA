@@ -2,7 +2,7 @@ import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import type { DepartRecord } from './departService';
 import {
-  seatsLibres, computeSolde,
+  seatsLibres, computeSolde, seatsCommercialisables,
   seatsAllocatedForStation, seatsVendusForStation, seatsLibresForStation,
   stationSeatsNow, seatRangesLabel,
 } from './departService';
@@ -38,7 +38,7 @@ export function departToSummary(
   stationId?: string,
 ): DepartSummary {
   const hasAlloc = !!(stationId && d.seat_allocations && d.seat_allocations.length > 0 && tickets);
-  const allocated = hasAlloc ? seatsAllocatedForStation(d, stationId!) : d.seats_total;
+  const allocated = hasAlloc ? seatsAllocatedForStation(d, stationId!) : d.convoy ? seatsCommercialisables(d) : d.seats_total;
   const sold = hasAlloc ? seatsVendusForStation(tickets!, d, stationId!) : d.seats_sold;
   const libres = hasAlloc ? seatsLibresForStation(tickets!, d, stationId!) : seatsLibres(d);
   // Shared departure: the seats held now (after the transfers between stations)
@@ -65,7 +65,7 @@ export function departToSummary(
     tot_depense: d.tot_depense,
     solde: computeSolde(d),
     caisse: d.caisse,
-    status: d.cloture ? 'Clôturé' : d.cancelled ? 'Annulé' : d.confirmed ? 'Confirmé' : 'En attente',
+    status: d.cloture ? 'Clôturé' : d.cancelled ? 'Annulé' : d.convoy ? 'Convoi' : d.confirmed ? 'Confirmé' : 'En attente',
     station_name: d.station_name,
   };
 }

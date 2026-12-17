@@ -343,6 +343,27 @@ export function seatsCommercialisables(d: DepartRecord): number {
   return Math.max(0, d.seats_total - sellableFrom + 1);
 }
 
+/**
+ * A convoy shown among the departures (17/12/2026): seats are left to sell, and it has its number.
+ * The full convoys, and the ones recorded before, stay in the Convoi screen only.
+ */
+export function isConvoyOnSale(d: DepartRecord): boolean {
+  return !!d.convoy && (d.route_number ?? 0) > 0 && seatsCommercialisables(d) > 0;
+}
+
+/** Amount and expenses of the convoy to count on this departure: once for a round trip, on the outward leg */
+export function convoyMoney(d: DepartRecord): { amount: number; ratio: number; carburant: number; peage: number; autres: number; charges: number } {
+  if (!isConvoyOnSale(d)) return { amount: 0, ratio: 0, carburant: 0, peage: 0, autres: 0, charges: 0 };
+  return convoyEntered(d);
+}
+
+/** The same for any convoy, full ones included (Dépenses screen) */
+export function convoyEntered(d: DepartRecord): { amount: number; ratio: number; carburant: number; peage: number; autres: number; charges: number } {
+  const c = d.convoy;
+  if (!c || c.is_return) return { amount: 0, ratio: 0, carburant: 0, peage: 0, autres: 0, charges: 0 };
+  return { amount: c.amount, ratio: c.ratio, carburant: c.carburant, peage: c.peage, autres: c.autres, charges: c.ratio + c.carburant + c.peage + c.autres };
+}
+
 export function seatsLibres(d: DepartRecord): number {
   return Math.max(0, seatsCommercialisables(d) - d.seats_sold);
 }
@@ -359,6 +380,7 @@ export function computeSolde(d: DepartRecord): number {
 }
 
 export interface StationScopedTotals {
+  /** Tickets sold, plus the amount of the convoy (convoy_amount) */
   mt_ticket: number;
   mt_bagage: number;
   tot_depense: number;
@@ -367,6 +389,9 @@ export interface StationScopedTotals {
   tickets_count: number;
   bagages_count: number;
   scoped: boolean;
+  /** Part of mt_ticket and of tot_depense that comes from the convoy */
+  convoy_amount: number;
+  convoy_charges: number;
 }
 
 export function computeStationScopedTotals(
@@ -377,16 +402,18 @@ export function computeStationScopedTotals(
   stationId: string | undefined,
 ): StationScopedTotals {
   const hasAllocations = !!(depart.seat_allocations && depart.seat_allocations.length > 0);
+  // The convoy belongs to the station that recorded it
+  const convoy = !stationId || stationId === depart.station_id ? convoyMoney(depart) : { amount: 0, charges: 0 };
 
   if (!stationId || !hasAllocations) {
-    const totDepense = depenses
+    const totDepense = convoy.charges + depenses
       .filter(d => d.depart_id === depart.id && d.description !== '__deleted__')
       .reduce((s, d) => s + d.amount, 0);
     const ticketsForDepart = tickets.filter(t => t.depart_id === depart.id && t.status !== 'cancelled');
     const bagagesForDepart = bagages.filter(b => b.depart_id === depart.id && b.description !== '__deleted__' && b.payment_status !== 'en_attente');
     const grossTicket = ticketsForDepart.reduce((s, t) => s + t.price, 0);
     const breakdownTransfer = depart.breakdown_transfer ?? 0;
-    const mtTicket = grossTicket - breakdownTransfer;
+    const mtTicket = convoy.amount + grossTicket - breakdownTransfer;
     const mtBagage = bagagesForDepart.reduce((s, b) => s + b.price, 0);
     return {
       mt_ticket: mtTicket,
@@ -397,6 +424,8 @@ export function computeStationScopedTotals(
       tickets_count: ticketsForDepart.length,
       bagages_count: bagagesForDepart.length,
       scoped: false,
+      convoy_amount: convoy.amount,
+      convoy_charges: convoy.charges,
     };
   }
 
@@ -422,9 +451,9 @@ export function computeStationScopedTotals(
 
   const grossTicket = stationTickets.reduce((s, t) => s + t.price, 0);
   const breakdownTransfer = depart.breakdown_transfer ?? 0;
-  const mtTicket = grossTicket - breakdownTransfer;
+  const mtTicket = convoy.amount + grossTicket - breakdownTransfer;
   const mtBagage = stationBagages.reduce((s, b) => s + b.price, 0);
-  const totDepense = stationDepenses.reduce((s, d) => s + d.amount, 0);
+  const totDepense = convoy.charges + stationDepenses.reduce((s, d) => s + d.amount, 0);
 
   return {
     mt_ticket: mtTicket,
@@ -435,6 +464,8 @@ export function computeStationScopedTotals(
     tickets_count: stationTickets.length,
     bagages_count: stationBagages.length,
     scoped: true,
+    convoy_amount: convoy.amount,
+    convoy_charges: convoy.charges,
   };
 }
 

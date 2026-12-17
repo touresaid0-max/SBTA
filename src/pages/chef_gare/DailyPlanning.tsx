@@ -618,8 +618,14 @@ export default function DailyPlanning() {
         .neq('status', 'rejete');
 
       const types = (chargeTypes ?? []).map((c: any) => c.charge_type);
-      const hasPeage = types.includes('peage');
-      const hasRation = types.includes('ration');
+      // A convoy's expenses are typed with it, not a second time on the departure (17/12/2026)
+      const { data: convoy } = await supabase
+        .from('convoy_counted')
+        .select('peage_amount, ratio_amount, is_return')
+        .eq('schedule_id', id)
+        .maybeSingle();
+      const hasPeage = types.includes('peage') || !!convoy?.is_return || Number(convoy?.peage_amount ?? 0) > 0;
+      const hasRation = types.includes('ration') || !!convoy?.is_return || Number(convoy?.ratio_amount ?? 0) > 0;
       const missing: string[] = [];
       if (!hasPeage) missing.push('Péage');
       if (!hasRation) missing.push('Ratios');

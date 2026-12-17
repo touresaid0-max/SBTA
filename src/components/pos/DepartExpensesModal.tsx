@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, CheckCircle, Loader2, Receipt, X } from 'lucide-react';
-import { saveDepense, getDepensesForDepart, expenseCategory, type DepenseRecord } from '@/services/pos/depenseService';
+import { saveDepense, getDepensesForDepart, expenseCategory, convoyExpenses, type DepenseRecord } from '@/services/pos/depenseService';
 import type { DepartRecord } from '@/services/pos/db';
 import { formatCurrency } from '@/utils/formatCurrency';
 import { checkAmounts, AMOUNT_RULES } from '@/utils/amountLimits';
@@ -43,6 +43,13 @@ function recordedAmounts(depenses: DepenseRecord[]): Record<ExpenseField, number
   return totals;
 }
 
+/** The convoy's expenses shown with the ones of the departure. */
+function withConvoy(recorded: Record<ExpenseField, number | null>, convoy: Partial<Record<ExpenseField, number>>): Record<ExpenseField, number | null> {
+  const all = { ...recorded };
+  for (const { field } of EXPENSES) if (convoy[field]) all[field] = (all[field] ?? 0) + (convoy[field] ?? 0);
+  return all;
+}
+
 function valuesOf(recorded: Record<ExpenseField, number | null>): ExpenseValues {
   const values = { ...EMPTY_VALUES };
   for (const { field } of EXPENSES) values[field] = recorded[field] !== null ? String(recorded[field]) : '';
@@ -57,10 +64,18 @@ export default function DepartExpensesModal({ depart, stationId, counterId, onCl
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
+  // Typed with the convoy: not typed here a second time (17/12/2026)
+  const convoy = useMemo(() => {
+    const amounts: Partial<Record<ExpenseField, number>> = {};
+    for (const [category, amount] of Object.entries(convoyExpenses(depart))) amounts[FIELD_OF_CATEGORY[category]] = amount;
+    return amounts;
+  }, [depart]);
+  const convoyTotal = depart.convoy?.is_return ? 0 : Object.values(convoy).reduce((total, amount) => total + (amount ?? 0), 0);
+
   const load = async () => {
     const items = (await getDepensesForDepart(depart.id)).filter(item => item.description !== '__deleted__');
     setDepenses(items);
-    setValues(valuesOf(recordedAmounts(items)));
+    setValues(valuesOf(withConvoy(recordedAmounts(items), convoy)));
   };
 
   useEffect(() => {
@@ -70,8 +85,8 @@ export default function DepartExpensesModal({ depart, stationId, counterId, onCl
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [depart.id]);
 
-  const recorded = useMemo(() => recordedAmounts(depenses), [depenses]);
-  const totalRecorded = depenses.reduce((total, depense) => total + depense.amount, 0);
+  const recorded = useMemo(() => withConvoy(recordedAmounts(depenses), convoy), [depenses, convoy]);
+  const totalRecorded = convoyTotal + depenses.reduce((total, depense) => total + depense.amount, 0);
   // A recorded expense is read-only for the guichet: only the types not recorded yet are entered
   const changed = EXPENSES.filter(({ field }) => recorded[field] === null && values[field] !== '');
 
@@ -165,11 +180,12 @@ export default function DepartExpensesModal({ depart, stationId, counterId, onCl
                   <div key={expense.field}>
                     <p style={{ color: 'var(--text-muted)' }}>{expense.label}</p>
                     <p className="font-bold" style={{ color: 'var(--text-primary)' }}>{recorded[expense.field] !== null ? formatCurrency(recorded[expense.field] ?? 0) : '—'}</p>
+                    {convoy[expense.field] && <p style={{ color: '#C2410C' }}>{depart.convoy?.is_return ? 'Convoi, compté à l’aller' : 'Convoi'}</p>}
                   </div>
                 ))}
               </div>
             )}
-            {depenses.length > 0 && (
+            {(depenses.length > 0 || convoyTotal > 0) && (
               <p className="mt-2 border-t pt-2 text-xs font-bold" style={{ borderColor: 'var(--border)', color: 'var(--danger)' }}>
                 Total dépenses : {formatCurrency(totalRecorded)}
               </p>
@@ -182,7 +198,7 @@ export default function DepartExpensesModal({ depart, stationId, counterId, onCl
               {EXPENSES.map(expense => (
                 <label key={expense.field} className="text-xs font-bold" style={{ color: 'var(--text-secondary)' }}>
                   {expense.label}
-                  {recorded[expense.field] !== null && <span className="ml-1 font-normal" style={{ color: 'var(--text-muted)' }}>(enregistré, non modifiable)</span>}
+                  {recorded[expense.field] !== null && <span className="ml-1 font-normal" style={{ color: 'var(--text-muted)' }}>({convoy[expense.field] ? 'dans le convoi' : 'enregistré, non modifiable'})</span>}
                   <div className="relative mt-1">
                     <input
                       type="number"
@@ -211,6 +227,7 @@ export default function DepartExpensesModal({ depart, stationId, counterId, onCl
           <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
             Une seule dépense de chaque type par départ. Une dépense déjà enregistrée ne peut plus être modifiée au guichet :
             pour la corriger, faites une demande de modification.
+            {Object.keys(convoy).length > 0 && ' Celles du convoi se corrigent par une demande de modification du convoi.'}
           </p>
 
           <div className="flex gap-3">

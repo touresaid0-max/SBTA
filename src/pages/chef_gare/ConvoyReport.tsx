@@ -19,6 +19,7 @@ interface ConvoyRow {
   autres_amount: number;
   observation: string | null;
   created_at: string;
+  return_convoy_id: string | null;
   created_by_name: string;
   schedule_id: string;
   departure_datetime: string;
@@ -93,7 +94,7 @@ export default function ConvoyReport() {
         .select(`
           id, amount, trip_type, passengers_count,
           ratio_amount, carburant_amount, peage_amount, autres_amount,
-          observation, created_at, created_by,
+          observation, created_at, created_by, return_convoy_id,
           schedule:schedule_id (
             id, departure_datetime, departure_station_id, route_id, bus_id, driver_id,
             route:route_id ( id, name,
@@ -138,6 +139,7 @@ export default function ConvoyReport() {
             autres_amount: Number(c.autres_amount ?? 0),
             observation: c.observation,
             created_at: c.created_at,
+            return_convoy_id: c.return_convoy_id ?? null,
             created_by_name: creatorMap[c.created_by] || '—',
             schedule_id: sched?.id,
             departure_datetime: sched?.departure_datetime,
@@ -192,14 +194,18 @@ export default function ConvoyReport() {
     return true;
   }), [convoys, filterRoute, filterBus, filterDriver, filterCompany]);
 
-  const totalAmount = filteredConvoys.reduce((s, c) => s + c.amount, 0);
+  // A round trip has one amount for both legs: its return leg is not counted again (17/12/2026)
+  const returnIds = new Set(convoys.map(c => c.return_convoy_id).filter(Boolean));
+  const countedConvoys = filteredConvoys.filter(c => !returnIds.has(c.id));
+  const countedAmount = (c: ConvoyRow) => (returnIds.has(c.id) ? 0 : c.amount);
+  const totalAmount = countedConvoys.reduce((s, c) => s + c.amount, 0);
   const totalConvoys = filteredConvoys.length;
   const avgAmount = totalConvoys > 0 ? totalAmount / totalConvoys : 0;
 
-  const totalRatio = filteredConvoys.reduce((s, c) => s + c.ratio_amount, 0);
-  const totalCarburant = filteredConvoys.reduce((s, c) => s + c.carburant_amount, 0);
-  const totalPeage = filteredConvoys.reduce((s, c) => s + c.peage_amount, 0);
-  const totalAutres = filteredConvoys.reduce((s, c) => s + c.autres_amount, 0);
+  const totalRatio = countedConvoys.reduce((s, c) => s + c.ratio_amount, 0);
+  const totalCarburant = countedConvoys.reduce((s, c) => s + c.carburant_amount, 0);
+  const totalPeage = countedConvoys.reduce((s, c) => s + c.peage_amount, 0);
+  const totalAutres = countedConvoys.reduce((s, c) => s + c.autres_amount, 0);
   const totalCharges = totalRatio + totalCarburant + totalPeage + totalAutres;
   const totalSolde = totalAmount - totalCharges;
   const totalPassengers = filteredConvoys.reduce((s, c) => s + c.passengers_count, 0);
@@ -209,7 +215,7 @@ export default function ConvoyReport() {
     const key = `${c.origin_city} - ${c.destination_city}`;
     if (!routeBreakdown[key]) routeBreakdown[key] = { count: 0, amount: 0 };
     routeBreakdown[key].count += 1;
-    routeBreakdown[key].amount += c.amount;
+    routeBreakdown[key].amount += countedAmount(c);
   });
   const routeStats = Object.entries(routeBreakdown).sort((a, b) => b[1].amount - a[1].amount);
 
@@ -218,7 +224,7 @@ export default function ConvoyReport() {
     const key = c.registration_number;
     if (!busBreakdown[key]) busBreakdown[key] = { count: 0, amount: 0 };
     busBreakdown[key].count += 1;
-    busBreakdown[key].amount += c.amount;
+    busBreakdown[key].amount += countedAmount(c);
   });
   const busStats = Object.entries(busBreakdown).sort((a, b) => b[1].amount - a[1].amount);
 
@@ -227,7 +233,7 @@ export default function ConvoyReport() {
     const key = c.driver_name;
     if (!driverBreakdown[key]) driverBreakdown[key] = { count: 0, amount: 0 };
     driverBreakdown[key].count += 1;
-    driverBreakdown[key].amount += c.amount;
+    driverBreakdown[key].amount += countedAmount(c);
   });
   const driverStats = Object.entries(driverBreakdown).sort((a, b) => b[1].amount - a[1].amount);
 

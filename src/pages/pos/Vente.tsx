@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import POSLayout from '@/components/pos/POSLayout';
 import { usePOSSession } from '@/services/pos/POSSessionContext';
-import { getDepartById, isDepartForCounter, isFormerStationDepart } from '@/services/pos/departService';
+import { convoyMoney, getDepartById, isDepartForCounter, isFormerStationDepart } from '@/services/pos/departService';
 import { syncDepartsAndTicketsFromServer, localUpdate, getById } from '@/services/pos/offlineStore';
 import {
   sellTicket, sellTickets, PartialSaleError, getTicketsForDepart, getSoldSeats, neverPrinted,
@@ -551,7 +551,14 @@ export default function POSVente() {
   const ticketTotal = useMemo(() => scopedTickets.reduce((sum, t) => sum + t.price, 0), [scopedTickets]);
   const bagageTotal = useMemo(() => scopedBagages.reduce((sum, b) => sum + b.price, 0), [scopedBagages]);
   const depenseTotal = useMemo(() => depenses.reduce((sum, d) => sum + d.amount, 0), [depenses]);
-  const solde = useMemo(() => ticketTotal + bagageTotal - depenseTotal, [ticketTotal, bagageTotal, depenseTotal]);
+  // The convoy's amount and expenses, beside the tickets of its remaining seats (its own station only)
+  const convoy = useMemo(
+    () => (depart && depart.station_id === session?.station_id ? convoyMoney(depart) : null),
+    [depart, session?.station_id],
+  );
+  const recetteTotal = ticketTotal + (convoy?.amount ?? 0);
+  const chargesTotal = depenseTotal + (convoy?.charges ?? 0);
+  const solde = recetteTotal + bagageTotal - chargesTotal;
 
   // Destination name for display
   const destStationName = useMemo(() => {
@@ -2216,7 +2223,8 @@ export default function POSVente() {
               <TicketIcon className="w-4 h-4" style={{ color: 'var(--success)' }} />
               <p className="text-xs font-bold" style={{ color: 'var(--success)' }}>Recettes tickets</p>
             </div>
-            <p className="text-xl font-bold" style={{ color: 'var(--success)' }}>{formatCurrency(ticketTotal)}</p>
+            <p className="text-xl font-bold" style={{ color: 'var(--success)' }}>{formatCurrency(recetteTotal)}</p>
+            {!!convoy?.amount && <p className="text-xs" style={{ color: '#C2410C' }}>dont convoi {formatCurrency(convoy.amount)}</p>}
           </div>
           <div className="rounded-xl p-3 text-center" style={{ backgroundColor: 'var(--warning-light)', border: '2px solid var(--warning)' }}>
             <div className="flex items-center justify-center gap-1.5 mb-1">
@@ -2230,7 +2238,8 @@ export default function POSVente() {
               <TrendingDown className="w-4 h-4" style={{ color: 'var(--danger)' }} />
               <p className="text-xs font-bold" style={{ color: 'var(--danger)' }}>Total dépenses</p>
             </div>
-            <p className="text-xl font-bold" style={{ color: 'var(--danger)' }}>{formatCurrency(depenseTotal)}</p>
+            <p className="text-xl font-bold" style={{ color: 'var(--danger)' }}>{formatCurrency(chargesTotal)}</p>
+            {!!convoy?.charges && <p className="text-xs" style={{ color: '#C2410C' }}>dont convoi {formatCurrency(convoy.charges)}</p>}
           </div>
           <div className="rounded-xl p-3 text-center" style={{ backgroundColor: 'var(--surface-raised)', border: '2px solid var(--primary)' }}>
             <div className="flex items-center justify-center gap-1.5 mb-1">
