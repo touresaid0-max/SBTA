@@ -306,6 +306,8 @@ const ROW_SCHEDULE_CHUNK = 25;
 // departures whose fingerprint changed since this device's last reading are read in full.
 // Everything is read in full once a day, at start / reconnection and on « Recharger depuis le serveur ».
 type PullDigest = { t?: string; b?: string; c?: string };
+/** Set once every expense was read again after the removal of the deleted ones (17/12/2026) */
+const CHARGES_CLEANUP_KEY = 'pos_charges_cleanup_20261217';
 const PULL_DIGEST_KEY = 'sbta_pull_digest_v1';
 const PULL_DIGEST_MAX = 3000;
 
@@ -474,7 +476,7 @@ async function sentIdsBeforeRead(): Promise<{ departs: Set<string>; tickets: Set
  * empty answer (session expired, no read right) made the guichet remove its own sales: the 30
  * tickets of YAMOUSSOUKRO on the departure #8 of DALOA (20/11/2026) vanished from its screen.
  */
-async function idsStillOnServer(kind: 'reservations' | 'schedules', ids: string[]): Promise<Set<string> | null> {
+async function idsStillOnServer(kind: 'reservations' | 'schedules' | 'counter_charges', ids: string[]): Promise<Set<string> | null> {
   const still = new Set<string>();
   for (let i = 0; i < ids.length; i += 500) {
     const { data, error } = await supabase.rpc('pos_existing_ids', { p_kind: kind, p_ids: ids.slice(i, i + 500) });
@@ -1003,7 +1005,10 @@ export async function syncDepartsAndTicketsFromServer(stationId?: string, sinceD
         }));
       const ticketIds = changedFor('t');
       const baggageIds = changedFor('b');
-      const chargeIds = changedFor('c');
+      // Once after the update of 17/12/2026: every expense read again, so that those deleted on the
+      // server before it (read then, kept on the device) are removed too
+      const chargesCleanupDone = (() => { try { return localStorage.getItem(CHARGES_CLEANUP_KEY) === '1'; } catch { return true; } })();
+      const chargeIds = chargesCleanupDone ? changedFor('c') : scheduleIds;
       const ticketDeparts = new Set(ticketIds);
 
       const remoteReservations = await fetchRowsForSchedules(
@@ -1138,6 +1143,7 @@ export async function syncDepartsAndTicketsFromServer(stationId?: string, sinceD
 
       const baggageOk = await syncBaggageFromServer(baggageIds);
       const chargesOk = await syncChargesFromServer(chargeIds);
+      if (chargesOk && !chargesCleanupDone) { try { localStorage.setItem(CHARGES_CLEANUP_KEY, '1'); } catch { /* read again next time */ } }
 
       // Fingerprints kept for the next reading: those of the tables read without error only (a
       // failed table keeps its former fingerprint and is read again next time)
@@ -1275,6 +1281,31 @@ async function syncChargesFromServer(scheduleIds: string[]): Promise<boolean> {
       });
     }
     touched.add(String(row.schedule_id));
+  }
+
+  // Expenses deleted on the server (deletion request executed by the admin): removed here too. All
+  // the expenses of these departures were just read; one missing is removed only once the server
+  // confirms it no longer exists, and never one not sent yet. Kept on the device, it was still
+  // printed on the bordereau (17/12/2026, Attécoubé, departure Attécoubé – Odienné: 6 000 + 7 000
+  // entered on the wrong departure, deleted by a change request, still on the bordereau).
+  const remoteIds = new Set(rows.map(r => String(r.id)));
+  const readDeparts = new Set(scheduleIds);
+  const pendingNow = await getPendingIds('depenses');
+  const gone = ((await db.depenses.toArray()) as DepenseRecord[]).filter(d =>
+    readDeparts.has(d.depart_id) &&
+    !remoteIds.has(d.id) &&
+    !pending.has(d.id) && !pendingNow.has(d.id) &&
+    d.synced !== false &&
+    d.description !== '__deleted__');
+  if (gone.length > 0) {
+    const still = await idsStillOnServer('counter_charges', gone.map(d => d.id));
+    if (still) {
+      const deleted = gone.filter(d => !still.has(d.id));
+      if (deleted.length > 0) {
+        await db.depenses.bulkDelete(deleted.map(d => d.id));
+        for (const d of deleted) touched.add(d.depart_id);
+      }
+    }
   }
 
   // Tot Dépense, Solde and Caisse of the departures whose expenses changed (device only)
