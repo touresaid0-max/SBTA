@@ -1,7 +1,7 @@
 import { directRamassageCity, ramassageRouteLabel } from '@/utils/ramassageDirect';
 import { db, type PrintSettings, type TicketRecord, type BagageRecord, type DepartRecord } from './db';
 import { ticketRouteLine, isFullRouteTicketLine, baggageOriginLabel, buildESCPOS, buildTicketESCPOS, buildBagageESCPOS, buildTpeBagageESCPOS, buildRecettesESCPOS, buildBordereauDepartESCPOS, buildBordereauCourrierESCPOS, buildRamassageReportESCPOS, concat, type PrintRamassageReportData, type PrintTicketData, type PrintBagageData, type PrintRecettesData, type PrintBordereauDepartData, type RasterImage } from './escpos';
-import { getPrintCustomization, type PrintCustomization } from '../printCustomization';
+import { getPrintCustomization, ticketFooterLines, type PrintCustomization } from '../printCustomization';
 import { setPrintingGuard } from '@/store/authStore';
 import { formatPhoneCI } from '@/utils/phoneCI';
 import type { BordereauDepartData } from '@/types/counter.types';
@@ -295,6 +295,8 @@ function buildHTMLTicketContainer(data: PrintTicketData, customization: PrintCus
   const { ticket, depart, phoneLine: overridePhone, duplicate } = data;
   const phoneLine = overridePhone || customization.bus_ticket_phones[0] || 'Tel 01 14 34 60 / 01 14 34 87';
   const customNotes = customization.bus_ticket_notes;
+  // The end-of-ticket message set by the admin (Personnalisation d'impression)
+  const footerLines = (customization.ticket_footer_lines ?? []).map(l => l.trim()).filter(Boolean);
 
   // Line of Issia: the selling station, then the whole route of the bus, as on the baggage ticket.
   // Every other line: first city of the line => passenger's destination, as before.
@@ -373,6 +375,7 @@ function buildHTMLTicketContainer(data: PrintTicketData, customization: PrintCus
   ${reducedBadge}${reportedBadge}${duplicateBadge}
   ${!isSouche ? `
   ${customNotes.map(note => `<div class="section notes"><div class="note">${escapeHtml(note)}</div></div>`).join('')}
+  ${footerLines.length > 0 ? `<div class="section notes">${footerLines.map(l => `<div class="note thanks">${escapeHtml(l)}</div>`).join('')}</div>` : ''}
   ` : ''}
   <div class="footer">
     <span>V10&nbsp;&nbsp;Imprimer le :</span>
@@ -442,6 +445,7 @@ async function buildHTMLTickets(list: PrintTicketData[], settings: PrintSettings
 
   .notes { padding: 3px 4px; overflow: visible; }
   .note { text-align: center; font-family: Arial, Helvetica, sans-serif; font-size: 8.5px; line-height: 1.35; white-space: normal; overflow-wrap: anywhere; word-break: normal; }
+  .note.thanks { font-size: 10px; font-weight: 800; }
 
   .badge { text-align: center; font-weight: bold; padding: 3px 4px; font-size: 10px; white-space: normal; overflow-wrap: anywhere; word-break: normal; border-bottom: 1px dashed #000; }
 
@@ -495,6 +499,7 @@ function buildHTMLBagage(data: PrintBagageData, settings: PrintSettings): string
   const designation = designationRaw && designationRaw !== '__deleted__' ? designationRaw.toUpperCase() : '—';
   const declared = Number(bagage.declared_value || 0);
   const v = (s: string | number | null | undefined) => escapeHtml(String(s ?? ''));
+  const footerLines = data.footerMessage ?? [];
   // The width the printer really prints: an 80 mm roll is printed over its middle 72 mm. The ticket
   // was laid out over 84 mm, so the start and the end of each line were cut. Same widths as the
   // ticket de départ and the bordereaux de départ and des recettes.
@@ -531,6 +536,7 @@ function buildHTMLBagage(data: PrintBagageData, settings: PrintSettings): string
     <div class="row single"><span class="lbl">CONTACT : <b>${v(contact)}</b></span></div>
     <div class="sep"></div>
     <div class="printed">Imprimé le : ${v(printed)}</div>
+    ${!isSouche && footerLines.length > 0 ? `<div class="thanks">${footerLines.map(l => v(l)).join('<br>')}</div>` : ''}
   `;
 
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
@@ -546,6 +552,7 @@ function buildHTMLBagage(data: PrintBagageData, settings: PrintSettings): string
   .brand-sub.phone { font-size: 9.5px; font-weight: 800; margin-top: 1px; }
   .title { text-align: center; font-size: 15px; font-weight: 900; letter-spacing: 1px; padding: 3px 0 2px; }
   .souche { text-align: center; font-size: 14px; font-weight: 900; font-style: italic; letter-spacing: 1px; padding: 3px 0; }
+  .thanks { text-align: center; font-size: 11px; font-weight: 800; padding: 3px 0 1px; white-space: normal; overflow-wrap: anywhere; }
   .sep { border-top: 1px dashed #000; margin: 2px 0; }
   .row { display: flex; justify-content: space-between; align-items: baseline; gap: 4px; padding: 2px 0; font-size: 10.5px; font-weight: 700; min-width: 0; white-space: nowrap; }
   .row.single { justify-content: flex-start; }
@@ -609,6 +616,7 @@ function buildHTMLTpeBagage(data: PrintBagageData, notice?: string | null, provi
       <div class="single">CONTACT : <strong>${escapeHtml(contact)}</strong></div>
       <div class="separator"></div>
       <div class="printed">Imprimé le : ${escapeHtml(printed)}</div>
+      ${!souche && (data.footerMessage ?? []).length > 0 ? `<div class="thanks">${(data.footerMessage ?? []).map(l => escapeHtml(l)).join('<br>')}</div>` : ''}
       ${notice && notice.trim() ? `<div class="separator"></div><div class="notice">${escapeHtml(notice.trim())}</div>` : ''}
       ${provisional ? `<div class="provisional-banner">EN ATTENTE DE PAIEMENT</div>` : ''}
     </section>`;
@@ -625,6 +633,7 @@ function buildHTMLTpeBagage(data: PrintBagageData, notice?: string | null, provi
     .phone { font-size: 8.5px; margin-top: 1px; }
     .title { font-size: 13px; letter-spacing: .7px; margin: 2mm 0 1mm; }
     .souche-title { font-size: 13px; font-style: italic; letter-spacing: 1px; padding: 2mm 0 1mm; }
+    .thanks { text-align: center; font-size: 10px; font-weight: 800; margin-top: 1mm; }
     .separator { border-top: 1px dashed #000; margin: 1.5mm 0; }
     .row { display: flex; justify-content: space-between; align-items: baseline; gap: 2mm; min-width: 0; padding: 1mm 0; font-size: 9.5px; }
     .row span { min-width: 0; }
@@ -769,7 +778,7 @@ async function printBrowser(payload: PrintPayload, settings: PrintSettings): Pro
   if (payload.type === 'ticket' && ticketList.length > 0) {
     html = await buildHTMLTickets(ticketList.map(ticket => ({ ticket, depart: payload.depart, stationName: payload.stationName, phoneLine: payload.phoneLine, duplicate: payload.duplicate })), settings);
   } else if (payload.type === 'bagage' && payload.bagage) {
-    const bagageData = { bagage: payload.bagage, depart: payload.depart, stationName: payload.stationName, phoneLine: payload.phoneLine };
+    const bagageData = { bagage: payload.bagage, depart: payload.depart, stationName: payload.stationName, phoneLine: payload.phoneLine, footerMessage: ticketFooterLines() };
     html = payload.tpe
       ? buildHTMLTpeBagage(bagageData, payload.tpe.notice, payload.tpe.provisional)
       : buildHTMLBagage(bagageData, settings);
@@ -840,9 +849,10 @@ export const PrintService = {
     if (thermal) {
       const logo = await loadTicketLogoRaster(settings.width_mm === 80 ? 288 : 224);
       const cutSettings = { ...settings, auto_cut: true };
+      const footerMessage = ticketFooterLines();
       const printed: TicketRecord[] = [];
       for (const ticket of ordered) {
-        const bytes = buildTicketESCPOS({ ticket, depart: data.depart, stationName: data.stationName, phoneLine: data.phoneLine, duplicate: data.isDuplicate?.(ticket) }, cutSettings, logo);
+        const bytes = buildTicketESCPOS({ ticket, depart: data.depart, stationName: data.stationName, phoneLine: data.phoneLine, duplicate: data.isDuplicate?.(ticket), footerMessage }, cutSettings, logo);
         await markPrinted(ticket);
         const result = await sendThermal(thermal.send, bytes, printed.length > 0 ? NEXT_TICKET_WAIT_MS : thermal.connectMs, thermal.serial);
         if (result === 'unavailable') { await markNotPrinted(ticket); break; }
@@ -911,11 +921,12 @@ export const PrintService = {
     const ticketList = payloadTickets(payload);
     if (payload.type === 'ticket' && ticketList.length > 0) {
       const logo = await loadTicketLogoRaster(settings.width_mm === 80 ? 288 : 224);
+      const footerMessage = ticketFooterLines();
       escposData = concat(...ticketList.map(ticket =>
-        buildTicketESCPOS({ ticket, depart: payload.depart, stationName: payload.stationName, phoneLine: payload.phoneLine, duplicate: payload.duplicate }, settings, logo)));
+        buildTicketESCPOS({ ticket, depart: payload.depart, stationName: payload.stationName, phoneLine: payload.phoneLine, duplicate: payload.duplicate, footerMessage }, settings, logo)));
     } else if (payload.type === 'bagage' && payload.bagage) {
       const logo = await loadBagageLogoRaster(settings.width_mm === 80 ? 208 : 160);
-      const bagageData = { bagage: payload.bagage, depart: payload.depart, stationName: payload.stationName, phoneLine: payload.phoneLine };
+      const bagageData = { bagage: payload.bagage, depart: payload.depart, stationName: payload.stationName, phoneLine: payload.phoneLine, footerMessage: ticketFooterLines() };
       escposData = payload.tpe
         ? buildTpeBagageESCPOS(bagageData, settings, logo, payload.tpe.notice, payload.tpe.provisional)
         : buildBagageESCPOS(bagageData, settings, logo);

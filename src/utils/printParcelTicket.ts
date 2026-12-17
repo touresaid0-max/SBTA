@@ -79,6 +79,9 @@ export async function printParcelTicket(data: ParcelReceiptData, copyType: 'clie
   }
   const customization = await getPrintCustomization()
   const customNotes = customization.parcel_notes
+  // The end-of-ticket message set by the admin (Personnalisation d'impression); without it, as before
+  const footerLines = (customization.ticket_footer_lines ?? []).map(l => l.trim()).filter(Boolean)
+  const thanksHtml = footerLines.length > 0 ? footerLines.map(l => escHtml(l)).join('<br>') : 'Merci de votre confiance !'
   const notesHtml = customNotes.length > 0
     ? customNotes.map(n => escHtml(n)).join('<br>')
     : `${escHtml(data.legal_note_1)}<br>\n    NB: ${escHtml(data.legal_note_2)}`
@@ -383,7 +386,7 @@ ${copies.map(copyNum => `
   </div>` : ''}
 
   <div class="footer">
-    Merci de votre confiance !
+    ${thanksHtml}
     <div class="supervisor">Superviseur : ${escHtml(data.supervisor_phone ?? '0508257529')}</div>
   </div>
   </div>
