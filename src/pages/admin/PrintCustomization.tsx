@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
-import { Loader2, Save, Plus, Trash2, RotateCcw, Ticket, Package, Luggage, Smartphone } from 'lucide-react'
+import { Loader2, Save, Plus, Trash2, RotateCcw, Ticket, Package, Luggage, Smartphone, PartyPopper } from 'lucide-react'
 import toast from 'react-hot-toast'
 import {
   getPrintCustomization,
@@ -8,7 +8,7 @@ import {
   type PrintCustomization,
 } from '../../services/printCustomization'
 
-type SectionKey = 'bus_ticket_phones' | 'bus_ticket_notes' | 'parcel_notes' | 'baggage_notes'
+type SectionKey = 'ticket_footer_lines' | 'bus_ticket_phones' | 'bus_ticket_notes' | 'parcel_notes' | 'baggage_notes'
 
 interface SectionConfig {
   key: SectionKey
@@ -19,6 +19,13 @@ interface SectionConfig {
 }
 
 const SECTIONS: SectionConfig[] = [
+  {
+    key: 'ticket_footer_lines',
+    label: 'Message de fin de ticket',
+    icon: <PartyPopper className="w-5 h-5" />,
+    description: "Imprimé en bas de tous les tickets : ticket de voyage, ticket bagage et reçu courrier (partie client). Vide : chaque ticket garde son message habituel (« Merci de votre confiance ! » sur le reçu courrier).",
+    placeholder: 'Joyeuses fêtes ! Merci de votre confiance',
+  },
   {
     key: 'bus_ticket_phones',
     label: 'Tickets de bus — Téléphones en entête',
@@ -50,6 +57,11 @@ const SECTIONS: SectionConfig[] = [
 ]
 
 const GROUPED_SECTIONS = [
+  {
+    title: 'Tous les tickets',
+    icon: <PartyPopper className="w-6 h-6" />,
+    sections: SECTIONS.filter(s => s.key === 'ticket_footer_lines'),
+  },
   {
     title: 'Tickets de bus',
     icon: <Ticket className="w-6 h-6" />,
@@ -94,6 +106,7 @@ export default function PrintCustomizationPage() {
   useEffect(() => { load() }, [load])
 
   const hasChanges = data !== null && original !== null && (
+    JSON.stringify(data.ticket_footer_lines) !== JSON.stringify(original.ticket_footer_lines) ||
     JSON.stringify(data.bus_ticket_phones) !== JSON.stringify(original.bus_ticket_phones) ||
     JSON.stringify(data.bus_ticket_notes) !== JSON.stringify(original.bus_ticket_notes) ||
     JSON.stringify(data.parcel_notes) !== JSON.stringify(original.parcel_notes) ||
@@ -135,6 +148,7 @@ export default function PrintCustomizationPage() {
     setSaving(true)
     try {
       const cleaned: Partial<PrintCustomization> = {
+        ticket_footer_lines: (data.ticket_footer_lines ?? []).map(s => s.trim()).filter(Boolean),
         bus_ticket_phones: data.bus_ticket_phones.map(s => s.trim()).filter(Boolean),
         bus_ticket_notes: data.bus_ticket_notes.map(s => s.trim()).filter(Boolean),
         parcel_notes: data.parcel_notes.map(s => s.trim()).filter(Boolean),
