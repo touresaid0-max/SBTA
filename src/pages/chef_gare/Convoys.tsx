@@ -80,6 +80,11 @@ interface ConvoyForm {
   retour_arrival_datetime: string;
 }
 
+/** Expense typed at the guichet (counter_charges) → field of the convoy */
+const CHARGE_FIELDS: Record<string, string> = {
+  ration: 'ratio_amount', carburant_complement: 'carburant_amount', peage: 'peage_amount', autres: 'autres_amount',
+};
+
 const EMPTY_FORM: ConvoyForm = {
   trip_type: 'aller_simple',
   route_id: '', departure_station_id: '', arrival_station_id: '',
@@ -238,6 +243,8 @@ export default function Convoys() {
   // Modal
   const [showModal, setShowModal] = useState(false);
   const [editConvoy, setEditConvoy] = useState<ConvoyRow | null>(null);
+  /** Expenses already typed at the guichet for the convoy being modified */
+  const [guichetCharges, setGuichetCharges] = useState<Record<string, number>>({});
   const [form, setForm] = useState<ConvoyForm>(EMPTY_FORM);
   const [submitting, setSubmitting] = useState(false);
 
@@ -487,6 +494,7 @@ export default function Convoys() {
   // ─── Modal handlers ─────────────────────────────────────────────────────────
   const openCreate = () => {
     setEditConvoy(null);
+    setGuichetCharges({});
     setForm({
       ...EMPTY_FORM,
       departure_station_id: station?.id || '',
@@ -500,6 +508,18 @@ export default function Convoys() {
 
   const openEdit = (c: ConvoyRow) => {
     setEditConvoy(c);
+    // Expenses typed at the guichet on this departure (or its return): not typed in the convoy too
+    setGuichetCharges({});
+    const legs = [c.schedule_id, convoys.find(r => r.id === c.return_convoy_id)?.schedule_id].filter(Boolean) as string[];
+    supabase.from('counter_charges').select('charge_type, amount').in('schedule_id', legs).neq('status', 'rejete')
+      .then(({ data }) => {
+        const found: Record<string, number> = {};
+        for (const row of data ?? []) {
+          const key = CHARGE_FIELDS[row.charge_type as string];
+          if (key) found[key] = (found[key] ?? 0) + Number(row.amount ?? 0);
+        }
+        setGuichetCharges(found);
+      });
     setForm({
       trip_type: c.trip_type,
       route_id: c.route_id,
@@ -521,7 +541,7 @@ export default function Convoys() {
     setShowModal(true);
   };
 
-  const closeModal = () => { setShowModal(false); setEditConvoy(null); setForm(EMPTY_FORM); };
+  const closeModal = () => { setShowModal(false); setEditConvoy(null); setGuichetCharges({}); setForm(EMPTY_FORM); };
 
   // When route changes, default amount from base_price. No arrival station (30/11/2026): a convoy
   // belongs to the station that records it only; the first station of the destination city was
@@ -1096,8 +1116,12 @@ export default function Convoys() {
                       <label className="block mb-1 text-xs font-medium" style={{ color: 'var(--text-muted)' }}>{label}</label>
                       <input type="number" min={0} value={(form as any)[key]}
                         onChange={e => setForm(p => ({ ...p, [key]: e.target.value }))}
-                        className="w-full px-2.5 py-2 border rounded-lg text-sm"
+                        disabled={!!guichetCharges[key] && !(Number((form as any)[key]) > 0)}
+                        className="w-full px-2.5 py-2 border rounded-lg text-sm disabled:opacity-60 disabled:cursor-not-allowed"
                         style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--text-primary)' }} />
+                      {!!guichetCharges[key] && (
+                        <p className="mt-1 text-xs" style={{ color: '#C2410C' }}>Déjà saisi au guichet : {formatCurrency(guichetCharges[key])}</p>
+                      )}
                     </div>
                   ))}
                 </div>
