@@ -14,7 +14,7 @@ import {
   getVehicules, getChauffeurs, getGares,
   findNextDepartForRoute, transferTicketsToDepart,
   renumberDepartsAfterCancellation,
-  computeStationScopedTotals,
+  computeStationScopedTotals, convoyMoney, isConvoyOnSale,
   isFormerStationDepart,
   scopeStationFor,
   stationSeatsNow, seatRangesLabel,
@@ -65,6 +65,8 @@ interface DepartRow extends DepartRecord {
   seats_sold_station: number;
   seats_allocated: number;
   solde_calc: number;
+  /** Part of mt_ticket that comes from the convoy */
+  convoy_amount?: number;
 }
 
 function toRow(d: DepartRecord, tickets: TicketRecord[], stationId?: string): DepartRow {
@@ -167,16 +169,18 @@ async function printBordereauForDepart(depart: DepartRow, stationId?: string, st
 
   // Categorize expenses
   const validDepenses = scopedDepenses;
-  const totalRations = validDepenses
+  // Expenses typed with the convoy, and its amount (a return leg: counted on the outward one)
+  const convoy = !stationId || stationId === depart.station_id ? convoyMoney(depart) : null;
+  const totalRations = (convoy?.ratio ?? 0) + validDepenses
     .filter(d => d.type.toLowerCase().includes('ratio') || d.type.toLowerCase().includes('frais de route') || d.type.toLowerCase().includes('frais route'))
     .reduce((s, d) => s + d.amount, 0);
-  const totalCarburant = validDepenses
+  const totalCarburant = (convoy?.carburant ?? 0) + validDepenses
     .filter(d => d.type.toLowerCase().includes('carburant'))
     .reduce((s, d) => s + d.amount, 0);
-  const totalPeages = validDepenses
+  const totalPeages = (convoy?.peage ?? 0) + validDepenses
     .filter(d => d.type.toLowerCase().includes('péage') || d.type.toLowerCase().includes('peage'))
     .reduce((s, d) => s + d.amount, 0);
-  const totalAutres = validDepenses
+  const totalAutres = (convoy?.autres ?? 0) + validDepenses
     .filter(d => {
       const t = d.type.toLowerCase();
       return !t.includes('ratio') && !t.includes('frais de route') && !t.includes('frais route')
@@ -184,7 +188,8 @@ async function printBordereauForDepart(depart: DepartRow, stationId?: string, st
     })
     .reduce((s, d) => s + d.amount, 0);
   const totalCharges = totalRations + totalCarburant + totalPeages + totalAutres;
-  const soldeTicket = totalTicketAmount - totalCharges;
+  const convoyAmount = convoy?.amount ?? 0;
+  const soldeTicket = convoyAmount + totalTicketAmount - totalCharges;
 
   const now = trustedNow();
   const pad = (n: number) => String(n).padStart(2, '0');
@@ -224,8 +229,9 @@ async function printBordereauForDepart(depart: DepartRow, stationId?: string, st
     total_carburant: totalCarburant,
     total_peages: totalPeages,
     total_autres: totalAutres,
-    convoy_amount: 0,
+    convoy_amount: convoyAmount,
     is_convoy: false,
+    ...(isConvoyOnSale(depart) ? { convoy_passengers: depart.convoy!.passengers } : {}),
     solde_ticket: soldeTicket,
     total_baggage: totalBaggage,
     sold_seat_numbers: activeTickets.map(t => String(t.seat_number)).sort((a, b) => +a - +b),
@@ -388,6 +394,7 @@ export default function POSDeparts() {
         mt_ticket: totals.mt_ticket,
         mt_bagage: totals.mt_bagage,
         tot_depense: totals.tot_depense,
+        convoy_amount: totals.convoy_amount,
         solde: totals.mt_ticket - totals.tot_depense,
         caisse: totals.mt_ticket - totals.tot_depense,
       };
@@ -488,9 +495,9 @@ export default function POSDeparts() {
       // « Aujourd'hui » after midnight: a late departure of yesterday still on sale (27/11/2026)
       (period === 'today' && !d.cloture && d.departure_date < todayStr && !isDepartSaleOver(d)),
     );
-    // A convoy is shown in the Convoi screen only, with its amount, charges and balance: here it was
-    // a departure without number at 0 FCFA (01/12/2026)
-    return list.filter(d => !d.cancelled && d.status !== 'convoi');
+    // A convoy with seats left to sell is shown with its amount (17/12/2026). A full one stays in
+    // the Convoi screen only: here it was a departure without number at 0 FCFA (01/12/2026)
+    return list.filter(d => !d.cancelled && (d.convoy ? isConvoyOnSale(d) : d.status !== 'convoi'));
   }, [departs, range.from, range.to, period, todayStr]);
 
   // Line names compared without the extra spaces: « Adjame - Sikensi » and « Adjame - Sikensi␣ »
@@ -642,15 +649,18 @@ export default function POSDeparts() {
               return session.station_id === d.station_id;
             })
           : dBagages.filter(b => b.description !== '__deleted__' && b.payment_status !== 'en_attente');
-        const totalTicket = active.reduce((s, t) => s + t.price, 0);
+        const ticketAmount = active.reduce((s, t) => s + t.price, 0);
+        // A convoy: its amount and the expenses typed with it, beside the tickets of its remaining seats
+        const convoy = convoyMoney(d);
+        const totalTicket = convoy.amount + ticketAmount;
         const totalBaggage = scopedBagages.reduce((s, b) => s + b.price, 0);
         const valid = hasAllocations && session?.station_id
           ? dDepenses.filter(x => x.description !== '__deleted__' && x.station_id === session.station_id)
           : dDepenses.filter(x => x.description !== '__deleted__');
-        const totalCarburant = valid.filter(x => x.type.toLowerCase().includes('carburant')).reduce((s, x) => s + x.amount, 0);
-        const totalRations = valid.filter(x => x.type.toLowerCase().includes('ratio') || x.type.toLowerCase().includes('frais de route') || x.type.toLowerCase().includes('frais route')).reduce((s, x) => s + x.amount, 0);
-        const totalPeages = valid.filter(x => x.type.toLowerCase().includes('péage') || x.type.toLowerCase().includes('peage')).reduce((s, x) => s + x.amount, 0);
-        const totalAutres = valid.filter(x => {
+        const totalCarburant = convoy.carburant + valid.filter(x => x.type.toLowerCase().includes('carburant')).reduce((s, x) => s + x.amount, 0);
+        const totalRations = convoy.ratio + valid.filter(x => x.type.toLowerCase().includes('ratio') || x.type.toLowerCase().includes('frais de route') || x.type.toLowerCase().includes('frais route')).reduce((s, x) => s + x.amount, 0);
+        const totalPeages = convoy.peage + valid.filter(x => x.type.toLowerCase().includes('péage') || x.type.toLowerCase().includes('peage')).reduce((s, x) => s + x.amount, 0);
+        const totalAutres = convoy.autres + valid.filter(x => {
           const t = x.type.toLowerCase();
           return !t.includes('ratio') && !t.includes('frais de route') && !t.includes('frais route') && !t.includes('carburant') && !t.includes('péage') && !t.includes('peage');
         }).reduce((s, x) => s + x.amount, 0);
@@ -676,6 +686,16 @@ export default function POSDeparts() {
           total_charges: totalCharges,
           solde_ticket: totalTicket - totalCharges,
           total_baggage: totalBaggage,
+          ...(d.convoy ? {
+            convoy: {
+              passengers: d.convoy.passengers,
+              amount: convoy.amount,
+              charges: convoy.charges,
+              ticket_amount: ticketAmount,
+              seat_numbers: active.map(t => String(t.seat_number)).sort((a, b) => +a - +b),
+              ...(d.convoy.is_return ? { counted_on_outward: true } : {}),
+            },
+          } : {}),
         };
       }));
       const totals = rows.reduce((acc, r) => ({
@@ -689,7 +709,10 @@ export default function POSDeparts() {
         total_charges: acc.total_charges + r.total_charges,
         solde_ticket: acc.solde_ticket + r.solde_ticket,
         total_baggage: acc.total_baggage + r.total_baggage,
-      }), { departures: 0, seats_sold: 0, total_ticket: 0, total_rations: 0, total_carburant: 0, total_peages: 0, total_autres: 0, total_charges: 0, solde_ticket: 0, total_baggage: 0 });
+        convoys: acc.convoys + (r.convoy ? 1 : 0),
+        convoy_amount: acc.convoy_amount + (r.convoy?.amount ?? 0),
+        convoy_passengers: acc.convoy_passengers + (r.convoy?.passengers ?? 0),
+      }), { departures: 0, seats_sold: 0, total_ticket: 0, total_rations: 0, total_carburant: 0, total_peages: 0, total_autres: 0, total_charges: 0, solde_ticket: 0, total_baggage: 0, convoys: 0, convoy_amount: 0, convoy_passengers: 0 });
       // The ramassages of the same days, as on the guichet's ramassage report (13/12/2026)
       const days = targets.map(d => d.departure_date).filter(Boolean).sort();
       let ramassage: BordereauRecettesData['ramassage'] = null;
@@ -955,7 +978,8 @@ export default function POSDeparts() {
             <>
               {/* A departure of another station shared with this one: only its main station changes,
                   cancels or closes it (it would be changed, cancelled or closed for both stations) */}
-              {selectedRow.station_id === session?.station_id && (
+              {/* A convoy is not changed or cancelled here (its bus, its amount): by a request */}
+              {selectedRow.station_id === session?.station_id && !selectedRow.convoy && (
               <button onClick={() => handleAction('modifier', selectedRow)} disabled={selectedRow.cloture} className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-bold border-2 disabled:opacity-50 disabled:cursor-not-allowed" style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}>
                 <Pencil className="w-4 h-4" /> Modifier
               </button>
@@ -991,7 +1015,7 @@ export default function POSDeparts() {
                   <Receipt className="w-4 h-4" /> Par dépenses
                 </button>
               )}
-              {selectedRow.station_id === session?.station_id && !selectedRow.cancelled && !selectedRow.cloture && (() => {
+              {selectedRow.station_id === session?.station_id && !selectedRow.convoy && !selectedRow.cancelled && !selectedRow.cloture && (() => {
                 const soldCount = allTickets.filter(t => t.depart_id === selectedRow.id && t.status !== 'cancelled').length;
                 return soldCount === 0 ? (
                   <button onClick={() => handleAction('annuler', selectedRow)} className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-bold text-white" style={{ backgroundColor: 'var(--danger)' }}>
@@ -1257,7 +1281,7 @@ export default function POSDeparts() {
                       className="cursor-pointer transition-colors"
                       style={{
                         borderTop: '1px solid var(--border)',
-                        backgroundColor: selectedIds.has(d.id) ? 'var(--primary-light)' : isSelected ? 'var(--primary-light)' : d.cancelled ? 'var(--danger-light)' : d.is_ramassage ? '#E0F2FE' : d.status === 'panne' ? 'var(--warning-light)' : 'transparent',
+                        backgroundColor: selectedIds.has(d.id) ? 'var(--primary-light)' : isSelected ? 'var(--primary-light)' : d.cancelled ? 'var(--danger-light)' : d.is_ramassage ? '#E0F2FE' : d.convoy ? '#FFF7ED' : d.status === 'panne' ? 'var(--warning-light)' : 'transparent',
                         opacity: d.cancelled ? 0.6 : 1,
                       }}
                     >
@@ -1273,6 +1297,12 @@ export default function POSDeparts() {
                       <td className={td} style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
                         <div className="flex items-center gap-1.5">
                           #{d.route_number}
+                          {d.convoy && (
+                            <span className="text-xs px-1.5 py-0.5 rounded-full font-bold text-white" style={{ backgroundColor: '#EA580C' }}
+                              title={`Convoi de ${d.convoy.passengers} passagers : seules les places restantes sont à vendre`}>
+                              CONVOI
+                            </span>
+                          )}
                           {(reprintCounts.get(d.id) ?? 0) > 0 && (
                             <button
                               type="button"
@@ -1315,7 +1345,10 @@ export default function POSDeparts() {
                           return `${d.seats_from}–${d.seats_total}`;
                         })()}
                       </td>
-                      <td className={td + ' text-right'} style={{ color: 'var(--info)', fontWeight: 600 }}>{d.seats_sold_station}</td>
+                      <td className={td + ' text-right'} style={{ color: 'var(--info)', fontWeight: 600 }}>
+                        {d.seats_sold_station}
+                        {d.convoy && <div className="text-xs font-normal" style={{ color: '#C2410C' }}>+ {d.convoy.passengers} convoi</div>}
+                      </td>
                       <td className={td + ' text-right'} style={{ color: 'var(--success)', fontWeight: 700 }}>{d.seats_libres}</td>
                       <td className={td}>
                         {d.cancelled ? <span style={{ color: 'var(--danger)' }}>Annulé</span>
@@ -1328,7 +1361,15 @@ export default function POSDeparts() {
                           : d.confirmed ? <span style={{ color: 'var(--success)' }}>Confirmé</span>
                           : <span style={{ color: 'var(--text-muted)' }}>En attente</span>}
                       </td>
-                      <td className={td + ' text-right'}>{formatCurrency(d.mt_ticket)}</td>
+                      <td className={td + ' text-right'}>
+                        {formatCurrency(d.mt_ticket)}
+                        {d.convoy && (
+                          <div className="text-xs" style={{ color: '#C2410C' }}>
+                            {d.convoy.is_return ? 'Convoi compté à l’aller' : `Convoi ${formatCurrency(d.convoy_amount ?? 0)}`}
+                            {d.seats_sold_station > 0 && ` + billets ${formatCurrency(d.mt_ticket - (d.convoy_amount ?? 0))}`}
+                          </div>
+                        )}
+                      </td>
                       <td className={td + ' text-right'}>{formatCurrency(d.mt_bagage)}</td>
                       <td className={td + ' text-right'}>{formatCurrency(d.tot_depense)}</td>
                       <td className={td + ' text-right'} style={{ fontWeight: 700, color: d.solde_calc >= 0 ? 'var(--success)' : 'var(--danger)' }}>{formatCurrency(d.solde_calc)}</td>

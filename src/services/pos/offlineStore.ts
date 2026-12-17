@@ -1,8 +1,9 @@
-import { db, type BagageRecord, type DepenseRecord, type DepartRecord, type TicketRecord, type SeatAllocation, type SeatTransfer } from './db';
+import { db, type BagageRecord, type DepenseRecord, type DepartRecord, type TicketRecord, type SeatAllocation, type SeatTransfer, type DepartConvoy } from './db';
 import { supabase } from '@/services/supabase';
 import { useAuthStore } from '@/store/authStore';
 import { enqueueInsert, enqueueUpdate, enqueueDelete, isOnline, getPendingCount, normalizeExpenseType, isServerSessionOfAnotherUser } from './syncEngine';
 import { trustedNow, trustedNowIso } from '@/services/offline/deviceClock';
+import { convoySeatRange } from './convoySeats';
 import { isDepartSaleOver, refreshLateClosureRule } from './closureRule';
 import { uuidV4 } from '@/utils/uuid';
 
@@ -393,12 +394,60 @@ async function fetchRowsForSchedules(
 
 /** Ids of the records of a store that still have a local change waiting to be sent. */
 async function getPendingIds(entity: StoreName): Promise<Set<string>> {
+  const waiting = (i: { status: string }) => i.status !== 'done' && i.status !== 'abandoned';
   const items = await db.sync_queue.where('entity').equals(entity).toArray();
-  return new Set(
+  const ids = new Set(
     items
-      .filter(i => i.status !== 'done' && i.status !== 'abandoned')
+      .filter(waiting)
       .map(i => String((i.payload as Record<string, unknown> | undefined)?.id ?? '')),
   );
+  if (entity === 'departs') {
+    // The departures of a convoy are sent by their own operation, both legs together
+    const trips = await db.sync_queue.where('entity').equals('convoi_trajets').toArray();
+    for (const i of trips.filter(waiting)) {
+      for (const row of ((i.payload as { rows?: { id?: string }[] } | undefined)?.rows ?? [])) if (row.id) ids.add(String(row.id));
+    }
+  }
+  return ids;
+}
+
+/**
+ * The convoys of these departures, as the server has them; null when they cannot be read (the
+ * device then keeps what it knows). The return leg of a round trip is the one another convoy
+ * points to.
+ */
+async function fetchConvoysOfSchedules(scheduleIds: string[]): Promise<Map<string, DepartConvoy> | null> {
+  type Row = { id: string; schedule_id: string; amount: number | null; trip_type: string | null; passengers_count: number | null; ratio_amount: number | null; carburant_amount: number | null; peage_amount: number | null; autres_amount: number | null; return_convoy_id: string | null };
+  try {
+    const rows: Row[] = [];
+    for (let i = 0; i < scheduleIds.length; i += SCHEDULE_ID_CHUNK) {
+      const { data, error } = await supabase
+        .from('convoys')
+        .select('id, schedule_id, amount, trip_type, passengers_count, ratio_amount, carburant_amount, peage_amount, autres_amount, return_convoy_id')
+        .in('schedule_id', scheduleIds.slice(i, i + SCHEDULE_ID_CHUNK));
+      if (error) return null;
+      rows.push(...((data ?? []) as unknown as Row[]));
+    }
+    const returns = new Set(rows.map(r => r.return_convoy_id).filter(Boolean) as string[]);
+    // Outward leg on a day not read here: asked to the server
+    const unknown = rows.filter(r => r.trip_type === 'aller_retour' && !r.return_convoy_id && !returns.has(r.id)).map(r => r.id);
+    for (let i = 0; i < unknown.length; i += SCHEDULE_ID_CHUNK) {
+      const { data, error } = await supabase.from('convoys').select('return_convoy_id').in('return_convoy_id', unknown.slice(i, i + SCHEDULE_ID_CHUNK));
+      if (error) return null;
+      for (const r of (data ?? []) as { return_convoy_id: string | null }[]) if (r.return_convoy_id) returns.add(r.return_convoy_id);
+    }
+    return new Map(rows.map(r => [r.schedule_id, {
+      passengers: Number(r.passengers_count ?? 0),
+      amount: Number(r.amount ?? 0),
+      ratio: Number(r.ratio_amount ?? 0),
+      carburant: Number(r.carburant_amount ?? 0),
+      peage: Number(r.peage_amount ?? 0),
+      autres: Number(r.autres_amount ?? 0),
+      ...(returns.has(r.id) ? { is_return: true } : {}),
+    }]));
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -841,6 +890,9 @@ export async function syncDepartsAndTicketsFromServer(stationId?: string, sinceD
         }
       } catch { /* allocations kept on the device */ }
 
+      // Convoys: their amount, expenses and number of passengers (the seats left are sold here)
+      const serverConvoys = await fetchConvoysOfSchedules(scheduleIds);
+
       // Departures new on this device: their tickets, baggage and expenses are read whatever the fingerprints
       const freshDeparts = new Set<string>();
       for (const s of remoteSchedules) {
@@ -848,6 +900,11 @@ export async function syncDepartsAndTicketsFromServer(stationId?: string, sinceD
         const plate = s.bus_id ? plates.get(s.bus_id) : undefined;
         const driverName = s.driver_id ? drivers.get(s.driver_id) : undefined;
         const existing = await (db.departs as any).get(s.id);
+        const convoy: DepartConvoy | undefined = serverConvoys?.get(s.id) ?? existing?.convoy;
+        if (convoy) {
+          localRecord.convoy = convoy;
+          Object.assign(localRecord, convoySeatRange(Number(localRecord.seats_from), Number(localRecord.seats_capacity), convoy.passengers));
+        }
         if (existing) {
           // A past-day departure already closed on this device stays closed, even if the
           // server has not closed it yet (its nightly closing may not have run) — unless the
@@ -881,7 +938,7 @@ export async function syncDepartsAndTicketsFromServer(stationId?: string, sinceD
             // seats): this also gives back the seat lost by the departures created before (2 to
             // 63 for 63 seats). Kept as on the device while a change made here is not sent yet
             // (a bus changed offline), or if the server gives no number of seats.
-            ...(pendingDeparts.has(s.id) || !(Number(localRecord.seats_capacity) > 0)
+            ...(pendingDeparts.has(s.id) || (!convoy && !(Number(localRecord.seats_capacity) > 0))
               ? { seats_from: existing.seats_from ?? localRecord.seats_from, seats_total: existing.seats_total, seats_capacity: existing.seats_capacity }
               : { seats_from: localRecord.seats_from, seats_total: localRecord.seats_total, seats_capacity: localRecord.seats_capacity }),
             bus_plate: plate ?? existing.bus_plate,

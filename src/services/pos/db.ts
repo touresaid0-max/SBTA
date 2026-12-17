@@ -21,6 +21,22 @@ export interface SeatTransfer {
   transferred_by?: string;
 }
 
+/**
+ * Convoy of a departure (17/12/2026): the amount and the expenses typed in the Convoi screen.
+ * The convoy takes the first seats of the bus; seats_from / seats_capacity of the departure are
+ * those of the seats LEFT, the ones the guichet may sell.
+ */
+export interface DepartConvoy {
+  passengers: number;
+  amount: number;
+  ratio: number;
+  carburant: number;
+  peage: number;
+  autres: number;
+  /** Return leg of a round trip: its amount and expenses are counted once, on the outward leg */
+  is_return?: boolean;
+}
+
 export interface DepartRecord {
   id: string;
   departure_number: number;
@@ -76,6 +92,8 @@ export interface DepartRecord {
   breakdown_transfer: number;
   confirmed: boolean;
   cancelled: boolean;
+  /** Set on the departure of a convoy */
+  convoy?: DepartConvoy;
   created_at: string;
   updated_at: string;
   synced?: boolean;

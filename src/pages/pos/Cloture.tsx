@@ -3,7 +3,7 @@ import POSLayout from '@/components/pos/POSLayout';
 import { usePOSSession } from '@/services/pos/POSSessionContext';
 import {
   getAllDeparts, getDepartById, cloturerDepart,
-  computeStationScopedTotals,
+  computeStationScopedTotals, convoyMoney, isConvoyOnSale, seatsCommercialisables,
   type DepartRecord,
 } from '@/services/pos/departService';
 import { getTicketsForDepart, type TicketRecord } from '@/services/pos/ticketService';
@@ -304,7 +304,7 @@ export default function POSCloture() {
                       #{d.route_number} — {d.route_name} — {d.departure_time}
                     </p>
                     <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                      {d.seats_sold}/{d.seats_total} sièges · {formatCurrency(d.mt_ticket + d.mt_bagage)}
+                      {isConvoyOnSale(d) ? `Convoi ${d.convoy!.passengers} passagers + ${d.seats_sold}/${seatsCommercialisables(d)}` : `${d.seats_sold}/${d.seats_total}`} sièges · {formatCurrency(d.mt_ticket + d.mt_bagage)}
                     </p>
                   </div>
                   {d.cloture && (
@@ -366,7 +366,7 @@ export default function POSCloture() {
                     <p className="text-xs font-bold" style={{ color: 'var(--text-muted)' }}>MT Ticket</p>
                   </div>
                   <p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>{formatCurrency(scopedMtTicket)}</p>
-                  <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{tickets.length} ticket(s)</p>
+                  <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{selected.convoy && convoyMoney(selected).amount > 0 ? `Convoi ${formatCurrency(convoyMoney(selected).amount)} + ` : ''}{tickets.length} ticket(s)</p>
                 </div>
                 <div className="rounded-lg p-2.5" style={{ backgroundColor: 'var(--surface-raised)' }}>
                   <div className="flex items-center gap-1.5 mb-1">
