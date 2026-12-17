@@ -2,8 +2,8 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { } from 'react-router-dom';
 import POSLayout from '@/components/pos/POSLayout';
 import { usePOSSession } from '@/services/pos/POSSessionContext';
-import { getAllDeparts, getDepartById, computeSolde, type DepartRecord } from '@/services/pos/departService';
-import { saveDepense, getDepensesForDepart, expenseCategory, alreadyRecordedMessage, EXPENSE_CATEGORY_NAMES, type DepenseRecord } from '@/services/pos/depenseService';
+import { getAllDeparts, getDepartById, convoyEntered, type DepartRecord } from '@/services/pos/departService';
+import { saveDepense, getDepensesForDepart, expenseCategory, alreadyRecordedMessage, convoyExpenses, inConvoyMessage, EXPENSE_CATEGORY_NAMES, type DepenseRecord } from '@/services/pos/depenseService';
 import { formatCurrency } from '@/utils/formatCurrency';
 import {
   AlertCircle, CheckCircle, Loader2, Plus, Lock,
@@ -21,6 +21,10 @@ const EXPENSE_TYPES = [
   'Péages',
   'Autre',
 ];
+
+const CONVOY_TYPE_LABELS: Record<string, string> = {
+  ration: 'Rations', carburant_complement: 'Carburant compl.', peage: 'Péages', autres: 'Autre',
+};
 
 export default function POSDepenses() {
   const { session } = usePOSSession();
@@ -84,6 +88,14 @@ export default function POSDepenses() {
   const editing = recordedOfType[0] ?? null;
   const recordedAmount = recordedOfType.reduce((sum, d) => sum + d.amount, 0);
 
+  // Typed with the convoy: not typed here a second time (17/12/2026)
+  const convoyByType = useMemo(() => convoyExpenses(selectedDepart), [selectedDepart]);
+  const inConvoy = convoyByType[expenseCategory({ type })] ?? 0;
+  const convoy = useMemo(() => (selectedDepart ? convoyEntered(selectedDepart) : null), [selectedDepart]);
+  const mtTicket = (selectedDepart?.mt_ticket ?? 0) + (convoy?.amount ?? 0);
+  const totDepense = liveTotDepense + (convoy?.charges ?? 0);
+  const locked = !!editing || inConvoy > 0;
+
   // Form filled with the recorded expense of the type, emptied for a type without one
   useEffect(() => {
     if (editing) {
@@ -101,11 +113,12 @@ export default function POSDepenses() {
 
   const solde = useMemo(() => {
     if (!selectedDepart) return 0;
-    return selectedDepart.mt_ticket - liveTotDepense;
-  }, [selectedDepart, liveTotDepense]);
+    return mtTicket - totDepense;
+  }, [selectedDepart, mtTicket, totDepense]);
 
   const handleAdd = async () => {
     if (!selectedDepartId) { setError('Veuillez sélectionner un départ'); return; }
+    if (inConvoy > 0) { setError(inConvoyMessage(expenseCategory({ type }))); return; }
     // A recorded expense is never modified at the guichet (change request instead)
     if (editing) { setError(alreadyRecordedMessage(expenseCategory({ type }))); return; }
     if (amount <= 0) { setError('Montant invalide'); return; }
@@ -205,7 +218,8 @@ export default function POSDepenses() {
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-3">
             <div>
               <p className="text-xs font-bold" style={{ color: 'var(--text-muted)' }}>MT Ticket</p>
-              <p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>{formatCurrency(selectedDepart?.mt_ticket ?? 0)}</p>
+              <p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>{formatCurrency(mtTicket)}</p>
+              {!!convoy?.amount && <p className="text-xs" style={{ color: '#C2410C' }}>dont convoi {formatCurrency(convoy.amount)}</p>}
             </div>
             <div>
               <p className="text-xs font-bold" style={{ color: 'var(--text-muted)' }}>MT Bagage</p>
@@ -213,7 +227,8 @@ export default function POSDepenses() {
             </div>
             <div>
               <p className="text-xs font-bold" style={{ color: 'var(--text-muted)' }}>Tot Dépense</p>
-              <p className="text-sm font-bold" style={{ color: 'var(--danger)' }}>{formatCurrency(liveTotDepense)}</p>
+              <p className="text-sm font-bold" style={{ color: 'var(--danger)' }}>{formatCurrency(totDepense)}</p>
+              {!!convoy?.charges && <p className="text-xs" style={{ color: '#C2410C' }}>dont convoi {formatCurrency(convoy.charges)}</p>}
             </div>
             <div>
               <p className="text-xs font-bold" style={{ color: 'var(--text-muted)' }}>Solde</p>
@@ -242,9 +257,15 @@ export default function POSDepenses() {
           {/* Form */}
           <div className="rounded-xl p-4" style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)' }}>
             <h3 className="text-sm font-bold mb-3 flex items-center gap-2" style={{ color: 'var(--text-primary)' }}>
-              {editing ? <><Lock className="w-4 h-4" /> Dépense déjà enregistrée</> : <><Plus className="w-4 h-4" /> Nouvelle dépense</>}
+              {locked ? <><Lock className="w-4 h-4" /> Dépense déjà enregistrée</> : <><Plus className="w-4 h-4" /> Nouvelle dépense</>}
             </h3>
-            {editing && (
+            {inConvoy > 0 && (
+              <div className="rounded-lg px-3 py-2 mb-3 text-xs" style={{ backgroundColor: '#FFF7ED', border: '1px solid #FDBA74', color: '#9A3412' }}>
+                {inConvoyMessage(expenseCategory({ type }))} Montant : <strong>{formatCurrency(inConvoy)}</strong>
+                {selectedDepart?.convoy?.is_return ? ', compté à l’aller.' : '.'}
+              </div>
+            )}
+            {editing && !inConvoy && (
               <div className="rounded-lg px-3 py-2 mb-3 text-xs" style={{ backgroundColor: 'var(--surface-raised)', border: '1px solid var(--border)', color: 'var(--text-secondary)' }}>
                 {EXPENSE_CATEGORY_NAMES[expenseCategory({ type })]} de ce départ est déjà enregistré{expenseCategory({ type }) === 'autres' ? 'e' : ''} ({formatCurrency(recordedAmount)}).
                 {' '}Le guichet ne peut plus {expenseCategory({ type }) === 'autres' ? 'la' : 'le'} modifier : pour {expenseCategory({ type }) === 'autres' ? 'la' : 'le'} corriger, faites une <strong>demande de modification</strong> dans la liste.
@@ -259,33 +280,33 @@ export default function POSDepenses() {
               </div>
               <div>
                 <label className={fieldLabel} style={{ color: 'var(--text-secondary)' }}>Libellé</label>
-                <input type="text" value={label} maxLength={TEXT_LIMITS.label} onChange={e => setLabel(e.target.value)} disabled={!!editing} className={`${fieldInput} disabled:opacity-60`} style={fieldStyle} placeholder="Ex: Carburant trajet" />
+                <input type="text" value={label} maxLength={TEXT_LIMITS.label} onChange={e => setLabel(e.target.value)} disabled={locked} className={`${fieldInput} disabled:opacity-60`} style={fieldStyle} placeholder="Ex: Carburant trajet" />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className={fieldLabel} style={{ color: 'var(--text-secondary)' }}>Montant</label>
                   <div className="relative">
-                    <input type="number" min={0} value={amount || ''} onChange={e => setAmount(parseInt(e.target.value) || 0)} disabled={!!editing} className={`${fieldInput} disabled:opacity-60`} style={fieldStyle} placeholder="0" />
+                    <input type="number" min={0} value={amount || ''} onChange={e => setAmount(parseInt(e.target.value) || 0)} disabled={locked} className={`${fieldInput} disabled:opacity-60`} style={fieldStyle} placeholder="0" />
                     <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs" style={{ color: 'var(--text-muted)' }}>FCFA</span>
                   </div>
                 </div>
                 <div>
                   <label className={fieldLabel} style={{ color: 'var(--text-secondary)' }}>Date</label>
-                  <input type="date" value={expenseDate} min={expenseDateBounds().min} max={expenseDateBounds().max} onChange={e => setExpenseDate(e.target.value)} disabled={!!editing} className={`${fieldInput} disabled:opacity-60`} style={fieldStyle} />
+                  <input type="date" value={expenseDate} min={expenseDateBounds().min} max={expenseDateBounds().max} onChange={e => setExpenseDate(e.target.value)} disabled={locked} className={`${fieldInput} disabled:opacity-60`} style={fieldStyle} />
                 </div>
               </div>
               <div>
                 <label className={fieldLabel} style={{ color: 'var(--text-secondary)' }}>Description (optionnel)</label>
-                <input type="text" value={description} maxLength={TEXT_LIMITS.description} onChange={e => setDescription(e.target.value)} disabled={!!editing} className={`${fieldInput} disabled:opacity-60`} style={fieldStyle} placeholder="Détails..." />
+                <input type="text" value={description} maxLength={TEXT_LIMITS.description} onChange={e => setDescription(e.target.value)} disabled={locked} className={`${fieldInput} disabled:opacity-60`} style={fieldStyle} placeholder="Détails..." />
               </div>
               <button
                 onClick={handleAdd}
-                disabled={saving || !!editing || !selectedDepartId || amount <= 0 || !label.trim()}
+                disabled={saving || locked || !selectedDepartId || amount <= 0 || !label.trim()}
                 className="w-full py-3 rounded-xl font-bold text-white text-sm disabled:opacity-60 flex items-center justify-center gap-2"
                 style={{ backgroundColor: 'var(--primary)' }}
               >
-                {saving ? <Loader2 className="w-5 h-5 animate-spin" /> : editing ? <Lock className="w-5 h-5" /> : <Plus className="w-5 h-5" />}
-                {editing ? 'Non modifiable au guichet' : 'Enregistrer la dépense'}
+                {saving ? <Loader2 className="w-5 h-5 animate-spin" /> : locked ? <Lock className="w-5 h-5" /> : <Plus className="w-5 h-5" />}
+                {inConvoy > 0 ? 'Déjà dans le convoi' : editing ? 'Non modifiable au guichet' : 'Enregistrer la dépense'}
               </button>
             </div>
           </div>
@@ -298,7 +319,7 @@ export default function POSDepenses() {
               </h3>
             </div>
             <div className="max-h-96 overflow-y-auto">
-              {depenses.length === 0 ? (
+              {depenses.length === 0 && Object.keys(convoyByType).length === 0 ? (
                 <p className="text-center text-xs py-8" style={{ color: 'var(--text-muted)' }}>Aucune dépense</p>
               ) : (
                 <table className="w-full" style={{ borderCollapse: 'collapse' }}>
@@ -311,6 +332,16 @@ export default function POSDepenses() {
                     </tr>
                   </thead>
                   <tbody>
+                    {Object.entries(convoyByType).map(([category, value]) => (
+                      <tr key={`convoi-${category}`} style={{ borderTop: '1px solid var(--border)', backgroundColor: '#FFF7ED' }}>
+                        <td className="px-2 py-2 text-xs font-bold" style={{ color: '#C2410C' }}>Convoi</td>
+                        <td className="px-2 py-2 text-xs" style={{ color: 'var(--text-secondary)' }}>{CONVOY_TYPE_LABELS[category]}</td>
+                        <td className="px-2 py-2 text-xs text-right font-bold" style={{ color: 'var(--danger)' }}>
+                          {selectedDepart?.convoy?.is_return ? 'à l’aller' : formatCurrency(value)}
+                        </td>
+                        <td className="px-2 py-2"></td>
+                      </tr>
+                    ))}
                     {depenses.map(d => (
                       <tr key={d.id} style={{ borderTop: '1px solid var(--border)' }}>
                         <td className="px-2 py-2 text-xs" style={{ color: 'var(--text-primary)' }}>{d.label}</td>
@@ -335,7 +366,7 @@ export default function POSDepenses() {
                     <tr style={{ borderTop: '2px solid var(--border)' }}>
                       <td className="px-2 py-2 text-xs font-bold" colSpan={2} style={{ color: 'var(--text-primary)' }}>Total</td>
                       <td className="px-2 py-2 text-xs text-right font-bold" style={{ color: 'var(--danger)' }}>
-                        {formatCurrency(depenses.reduce((s, d) => s + d.amount, 0))}
+                        {formatCurrency(totDepense)}
                       </td>
                       <td className="px-2 py-2"></td>
                     </tr>

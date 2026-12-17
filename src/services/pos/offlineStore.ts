@@ -430,23 +430,27 @@ async function fetchConvoysOfSchedules(scheduleIds: string[]): Promise<Map<strin
       if (error) return null;
       rows.push(...((data ?? []) as unknown as Row[]));
     }
-    const returns = new Set(rows.map(r => r.return_convoy_id).filter(Boolean) as string[]);
+    // Return leg → its outward leg, whose amount and expenses are the ones counted
+    const outwardOf = new Map(rows.filter(r => r.return_convoy_id).map(r => [r.return_convoy_id as string, r]));
     // Outward leg on a day not read here: asked to the server
-    const unknown = rows.filter(r => r.trip_type === 'aller_retour' && !r.return_convoy_id && !returns.has(r.id)).map(r => r.id);
+    const unknown = rows.filter(r => r.trip_type === 'aller_retour' && !r.return_convoy_id && !outwardOf.has(r.id)).map(r => r.id);
     for (let i = 0; i < unknown.length; i += SCHEDULE_ID_CHUNK) {
-      const { data, error } = await supabase.from('convoys').select('return_convoy_id').in('return_convoy_id', unknown.slice(i, i + SCHEDULE_ID_CHUNK));
+      const { data, error } = await supabase.from('convoys').select('id, schedule_id, amount, trip_type, passengers_count, ratio_amount, carburant_amount, peage_amount, autres_amount, return_convoy_id').in('return_convoy_id', unknown.slice(i, i + SCHEDULE_ID_CHUNK));
       if (error) return null;
-      for (const r of (data ?? []) as { return_convoy_id: string | null }[]) if (r.return_convoy_id) returns.add(r.return_convoy_id);
+      for (const r of (data ?? []) as unknown as Row[]) if (r.return_convoy_id) outwardOf.set(r.return_convoy_id, r);
     }
-    return new Map(rows.map(r => [r.schedule_id, {
-      passengers: Number(r.passengers_count ?? 0),
-      amount: Number(r.amount ?? 0),
-      ratio: Number(r.ratio_amount ?? 0),
-      carburant: Number(r.carburant_amount ?? 0),
-      peage: Number(r.peage_amount ?? 0),
-      autres: Number(r.autres_amount ?? 0),
-      ...(returns.has(r.id) ? { is_return: true } : {}),
-    }]));
+    return new Map(rows.map(r => {
+      const counted = outwardOf.get(r.id) ?? r;
+      return [r.schedule_id, {
+        passengers: Number(r.passengers_count ?? 0),
+        amount: Number(counted.amount ?? 0),
+        ratio: Number(counted.ratio_amount ?? 0),
+        carburant: Number(counted.carburant_amount ?? 0),
+        peage: Number(counted.peage_amount ?? 0),
+        autres: Number(counted.autres_amount ?? 0),
+        ...(outwardOf.has(r.id) ? { is_return: true } : {}),
+      }];
+    }));
   } catch {
     return null;
   }

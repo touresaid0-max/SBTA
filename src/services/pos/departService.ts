@@ -353,8 +353,14 @@ export function isConvoyOnSale(d: DepartRecord): boolean {
 
 /** Amount and expenses of the convoy to count on this departure: once for a round trip, on the outward leg */
 export function convoyMoney(d: DepartRecord): { amount: number; ratio: number; carburant: number; peage: number; autres: number; charges: number } {
+  if (!isConvoyOnSale(d)) return { amount: 0, ratio: 0, carburant: 0, peage: 0, autres: 0, charges: 0 };
+  return convoyEntered(d);
+}
+
+/** The same for any convoy, full ones included (Dépenses screen) */
+export function convoyEntered(d: DepartRecord): { amount: number; ratio: number; carburant: number; peage: number; autres: number; charges: number } {
   const c = d.convoy;
-  if (!c || c.is_return || !isConvoyOnSale(d)) return { amount: 0, ratio: 0, carburant: 0, peage: 0, autres: 0, charges: 0 };
+  if (!c || c.is_return) return { amount: 0, ratio: 0, carburant: 0, peage: 0, autres: 0, charges: 0 };
   return { amount: c.amount, ratio: c.ratio, carburant: c.carburant, peage: c.peage, autres: c.autres, charges: c.ratio + c.carburant + c.peage + c.autres };
 }
 

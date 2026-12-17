@@ -47,6 +47,23 @@ export function alreadyRecordedMessage(category: string): string {
   return `${EXPENSE_CATEGORY_NAMES[category] ?? 'Cette dépense'} de ce départ est déjà enregistré${feminine ? 'e' : ''} : le guichet ne peut plus ${feminine ? 'la' : 'le'} modifier. Pour ${feminine ? 'la' : 'le'} corriger, faites une demande de modification.`;
 }
 
+/**
+ * Expenses typed with the convoy, by type (17/12/2026). An expense is typed in one place only: in the
+ * convoy or on the departure. The ones of a round trip are for both legs.
+ */
+export function convoyExpenses(depart: Pick<DepartRecord, 'convoy'> | null | undefined): Record<string, number> {
+  const c = depart?.convoy;
+  if (!c) return {};
+  return Object.fromEntries(([['ration', c.ratio], ['carburant_complement', c.carburant], ['peage', c.peage], ['autres', c.autres]] as [string, number][])
+    .filter(([, amount]) => amount > 0));
+}
+
+/** Message shown when the expense of this type is typed in the convoy. */
+export function inConvoyMessage(category: string): string {
+  const feminine = category === 'autres';
+  return `${EXPENSE_CATEGORY_NAMES[category] ?? 'Cette dépense'} est déjà enregistré${feminine ? 'e' : ''} dans le convoi : ne ${feminine ? 'la' : 'le'} saisissez pas une deuxième fois. Pour ${feminine ? 'la' : 'le'} corriger, faites une demande de modification du convoi.`;
+}
+
 /** Type of an expense as the server knows it: ration, carburant_complement, peage or autres. */
 export function expenseCategory(d: Pick<DepenseRecord, 'type' | 'label'> | { type?: string; label?: string }): string {
   return normalizeExpenseType(d.type ?? d.label);
@@ -78,6 +95,7 @@ export async function saveDepense(params: CreateDepenseParams): Promise<{ depens
   if (depart.cloture) throw new Error('Ce départ est clôturé — impossible de modifier ses dépenses');
 
   const category = expenseCategory(params);
+  if (convoyExpenses(depart)[category]) throw new Error(inConvoyMessage(category));
   const same = await getDepensesOfCategory(params.departId, category);
   if (same.length === 0) {
     const depense = await createDepense(params);
@@ -125,6 +143,7 @@ export async function createDepense(params: CreateDepenseParams): Promise<Depens
   if (depart.cloture) throw new Error('Ce départ est clôturé — impossible d\'ajouter une dépense');
 
   const category = expenseCategory(params);
+  if (convoyExpenses(depart)[category]) throw new Error(inConvoyMessage(category));
   if ((await getDepensesOfCategory(params.departId, category)).length > 0) {
     throw new Error(alreadyRecordedMessage(category));
   }
