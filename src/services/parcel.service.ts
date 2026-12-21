@@ -444,25 +444,38 @@ export async function fetchIncomingParcelsPeriod(
   return data ?? []
 }
 
+// The server returns at most 1 000 rows per request: read by pages until the last one
+// (21/12/2026: the supervisor saw 1 000 parcels out of 1 407)
+const PARCELS_PAGE = 1000
+
 export async function fetchAllParcels(stationId?: string | null): Promise<Parcel[]> {
-  let query = supabase
-    .from('parcels')
-    .select(`
-      *,
-      origin_station:stations!origin_station_id(id, name),
-      dest_station:stations!destination_station_id(id, name),
-      companies(name),
-      driver:users!parcels_driver_id_fkey(full_name),
-      bus:buses!parcels_bus_id_fkey(registration_number)
-    `)
+  const data: any[] = []
+  for (let from = 0; ; from += PARCELS_PAGE) {
+    let query = supabase
+      .from('parcels')
+      .select(`
+        *,
+        origin_station:stations!origin_station_id(id, name),
+        dest_station:stations!destination_station_id(id, name),
+        companies(name),
+        driver:users!parcels_driver_id_fkey(full_name),
+        bus:buses!parcels_bus_id_fkey(registration_number)
+      `)
 
-  if (stationId) {
-    query = query.or(`origin_station_id.eq.${stationId},destination_station_id.eq.${stationId}`)
+    if (stationId) {
+      query = query.or(`origin_station_id.eq.${stationId},destination_station_id.eq.${stationId}`)
+    }
+
+    // id as second key: a stable order, so that no parcel is skipped or read twice between pages
+    const { data: page, error } = await query
+      .order('registered_at', { ascending: false })
+      .order('id', { ascending: true })
+      .range(from, from + PARCELS_PAGE - 1)
+    if (error) throw error
+    data.push(...(page ?? []))
+    if (!page || page.length < PARCELS_PAGE) break
   }
-
-  const { data, error } = await query.order('registered_at', { ascending: false })
-  if (error) throw error
-  return (data ?? []).map((p: any) => ({
+  return data.map((p: any) => ({
     ...p,
     origin_station_name: p.origin_station?.name ?? p.origin_station_name ?? '',
     destination_station_name: p.dest_station?.name ?? p.destination_station_name ?? '',
