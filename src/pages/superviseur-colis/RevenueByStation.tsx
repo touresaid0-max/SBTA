@@ -7,7 +7,6 @@ import jsPDF from 'jspdf'
 import toast from 'react-hot-toast'
 import { useLatestRequest } from '@/hooks/useLatestRequest';
 import { parcelRevenue } from '@/utils/parcelRevenue'
-import { postPrefixOfCode } from '@/services/courrier/parcelCodeGenerator'
 
 function fmtNum(n: number): string {
   return n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ')
@@ -148,7 +147,7 @@ export default function RevenueByStation() {
       const ac = (st?.agency_code ?? '').trim()
       if (who && ac && /^\d{7,12}$/.test(p.parcel_code ?? '') && p.parcel_code.startsWith(ac)) {
         const set = agentCodes.get(`${sid}|${who}`) ?? new Set<string>()
-        set.add(postPrefixOfCode(p.parcel_code, ac)); agentCodes.set(`${sid}|${who}`, set)
+        set.add(p.parcel_code.slice(0, ac.length + 1)); agentCodes.set(`${sid}|${who}`, set)
       }
       const pr = row.postMap.get(key) ?? { key, label: who ? (names.get(who) ?? 'Agent') : 'Agent non renseigné', post: null, n: 0, amount: 0, sms: 0, enregistre: 0, paquet: 0, expedie: 0, arrive: 0, first: null, last: null }
       pr.n++; pr.amount += parcelRevenue(p); pr.sms += Number(p.sms_tracking_fee ?? 0)

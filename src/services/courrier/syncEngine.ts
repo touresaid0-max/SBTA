@@ -507,13 +507,10 @@ async function newCodeFor(record: Record<string, unknown>): Promise<Record<strin
   // The next code of this post, free on the server (11/12/2026: codes per post, no more « H »)
   const stationId = String(record.origin_station_id ?? '');
   const agency = stationId ? await stationAgencyCode(stationId) : '';
-  // Code per destination (21/12/2026): agency code of the arrival station
-  const destId = String(record.destination_station_id ?? '');
-  const destCode = destId ? await stationAgencyCode(destId) : '';
   let code: string | null = null;
   for (let tries = 0; tries < 50; tries++) {
     const owner = (record.registered_by as string | null | undefined) ?? null;
-    const next = agency ? await peekPostParcelCode(stationId, agency, owner, destCode) : null;
+    const next = agency ? await peekPostParcelCode(stationId, agency, owner) : null;
     if (!next) break;
     await usedPostParcelCode(stationId, next, owner);
     const { data, error } = await supabase.from('parcels').select('id').eq('parcel_code', next).maybeSingle();
