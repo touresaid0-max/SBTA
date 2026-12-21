@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Package, Search, RefreshCw, Eye, Printer, Filter, X, ArrowUpDown, ChevronLeft, ChevronRight, CreditCard as Edit2, Trash2, Save, Truck, Calendar, RotateCcw } from 'lucide-react'
+import { Package, Search, RefreshCw, Eye, Printer, Filter, X, ArrowUpDown, ChevronLeft, ChevronRight, CreditCard as Edit2, Trash2, Save, Truck, Calendar, RotateCcw, Building2 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { format } from 'date-fns';
 import { safeFormat } from '@/utils/safeFormat';
@@ -28,6 +28,8 @@ type SortField = 'registered_at' | 'parcel_code' | 'total_amount' | 'status'
 
 // Filtre par date d'enregistrement (09/12/2026)
 type DateFilter = 'all' | 'today' | 'week' | 'month' | 'custom'
+type StationSide = 'both' | 'origin' | 'destination'
+const STATION_SIDE_LABELS: Record<StationSide, string> = { both: 'Départ et arrivée', origin: 'Départ', destination: 'Arrivée' }
 const DATE_LABELS: Record<DateFilter, string> = {
   all: 'Toutes les dates', today: "Aujourd'hui", week: 'Cette semaine', month: 'Ce mois', custom: 'Personnalisé',
 }
@@ -104,6 +106,9 @@ export default function SuperviseurParcelsList() {
   const [dateFilter, setDateFilter] = useState<DateFilter>('all')
   const [dateFrom, setDateFrom]     = useState(() => ymd(new Date()))
   const [dateTo, setDateTo]         = useState(() => ymd(new Date()))
+  // Filtre par gare (21/12/2026) : départ, arrivée ou les deux
+  const [stationFilter, setStationFilter] = useState('')
+  const [stationSide, setStationSide] = useState<StationSide>('both')
   const today = format(new Date(), 'dd/MM/yyyy', { locale: fr })
 
   const [stations, setStations] = useState<Station[]>([])
@@ -174,7 +179,21 @@ export default function SuperviseurParcelsList() {
 
   // Filtre par date d'enregistrement : il s'applique aussi aux compteurs par statut
   const bounds = dateBounds(dateFilter, dateFrom, dateTo)
-  const dated = !bounds ? parcels : parcels.filter(p => {
+  // Gares présentes dans les courriers (au départ ou à l'arrivée), anciennes gares comprises
+  const stationOptions = Array.from(
+    parcels.reduce((m, p) => {
+      if (p.origin_station_id) m.set(p.origin_station_id, p.origin_station_name || '—')
+      if (p.destination_station_id) m.set(p.destination_station_id, p.destination_station_name || '—')
+      return m
+    }, new Map<string, string>()),
+  ).sort((a, b) => a[1].localeCompare(b[1], 'fr'))
+
+  // Filtre par gare : il s'applique aussi aux compteurs par statut, comme la date
+  const byStation = !stationFilter ? parcels : parcels.filter(p =>
+    (stationSide !== 'destination' && p.origin_station_id === stationFilter)
+    || (stationSide !== 'origin' && p.destination_station_id === stationFilter))
+
+  const dated = !bounds ? byStation : byStation.filter(p => {
     const at = p.registered_at ? Date.parse(p.registered_at) : NaN
     if (!Number.isFinite(at)) return false
     const d = ymd(new Date(at))
@@ -219,6 +238,8 @@ export default function SuperviseurParcelsList() {
 
   function handleSearch(v: string) { setSearch(v); setPage(1) }
   function handleStatusFilter(v: ParcelStatus | '') { setStatusFilter(v); setPage(1) }
+  function handleStationFilter(v: string) { setStationFilter(v); setPage(1) }
+  function handleStationSide(v: StationSide) { setStationSide(v); setPage(1) }
 
   async function handlePrint(parcel: Parcel) {
     const agentInfo = await fetchParcelAgentInfo(parcel.origin_station_id, parcel.destination_station_id).catch(() => null)
@@ -473,6 +494,44 @@ export default function SuperviseurParcelsList() {
             </button>
           )}
         </div>
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center gap-1.5 px-3 py-2 rounded-lg border text-xs" style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)', color: 'var(--text-muted)' }}>
+            <Building2 className="w-3.5 h-3.5" />
+            <select
+              value={stationFilter}
+              onChange={e => handleStationFilter(e.target.value)}
+              className="bg-transparent outline-none text-xs max-w-[200px]"
+              style={{ color: 'var(--text-primary)' }}
+              aria-label="Filtrer par gare"
+            >
+              <option value="">Toutes les gares</option>
+              {stationOptions.map(([id, name]) => (
+                <option key={id} value={id}>{name}</option>
+              ))}
+            </select>
+          </div>
+          <div
+            className="flex rounded-lg overflow-hidden border text-xs"
+            style={{ border: '1px solid var(--border)', opacity: stationFilter ? 1 : 0.5 }}
+            title={stationFilter ? undefined : 'Choisissez d\'abord une gare'}
+          >
+            {(Object.keys(STATION_SIDE_LABELS) as StationSide[]).map(k => (
+              <button
+                key={k}
+                type="button"
+                disabled={!stationFilter}
+                onClick={() => handleStationSide(k)}
+                className="px-3 py-2 font-semibold transition-all"
+                style={{
+                  backgroundColor: stationSide === k ? '#0B7439' : 'var(--surface)',
+                  color: stationSide === k ? '#fff' : 'var(--text-secondary)',
+                }}
+              >
+                {STATION_SIDE_LABELS[k]}
+              </button>
+            ))}
+          </div>
+        </div>
         <div className="flex items-center gap-1.5 px-3 py-2 rounded-lg border text-xs" style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)', color: 'var(--text-muted)' }}>
           <Filter className="w-3.5 h-3.5" />
           <select
@@ -490,9 +549,10 @@ export default function SuperviseurParcelsList() {
       </div>
 
       {/* Results count */}
-      {(search || statusFilter || dateFilter !== 'all') && (
+      {(search || statusFilter || dateFilter !== 'all' || stationFilter) && (
         <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
           {filtered.length} résultat{filtered.length !== 1 ? 's' : ''} trouvé{filtered.length !== 1 ? 's' : ''}
+          {stationFilter && ` — ${stationOptions.find(([id]) => id === stationFilter)?.[1] ?? ''} (${stationSide === 'both' ? 'départ et arrivée' : stationSide === 'origin' ? 'au départ' : 'à l\'arrivée'})`}
         </p>
       )}
 
