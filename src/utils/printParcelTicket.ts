@@ -9,7 +9,7 @@ import { setPrintingGuard } from '@/store/authStore'
 import { getPrintCustomization } from '@/services/printCustomization'
 import { printLogoSrc } from '@/services/pos/printLogos'
 import { stationPlace } from '@/utils/stationPlace'
-import { displayParcelCode, displayParcelReference } from '@/utils/parcelCodeDisplay'
+import { displayParcelCode, displayParcelReference, parcelCodeNumber } from '@/utils/parcelCodeDisplay'
 
 async function loadImageDataUrl(url: string): Promise<string> {
   const response = await fetch(url)
@@ -342,7 +342,7 @@ ${copies.map(copyNum => `
   <div class="info-grid">
     <div class="cell">
       <div class="cell-label">CODE</div>
-      <div class="cell-value">${escHtml(displayParcelCode(data.parcel_code))}</div>
+      <div class="cell-value">${escHtml(parcelCodeNumber(data.parcel_code))}</div>
     </div>
     <div class="cell">
       <div class="cell-label">REFERENCE</div>

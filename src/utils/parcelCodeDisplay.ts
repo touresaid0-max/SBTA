@@ -15,6 +15,16 @@ export function displayParcelCode(code: string | null | undefined): string {
   return m ? `${m[1]}${m[2]}` : c
 }
 
+/**
+ * Number of the code alone (« 002 »), for the CODE box of the receipt (21/12/2026): departure and
+ * arrival are already in the reference printed next to it. Older codes: the code shown.
+ */
+export function parcelCodeNumber(code: string | null | undefined): string {
+  const c = String(code ?? '')
+  const m = WITH_POST.exec(c)
+  return m ? m[2] : displayParcelCode(c)
+}
+
 /** Reference « MM/DD-HHMM-code », shown with the code without its post digit. */
 export function displayParcelReference(reference: string | null | undefined): string {
   const r = String(reference ?? '')
