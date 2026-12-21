@@ -7,6 +7,7 @@ import { supabase } from '@/services/supabase'
 import { fetchTrackingEvents } from '@/services/parcel.service'
 import type { Parcel, ParcelTrackingEvent, ParcelStatus } from '@/types/parcel.types'
 import { stationPlace } from '@/utils/stationPlace'
+import { displayParcelCode, displayParcelReference } from '@/utils/parcelCodeDisplay'
 
 const STATUS_CONFIG: Record<ParcelStatus, { label: string; color: string; bg: string; pct: number }> = {
   enregistre:    { label: 'Enregistré',       color: '#0B7439', bg: '#d4edda', pct: 20 },
@@ -139,8 +140,8 @@ export default function TrackParcel() {
               <div className="flex items-center justify-between mb-4">
                 <div>
                   <p className="text-xs font-semibold" style={{ color: '#6B7280' }}>CODE</p>
-                  <p className="text-2xl font-bold font-mono" style={{ color: '#0B7439' }}>{parcel.parcel_code}</p>
-                  <p className="text-xs" style={{ color: '#9CA3AF' }}>Réf : {parcel.reference}</p>
+                  <p className="text-2xl font-bold font-mono" style={{ color: '#0B7439' }}>{displayParcelCode(parcel.parcel_code)}</p>
+                  <p className="text-xs" style={{ color: '#9CA3AF' }}>Réf : {displayParcelReference(parcel.reference)}</p>
                 </div>
                 <span className="px-3 py-1.5 rounded-full text-sm font-semibold" style={{ backgroundColor: sc.bg, color: sc.color }}>
                   {sc.label}

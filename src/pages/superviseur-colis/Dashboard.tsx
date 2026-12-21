@@ -9,6 +9,7 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContaine
 import { fetchParcelKPIs, fetchAllParcels } from '@/services/parcel.service'
 import type { Parcel, ParcelKPIs, ParcelAgencyStat, ParcelStatus } from '@/types/parcel.types'
 import { parcelRevenue } from '@/utils/parcelRevenue'
+import { displayParcelCode } from '@/utils/parcelCodeDisplay'
 
 type Period = 'today' | 'month' | 'quarter' | 'year'
 
@@ -321,7 +322,7 @@ export default function SuperviseurColisDashboard() {
                                     const psc = STATUS_CONFIG[p.status]
                                     return (
                                       <tr key={p.id} className="hover:bg-white transition-colors">
-                                        <td className="px-4 py-2 font-mono font-bold" style={{ color: '#0B7439' }}>{p.parcel_code}</td>
+                                        <td className="px-4 py-2 font-mono font-bold" style={{ color: '#0B7439' }}>{displayParcelCode(p.parcel_code)}</td>
                                         <td className="px-4 py-2" style={{ color: 'var(--text-primary)' }}>{p.sender_name}</td>
                                         <td className="px-4 py-2" style={{ color: 'var(--text-primary)' }}>{p.recipient_name}</td>
                                         <td className="px-4 py-2" style={{ color: 'var(--text-secondary)' }}>{p.destination_station_name}</td>

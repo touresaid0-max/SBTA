@@ -171,6 +171,26 @@ export async function peekPostParcelCode(stationId: string, agencyCode: string, 
   return formatDestinationParcelCode(rec.agency_code, destCode, rec.post_number, (rec.dest_seq?.[destCode] ?? 0) + 1)
 }
 
+/**
+ * Code of this post for this destination with the number of the route (departure → arrival) given
+ * by the server, common to all the posts of the station (21/12/2026): the codes shown (without the
+ * post digit) follow one another with no double. null without the server: the post's own number then.
+ */
+export async function serverRouteParcelCode(stationId: string, agencyCode: string, userId: string | null | undefined, destCode: string): Promise<string | null> {
+  const rec = await readPost(stationId, userId)
+  if (!rec || rec.agency_code !== agencyCode || !isDestinationCode(destCode) || !isDestinationCode(agencyCode)) return null
+  try {
+    // Never below the post's own count: a code made offline and not sent yet is not given again
+    const min = (rec.dest_seq?.[destCode] ?? 0) + 1
+    const { data, error } = await supabase.rpc('next_parcel_route_number', { p_origin: agencyCode, p_dest: destCode, p_min: min })
+    const n = Number(data)
+    if (error || !Number.isInteger(n) || n < 1) return null
+    return formatDestinationParcelCode(rec.agency_code, destCode, rec.post_number, n)
+  } catch {
+    return null
+  }
+}
+
 /** The code was printed on a parcel (or is taken): the numbers of its post go past it. */
 export async function usedPostParcelCode(stationId: string, code: string, userId?: string | null): Promise<void> {
   await db.transaction('rw', db.referentiels, async () => {

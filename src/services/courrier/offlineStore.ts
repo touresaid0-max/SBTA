@@ -4,6 +4,7 @@ import { enqueueInsert, enqueueUpdate, enqueueDelete, enqueueSms, isOnline, getP
 import type { Parcel } from '@/types/parcel.types';
 import { trustedNowIso } from '@/services/offline/deviceClock';
 import { uuidV4 } from '@/utils/uuid';
+import { parcelCodeMatches } from '@/utils/parcelCodeDisplay';
 
 function uuid(): string {
   return uuidV4();
@@ -133,7 +134,13 @@ export async function receiveParcelLocally(
   stationId: string,
   userId: string | null,
 ): Promise<ReceptionResult> {
-  const parcel = await db.parcels.where('parcel_code').equals(parcelCode).first();
+  const parcel = await db.parcels.where('parcel_code').equals(parcelCode).first()
+    // Code typed as shown (7 digits, without the post digit: 21/12/2026): the one parcel of this station
+    ?? await (async () => {
+      const found = (await db.parcels.where('destination_station_id').equals(stationId).toArray())
+        .filter(p => p.status !== 'livre' && parcelCodeMatches(p.parcel_code, parcelCode));
+      return found.length === 1 ? found[0] : undefined;
+    })();
   if (!parcel) {
     return {
       success: false,
