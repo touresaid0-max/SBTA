@@ -8,7 +8,7 @@ import { createParcel, findSavedParcel, fetchParcelAgentInfo, fetchPosOriginPhon
 import { isOnline as courrierIsOnline, setOnline as setCourrierOnline, getPendingCount, enqueueSms, keepAndQueuePhotos, plannedPhotoPaths, flushSyncQueue } from '@/services/courrier/syncEngine'
 import { localInsertParcel, localInsertTrackingEvent, localUpdateParcel } from '@/services/courrier/offlineStore'
 import { getReferentiel } from '@/services/courrier/referentiels'
-import { parcelCodesFor, peekPostParcelCode, usedPostParcelCode, registerParcelPost, stationAgencyCode, isDestinationCode } from '@/services/courrier/parcelCodeGenerator'
+import { parcelCodesFor, peekPostParcelCode, usedPostParcelCode, registerParcelPost, stationAgencyCode, isDestinationCode, serverRouteParcelCode } from '@/services/courrier/parcelCodeGenerator'
 import { useConnection } from '@/services/courrier/ConnectionContext'
 import { usePOSSession } from '@/services/pos/POSSessionContext'
 import { counterDestinationStationIds } from '@/services/courrier/counterDestinations'
@@ -466,6 +466,9 @@ export default function NewParcelForm() {
         await registerParcelPost(myStation.id, user.id)
         code = await peekPostParcelCode(myStation.id, agencyCode, user.id, destCode)
       }
+      // Online: the number of the route, common to the station's posts (21/12/2026), so that the
+      // codes shown (without the post digit) follow one another with no double
+      if (code && courrierIsOnline()) code = (await serverRouteParcelCode(myStation.id, agencyCode, user.id, destCode)) ?? code
 
       /** The parcel on the server, or null when the connection dropped before it got there. */
       const sendParcel = async (code: string | null): Promise<Awaited<ReturnType<typeof createParcel>> | null> => {
@@ -503,7 +506,8 @@ export default function NewParcelForm() {
           // Code of this post already on the server (should not happen): skipped, the next one is tried
           if (code && e?.code === '23505' && /parcel_code|reference/.test(String(e?.message ?? ''))) {
             await usedPostParcelCode(myStation.id, code, user.id)
-            const next = await peekPostParcelCode(myStation.id, agencyCode, user.id, destCode)
+            const next = (courrierIsOnline() ? await serverRouteParcelCode(myStation.id, agencyCode, user.id, destCode) : null)
+              ?? await peekPostParcelCode(myStation.id, agencyCode, user.id, destCode)
             if (!next || next === code) throw err
             code = next
             return await sendParcel(next)

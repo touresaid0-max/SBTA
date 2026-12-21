@@ -24,6 +24,7 @@ import ChangeRequestButton from '@/components/shared/ChangeRequestButton'
 import type { Parcel, ParcelTrackingEvent, ParcelStatus } from '@/types/parcel.types'
 import { usePhotoUrls } from '@/services/courrier/photos'
 import { fetchPendingParcelReprints, reprintAuthorizedParcel, type ParcelReprintAuthorization } from '@/services/parcelReprint.service'
+import { displayParcelCode } from '@/utils/parcelCodeDisplay'
 
 const STATUS_CONFIG: Record<ParcelStatus, { label: string; color: string; bg: string }> = {
   enregistre:    { label: 'Enregistré',    color: '#0B7439', bg: '#d4edda' },
@@ -434,7 +435,7 @@ export default function ParcelDetail() {
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <h1 className="text-base sm:text-xl font-bold font-mono" style={{ color: '#0B7439' }}>
-                {parcel.parcel_code}
+                {displayParcelCode(parcel.parcel_code)}
               </h1>
               <span className="px-2 py-0.5 rounded-full text-xs font-semibold flex-shrink-0" style={{ backgroundColor: sc.bg, color: sc.color }}>
                 {sc.label}
@@ -447,7 +448,7 @@ export default function ParcelDetail() {
           operationType="courrier_sortant"
           operationId={parcel.id}
           operationTable="parcels"
-          operationReference={`Courrier ${parcel.parcel_code}`}
+          operationReference={`Courrier ${displayParcelCode(parcel.parcel_code)}`}
           operationSnapshot={parcel as unknown as Record<string, unknown>}
           stationId={stationId}
           stationName={user.station_name}
@@ -991,7 +992,7 @@ export default function ParcelDetail() {
           >
             <div className="px-5 py-4 flex items-center justify-between" style={{ borderBottom: '1px solid var(--border)' }}>
               <h3 className="font-bold text-base" style={{ color: 'var(--text-primary)' }}>
-                Retrait du courrier {parcel?.parcel_code}
+                Retrait du courrier {displayParcelCode(parcel?.parcel_code)}
               </h3>
               <button onClick={() => setShowDeliveryModal(false)} className="p-1 rounded-lg hover:bg-gray-100">
                 <X className="w-5 h-5" style={{ color: 'var(--text-muted)' }} />

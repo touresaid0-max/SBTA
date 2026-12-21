@@ -1,4 +1,5 @@
 import { supabase } from './supabase'
+import { displayParcelCode } from '@/utils/parcelCodeDisplay'
 
 export type SmsType = 'CREATED' | 'ARRIVED'
 
@@ -72,7 +73,7 @@ export async function sendCourierCreatedSms(parcel: {
 }): Promise<SendResult> {
   const trackUrl = buildTrackingUrl(parcel.parcel_code, parcel.tracking_url)
   const message =
-    `Colis: ${parcel.parcel_code} enregistre; par: ${parcel.recipient_name.toUpperCase()} ` +
+    `Colis: ${displayParcelCode(parcel.parcel_code)} enregistre; par: ${parcel.recipient_name.toUpperCase()} ` +
     `destination ${parcel.recipient_city.toUpperCase()}. ` +
     `Lien suivre courrier : ${trackUrl}`
 

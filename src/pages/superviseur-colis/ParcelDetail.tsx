@@ -15,6 +15,7 @@ import type { Parcel, ParcelTrackingEvent, ParcelStatus } from '@/types/parcel.t
 import { usePhotoUrls } from '@/services/courrier/photos'
 import { confirmDialog, reasonDialog } from '@/components/ui/ConfirmDialog'
 import { fetchPendingParcelReprints, authorizeParcelReprint, revokeParcelReprint, type ParcelReprintAuthorization } from '@/services/parcelReprint.service'
+import { displayParcelCode, displayParcelReference } from '@/utils/parcelCodeDisplay'
 
 const STATUS_CONFIG: Record<ParcelStatus, { label: string; color: string; bg: string }> = {
   enregistre:    { label: 'Enregistré',    color: '#0B7439', bg: '#d4edda' },
@@ -142,7 +143,7 @@ export default function SuperviseurParcelDetail() {
       toast.success('Autorisation annulée')
     } else {
       const reason = await reasonDialog({
-        title: `Autoriser la réimpression du reçu ${parcel.parcel_code}`,
+        title: `Autoriser la réimpression du reçu ${displayParcelCode(parcel.parcel_code)}`,
         message: `La gare ${parcel.origin_station_name} pourra réimprimer ce reçu une seule fois, marqué « DUPLICATA ».`,
         confirmLabel: 'Autoriser',
         danger: false,
@@ -202,7 +203,7 @@ export default function SuperviseurParcelDetail() {
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <h1 className="text-base sm:text-xl font-bold font-mono" style={{ color: '#0B7439' }}>
-                {parcel.parcel_code}
+                {displayParcelCode(parcel.parcel_code)}
               </h1>
               <span
                 className="px-2 py-0.5 rounded-full text-xs font-semibold flex-shrink-0"
@@ -216,7 +217,7 @@ export default function SuperviseurParcelDetail() {
               </span>
             </div>
             <p className="text-xs mt-0.5 truncate" style={{ color: 'var(--text-muted)' }}>
-              Ref. {parcel.reference}
+              Ref. {displayParcelReference(parcel.reference)}
             </p>
           </div>
         </div>

@@ -42,6 +42,7 @@ import { parcelRevenue } from '@/utils/parcelRevenue'
 import { stationPlace } from '@/utils/stationPlace'
 import { registerParcelPost, stationNameOfCode } from '@/services/courrier/parcelCodeGenerator'
 import { fetchPendingParcelReprints, type ParcelReprintAuthorization } from '@/services/parcelReprint.service'
+import { displayParcelCode, parcelCodeIncludes } from '@/utils/parcelCodeDisplay'
 
 // A bordereau group = all parcels sharing the same bus + destination
 interface BordereauGroup {
@@ -439,7 +440,7 @@ export default function AgentColisDashboard() {
     let list = incStatusFilter === 'all' ? incoming : incoming.filter(p => p.status === incStatusFilter)
     const q = pickupCodeSearch.trim().toLowerCase()
     // Also the code printed on the receipt of a parcel renumbered when it reached the server (in its notes)
-    if (q) list = list.filter(p => p.parcel_code.toLowerCase().includes(q) || (p.notes ?? '').toLowerCase().includes(q))
+    if (q) list = list.filter(p => parcelCodeIncludes(p.parcel_code, q) || (p.notes ?? '').toLowerCase().includes(q))
     return list
   }, [incoming, incStatusFilter, pickupCodeSearch])
 
@@ -1282,7 +1283,7 @@ export default function AgentColisDashboard() {
                           border: `1px solid ${STATUS_CONFIG[p.status]?.color ?? '#D1D5DB'}20`,
                         }}
                       >
-                        {p.parcel_code}
+                        {displayParcelCode(p.parcel_code)}
                       </button>
                     ))}
                     {group.parcels.length > 8 && (
@@ -1360,7 +1361,7 @@ export default function AgentColisDashboard() {
                   <div key={parcel.id} className="p-3 sm:p-4 space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-mono font-bold text-sm" style={{ color: '#0B7439' }}>
-                        {parcel.parcel_code}
+                        {displayParcelCode(parcel.parcel_code)}
                       </span>
                       <span className="px-2 py-0.5 rounded-full text-xs font-semibold flex-shrink-0" style={{ backgroundColor: sc.bg, color: sc.color }}>
                         {sc.label}
@@ -1471,7 +1472,7 @@ export default function AgentColisDashboard() {
                     return (
                       <tr key={parcel.id} className="hover:bg-gray-50 transition-colors">
                         <td className="px-4 py-3 font-mono font-bold" style={{ color: '#0B7439' }}>
-                          {parcel.parcel_code}
+                          {displayParcelCode(parcel.parcel_code)}
                         </td>
                         <td className="px-4 py-3 font-medium" style={{ color: 'var(--text-primary)' }}>
                           {tab === 'sortants' ? parcel.recipient_name : parcel.sender_name}
@@ -1605,7 +1606,7 @@ export default function AgentColisDashboard() {
           >
             <div className="px-5 py-4 flex items-center justify-between" style={{ borderBottom: '1px solid var(--border)' }}>
               <h3 className="font-bold text-base" style={{ color: 'var(--text-primary)' }}>
-                Retrait du courrier {deliveryTarget?.parcel_code ?? earlyCode}
+                Retrait du courrier {displayParcelCode(deliveryTarget?.parcel_code ?? earlyCode)}
               </h3>
               <button onClick={closeDelivery} className="p-1 rounded-lg hover:bg-gray-100">
                 <X className="w-5 h-5" style={{ color: 'var(--text-muted)' }} />
@@ -1816,7 +1817,7 @@ export default function AgentColisDashboard() {
                             className="px-1.5 py-0.5 rounded text-xs font-mono"
                             style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-secondary)', border: '1px solid var(--border)' }}
                           >
-                            {p.parcel_code}
+                            {displayParcelCode(p.parcel_code)}
                           </span>
                         ))}
                         {group.parcels.length > 6 && (

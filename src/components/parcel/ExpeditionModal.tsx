@@ -3,6 +3,7 @@ import { Bus, User, X, Search, Send, Loader2, CheckSquare, Square } from 'lucide
 import { supabase } from '@/services/supabase'
 import { getReferentiel } from '@/services/courrier/referentiels'
 import { isOnline as courrierIsOnline } from '@/services/courrier/syncEngine'
+import { displayParcelCode } from '@/utils/parcelCodeDisplay'
 
 export interface ExpeditionBus { id: string; registration_number: string; brand: string | null }
 export interface ExpeditionDriver { id: string; full_name: string }
@@ -183,7 +184,7 @@ export default function ExpeditionModal({ dest, count, parcels, onClose, onConfi
                           <td className="px-3 py-2">
                             {on ? <CheckSquare className="w-4 h-4" style={{ color: '#0B7439' }} /> : <Square className="w-4 h-4" style={{ color: 'var(--text-muted)' }} />}
                           </td>
-                          <td className="px-3 py-2 font-mono font-bold" style={{ color: '#0B7439' }}>{p.code}</td>
+                          <td className="px-3 py-2 font-mono font-bold" style={{ color: '#0B7439' }}>{displayParcelCode(p.code)}</td>
                           <td className="px-3 py-2 whitespace-nowrap" style={{ color: 'var(--text-secondary)' }}>{p.date}</td>
                           <td className="px-3 py-2" style={{ color: 'var(--text-primary)' }}>{p.recipient ?? ''}</td>
                           <td className="px-3 py-2 text-right whitespace-nowrap" style={{ color: 'var(--text-primary)' }}>
