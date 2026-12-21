@@ -6,7 +6,6 @@ import { useConnection } from '@/services/courrier/ConnectionContext';
 import { useCourrierUser } from '@/services/courrier/useCourrierUser';
 import { AbandonOperation } from '@/components/shared/AbandonOperation';
 import { byQueueOrder } from '@/services/offline/queueRules';
-import { displayParcelCode } from '@/utils/parcelCodeDisplay'
 
 interface CourrierSyncQueueModalProps {
   open: boolean;
@@ -47,10 +46,10 @@ function describePayload(item: SyncQueueItem): string {
     return 'Photo du courrier (envoi vers l\'espace privé)';
   }
   if (item.entity === 'early_withdrawal') {
-    return `Retrait du courrier ${displayParcelCode(p.parcel_code as string | undefined)} (avant son arrivée sur le serveur)`;
+    return `Retrait du courrier ${p.parcel_code ?? ''} (avant son arrivée sur le serveur)`;
   }
   if (item.entity === 'sms') {
-    return p.kind === 'arrived' ? 'SMS « courrier arrivé »' : `SMS « courrier enregistré » — ${displayParcelCode(p.parcel_code as string | undefined)}`;
+    return p.kind === 'arrived' ? 'SMS « courrier arrivé »' : `SMS « courrier enregistré » — ${p.parcel_code ?? ''}`;
   }
   return `${ENTITY_LABELS[item.entity] ?? item.entity} — ${OP_LABELS[item.op] ?? item.op}`;
 }

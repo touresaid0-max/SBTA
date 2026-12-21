@@ -4,7 +4,6 @@ import type { BordereauRecettesData, BordereauDepartData } from '@/types/counter
 import type { BordereauCourrierData } from '@/utils/printBordereau';
 import { trustedNowIso } from '@/services/offline/deviceClock';
 import { formatPhoneCI } from '@/utils/phoneCI';
-import { displayParcelCode } from '@/utils/parcelCodeDisplay';
 
 export interface PrintTicketData {
   ticket: TicketRecord;
@@ -1042,7 +1041,7 @@ export function buildBordereauCourrierESCPOS(data: BordereauCourrierData, settin
   parts.push(...separator());
 
   for (const p of data.parcels) {
-    const code = truncate(displayParcelCode(p.parcel_code || ''), C_CODE);
+    const code = truncate(p.parcel_code || '', C_CODE);
     const nat = truncate((COURRIER_NATURE_LABELS[p.nature] ?? 'AUTRE').toUpperCase(), C_NAT);
     const des = truncate((p.content_description || '').toUpperCase(), C_DES);
     parts.push(...line(`${padR(code, C_CODE)}${padR(nat, C_NAT)}${padR(des, C_DES)}`));

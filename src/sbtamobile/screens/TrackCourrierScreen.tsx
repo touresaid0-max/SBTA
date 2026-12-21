@@ -8,7 +8,6 @@ import { SBTA } from '../theme';
 import { TopBar, Card, BottomNav } from '../components';
 import { fetchParcelByCode } from '../../services/parcel.service';
 import type { Parcel, ParcelStatus } from '../../types/parcel.types';
-import { displayParcelCode, displayParcelReference } from '@/utils/parcelCodeDisplay'
 
 const STEPS: { status: ParcelStatus; label: string; icon: typeof Package }[] = [
   { status: 'enregistre', label: 'Enregistré', icon: Package },
@@ -115,9 +114,9 @@ export default function TrackCourrierScreen() {
               <p className="text-xs font-semibold uppercase tracking-wide" style={{ color: SBTA.gray400 }}>
                 Numéro du courrier
               </p>
-              <p className="text-2xl font-extrabold" style={{ color: SBTA.green }}>{displayParcelCode(parcel.parcel_code)}</p>
+              <p className="text-2xl font-extrabold" style={{ color: SBTA.green }}>{parcel.parcel_code}</p>
               {parcel.reference && parcel.reference !== parcel.parcel_code && (
-                <p className="text-xs" style={{ color: SBTA.gray400 }}>Réf : {displayParcelReference(parcel.reference)}</p>
+                <p className="text-xs" style={{ color: SBTA.gray400 }}>Réf : {parcel.reference}</p>
               )}
 
               <div className="mt-4 space-y-3 border-t pt-4" style={{ borderColor: SBTA.gray100 }}>

@@ -11,7 +11,6 @@ import { supabase } from '@/services/supabase'
 import type { Parcel, ParcelStatus } from '@/types/parcel.types'
 import { confirmDialog, reasonDialog } from '@/components/ui/ConfirmDialog';
 import { fetchPendingParcelReprints, authorizeParcelReprint, revokeParcelReprint, type ParcelReprintAuthorization } from '@/services/parcelReprint.service';
-import { displayParcelCode, displayParcelReference, parcelCodeIncludes } from '@/utils/parcelCodeDisplay'
 
 const STATUS_CONFIG: Record<ParcelStatus, { label: string; color: string; bg: string }> = {
   enregistre:    { label: 'Enregistré',    color: '#0B7439', bg: '#d4edda' },
@@ -205,8 +204,8 @@ export default function SuperviseurParcelsList() {
   const filtered = dated.filter(p => {
     const q = search.toLowerCase()
     const matchSearch = !q
-      || parcelCodeIncludes(p.parcel_code, q)
-      || p.reference.toLowerCase().includes(q) || displayParcelReference(p.reference).toLowerCase().includes(q)
+      || p.parcel_code.toLowerCase().includes(q)
+      || p.reference.toLowerCase().includes(q)
       || p.sender_name.toLowerCase().includes(q)
       || p.recipient_name.toLowerCase().includes(q)
       || p.recipient_city.toLowerCase().includes(q)
@@ -320,13 +319,13 @@ export default function SuperviseurParcelsList() {
   async function handleReprintAuthorization(parcel: Parcel) {
     const pending = reprints.get(parcel.id)
     if (pending) {
-      if (!await confirmDialog(`La gare ${parcel.origin_station_name} peut déjà réimprimer le reçu ${displayParcelCode(parcel.parcel_code)} (motif : ${pending.reason}).\n\nAnnuler cette autorisation ?`)) return
+      if (!await confirmDialog(`La gare ${parcel.origin_station_name} peut déjà réimprimer le reçu ${parcel.parcel_code} (motif : ${pending.reason}).\n\nAnnuler cette autorisation ?`)) return
       const res = await revokeParcelReprint(pending.id)
       if (!res.success) { toast.error(res.error ?? 'Annulation impossible'); return }
       toast.success('Autorisation annulée')
     } else {
       const reason = await reasonDialog({
-        title: `Autoriser la réimpression du reçu ${displayParcelCode(parcel.parcel_code)}`,
+        title: `Autoriser la réimpression du reçu ${parcel.parcel_code}`,
         message: `La gare ${parcel.origin_station_name} pourra réimprimer ce reçu une seule fois, marqué « DUPLICATA ».`,
         confirmLabel: 'Autoriser',
         danger: false,
@@ -342,7 +341,7 @@ export default function SuperviseurParcelsList() {
   }
 
   async function handleDelete(parcel: Parcel) {
-    if (!await confirmDialog(`Supprimer le courrier ${displayParcelCode(parcel.parcel_code)} ? Cette action est irréversible.`)) return
+    if (!await confirmDialog(`Supprimer le courrier ${parcel.parcel_code} ? Cette action est irréversible.`)) return
     try {
       await deleteParcel(parcel.id)
       toast.success('Courrier supprimé')
@@ -578,7 +577,7 @@ export default function SuperviseurParcelsList() {
                   <div key={parcel.id} className="p-3 sm:p-4 space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-mono font-bold text-sm" style={{ color: '#0B7439' }}>
-                        {displayParcelCode(parcel.parcel_code)}
+                        {parcel.parcel_code}
                       </span>
                       <span className="px-2 py-0.5 rounded-full text-xs font-semibold flex-shrink-0" style={{ backgroundColor: sc.bg, color: sc.color }}>
                         {sc.label}
@@ -681,7 +680,7 @@ export default function SuperviseurParcelsList() {
                     return (
                       <tr key={parcel.id} className="hover:bg-gray-50 transition-colors">
                         <td className="px-4 py-3 font-mono font-bold text-sm" style={{ color: '#0B7439' }}>
-                          {displayParcelCode(parcel.parcel_code)}
+                          {parcel.parcel_code}
                         </td>
                         <td className="px-4 py-3" style={{ color: 'var(--text-primary)' }}>
                           <p className="font-medium text-sm">{parcel.sender_name}</p>
@@ -825,7 +824,7 @@ export default function SuperviseurParcelsList() {
           >
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-bold" style={{ color: 'var(--text-primary)' }}>
-                Modifier le courrier {displayParcelCode(editParcel.parcel_code)}
+                Modifier le courrier {editParcel.parcel_code}
               </h2>
               <button onClick={closeEdit} className="p-1.5 rounded-lg hover:bg-gray-100">
                 <X className="w-5 h-5" style={{ color: 'var(--text-muted)' }} />

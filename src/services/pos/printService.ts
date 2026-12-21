@@ -8,7 +8,6 @@ import type { BordereauDepartData } from '@/types/counter.types';
 import type { BordereauCourrierData } from '@/utils/printBordereau';
 import { printLogoSrc, withPrintLogos } from './printLogos';
 import { trustedNow, trustedNowIso } from '@/services/offline/deviceClock';
-import { displayParcelCode } from '@/utils/parcelCodeDisplay';
 
 export type { PrintTicketData, PrintBagageData, PrintRecettesData, PrintBordereauDepartData, PrintRamassageReportData };
 
@@ -1622,7 +1621,7 @@ export async function printBordereauCourrierThermal(data: BordereauCourrierData)
   const headerRow = `<tr><th>CODE</th><th>NATURE</th><th>DESIGNATION</th></tr>`;
   const dataRows = data.parcels.map(p => {
     const nat = ({autre:'AUTRE',electronique:'ELEC.',vetement:'VET.',document:'DOC.',alimentaire:'ALIM.',medicament:'MEDIC.',electromenager:'ELECTR',fragile:'FRAGILE'} as Record<string,string>)[p.nature] ?? 'AUTRE';
-    return `<tr><td>${up(displayParcelCode(p.parcel_code))}</td><td>${nat}</td><td>${up(p.content_description)}</td></tr>`;
+    return `<tr><td>${up(p.parcel_code)}</td><td>${nat}</td><td>${up(p.content_description)}</td></tr>`;
   }).join('');
 
   const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Bordereau Courrier</title><style>

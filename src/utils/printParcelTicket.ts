@@ -9,7 +9,6 @@ import { setPrintingGuard } from '@/store/authStore'
 import { getPrintCustomization } from '@/services/printCustomization'
 import { printLogoSrc } from '@/services/pos/printLogos'
 import { stationPlace } from '@/utils/stationPlace'
-import { displayParcelCode, displayParcelReference } from '@/utils/parcelCodeDisplay'
 
 async function loadImageDataUrl(url: string): Promise<string> {
   const response = await fetch(url)
@@ -93,7 +92,7 @@ export async function printParcelTicket(data: ParcelReceiptData, copyType: 'clie
 <html>
 <head>
 <meta charset="utf-8">
-<title>Recu ${escHtml(displayParcelCode(data.parcel_code))}</title>
+<title>Recu ${escHtml(data.parcel_code)}</title>
 <style>
   @page {
     size: 80mm auto;
@@ -342,11 +341,11 @@ ${copies.map(copyNum => `
   <div class="info-grid">
     <div class="cell">
       <div class="cell-label">CODE</div>
-      <div class="cell-value">${escHtml(displayParcelCode(data.parcel_code))}</div>
+      <div class="cell-value">${escHtml(data.parcel_code)}</div>
     </div>
     <div class="cell">
       <div class="cell-label">REFERENCE</div>
-      <div class="cell-value ref">${escHtml(displayParcelReference(data.reference))}</div>
+      <div class="cell-value ref">${escHtml(data.reference)}</div>
     </div>
   </div>
 
@@ -385,7 +384,7 @@ ${copies.map(copyNum => `
   <div class="qr-section">
     <img src="${qrDataUrl}" width="100" height="100" alt="QR" style="display:block;margin:0 auto 1mm auto;">
     <div class="qr-label">Scannez pour confirmer la reception</div>
-    <div class="qr-code-text">${escHtml(displayParcelCode(data.parcel_code))}</div>
+    <div class="qr-code-text">${escHtml(data.parcel_code)}</div>
   </div>` : ''}
 
   <div class="footer">
