@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { ArrowLeft, User, MapPin, Package, DollarSign, FileText, CheckCircle2, AlertTriangle, Printer } from 'lucide-react'
 import toast from 'react-hot-toast'
@@ -75,6 +75,8 @@ export default function NewParcelForm() {
   const [allowedStationIds, setAllowedStationIds] = useState<Set<string> | null>(null)
   const [noLinesAssigned, setNoLinesAssigned] = useState(false)
   const [loading, setLoading] = useState(false)
+  // Set at once on the first click (a state update only shows at the next render)
+  const submittingRef = useRef(false)
   // Phone errors shown at once after a submit attempt, otherwise when the field is left
   const [showPhoneErrors, setShowPhoneErrors] = useState(false)
   // Photos of the parcel (audit m3): reduced on the device, sent by the queue after the parcel
@@ -395,8 +397,24 @@ export default function NewParcelForm() {
     }
   }
 
+  // One parcel per click (21/12/2026): the checks before the saving (agency code, post number,
+  // connection) take up to 10 s on a slow network, and the button stayed active meanwhile. The
+  // agents clicked again, each click saved one more parcel with its own code, and only the last one
+  // was printed: up to 4 parcels for one paid. Locked from the first click until the end.
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
+    if (submittingRef.current || printModal) return
+    submittingRef.current = true
+    setLoading(true)
+    try {
+      await submitParcel()
+    } finally {
+      submittingRef.current = false
+      setLoading(false)
+    }
+  }
+
+  async function submitParcel() {
     if (!myStation) { toast.error('Aucune gare associée à votre compte'); return }
     const texts = cleanedTexts()
     if (!texts.sender_name || !texts.recipient_name || !form.recipient_phone || !form.destination_station_id || !texts.content_description) {
@@ -431,7 +449,6 @@ export default function NewParcelForm() {
     const parcelId = uuidV4()
     const photoPaths = await plannedPhotoPaths(parcelId, photos.map(p => p.id))
 
-    setLoading(true)
     try {
       // Every parcel takes the next code of this post (11/12/2026: no more code « H »): sent with
       // it to the server, or saved on the device with it when the server does not answer. A post
