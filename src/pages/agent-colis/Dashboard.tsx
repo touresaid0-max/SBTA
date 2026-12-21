@@ -41,6 +41,7 @@ import { trustedNow, trustedNowIso } from '@/services/offline/deviceClock'
 import { parcelRevenue } from '@/utils/parcelRevenue'
 import { stationPlace } from '@/utils/stationPlace'
 import { registerParcelPost, stationNameOfCode } from '@/services/courrier/parcelCodeGenerator'
+import { fetchPendingParcelReprints, type ParcelReprintAuthorization } from '@/services/parcelReprint.service'
 
 // A bordereau group = all parcels sharing the same bus + destination
 interface BordereauGroup {
@@ -178,6 +179,13 @@ export default function AgentColisDashboard() {
   const [deliveryCni, setDeliveryCni] = useState('')
 
   const stationId    = user?.station_id    ?? null
+
+  // Receipts the courier supervisor authorized to reprint (21/12/2026): « Réimprimer » on the row
+  const [reprints, setReprints] = useState<Map<string, ParcelReprintAuthorization>>(new Map())
+  useEffect(() => {
+    if (!stationId || !courrierIsOnline()) return
+    fetchPendingParcelReprints({ stationId }).then(setReprints)
+  }, [stationId, outgoing])
   const stationName  = user?.station_name  ?? ''
   const stationPhone = user?.station_phone ?? ''
 
@@ -1382,6 +1390,17 @@ export default function AgentColisDashboard() {
                         <Eye className="w-3.5 h-3.5" />
                         Voir
                       </button>
+                      {tab === 'sortants' && reprints.has(parcel.id) && (
+                        <button
+                          onClick={() => navigate(`${basePath}/parcels/${parcel.id}`)}
+                          className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold"
+                          style={{ backgroundColor: '#D97706', color: '#fff' }}
+                          title="Réimpression du reçu autorisée par le superviseur"
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                          Réimprimer
+                        </button>
+                      )}
 
                       {/* No « Marquer Expédié » on a row (11/12/2026): shipping is done from « Par destination » → « Tout expédier », with the bus and the driver */}
                       {perm.allowed && perm.nextStatus !== 'expedie' ? (
@@ -1476,6 +1495,17 @@ export default function AgentColisDashboard() {
                             >
                               <Eye className="w-4 h-4" style={{ color: 'var(--text-muted)' }} />
                             </button>
+                            {tab === 'sortants' && reprints.has(parcel.id) && (
+                              <button
+                                onClick={() => navigate(`${basePath}/parcels/${parcel.id}`)}
+                                className="flex items-center gap-1 px-2 py-1 rounded text-xs font-semibold"
+                                style={{ backgroundColor: '#D97706', color: '#fff' }}
+                                title="Réimpression du reçu autorisée par le superviseur"
+                              >
+                                <Printer className="w-3.5 h-3.5" />
+                                Réimprimer
+                              </button>
+                            )}
 
                             {perm.allowed && perm.nextStatus !== 'expedie' ? (
                               <button

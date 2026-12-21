@@ -298,6 +298,7 @@ export async function printParcelTicket(data: ParcelReceiptData, copyType: 'clie
     padding-top: 2mm;
     margin-top: 2mm;
   }
+  .duplicata { text-align: center; font-size: 14px; font-weight: 900; letter-spacing: 1px; border: 2px solid #000; padding: 1mm 0; margin: 1mm 0; }
   .copy-label {
     text-align: center;
     font-size: 8px;
@@ -314,6 +315,7 @@ export async function printParcelTicket(data: ParcelReceiptData, copyType: 'clie
 ${copies.map(copyNum => `
   <div class="ticket-copy">
   <div class="copy-label">${copyNum === 1 ? 'EXEMPLAIRE CLIENT' : 'EXEMPLAIRE AGENCE'}</div>
+  ${data.duplicate ? '<div class="duplicata">*** DUPLICATA ***</div>' : ''}
   <div class="header">
     <div class="logo-container">
       <img class="logo-img" id="logo-img-${copyNum}" src="${logoUrl}" alt="SBTA">

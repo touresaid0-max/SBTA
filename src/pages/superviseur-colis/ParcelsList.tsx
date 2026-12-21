@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Package, Search, RefreshCw, Eye, Printer, Filter, X, ArrowUpDown, ChevronLeft, ChevronRight, CreditCard as Edit2, Trash2, Save, Truck, Calendar } from 'lucide-react'
+import { Package, Search, RefreshCw, Eye, Printer, Filter, X, ArrowUpDown, ChevronLeft, ChevronRight, CreditCard as Edit2, Trash2, Save, Truck, Calendar, RotateCcw } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { format } from 'date-fns';
 import { safeFormat } from '@/utils/safeFormat';
@@ -9,7 +9,8 @@ import { fetchAllParcels, fetchParcelAgentInfo, updateParcelFields, deleteParcel
 import { buildReceiptData, printParcelTicket } from '@/utils/printParcelTicket'
 import { supabase } from '@/services/supabase'
 import type { Parcel, ParcelStatus } from '@/types/parcel.types'
-import { confirmDialog } from '@/components/ui/ConfirmDialog';
+import { confirmDialog, reasonDialog } from '@/components/ui/ConfirmDialog';
+import { fetchPendingParcelReprints, authorizeParcelReprint, revokeParcelReprint, type ParcelReprintAuthorization } from '@/services/parcelReprint.service';
 
 const STATUS_CONFIG: Record<ParcelStatus, { label: string; color: string; bg: string }> = {
   enregistre:    { label: 'Enregistré',    color: '#0B7439', bg: '#d4edda' },
@@ -109,6 +110,8 @@ export default function SuperviseurParcelsList() {
   const [drivers, setDrivers] = useState<DriverOption[]>([])
   const [buses, setBuses] = useState<BusOption[]>([])
   const [editParcel, setEditParcel] = useState<Parcel | null>(null)
+  // Receipt reprints authorized and not used yet by the station (21/12/2026)
+  const [reprints, setReprints] = useState<Map<string, ParcelReprintAuthorization>>(new Map())
   const [editForm, setEditForm] = useState<EditForm | null>(null)
   const [saving, setSaving] = useState(false)
   const [driverSearch, setDriverSearch] = useState('')
@@ -121,8 +124,9 @@ export default function SuperviseurParcelsList() {
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      const all = await fetchAllParcels()
+      const [all, pending] = await Promise.all([fetchAllParcels(), fetchPendingParcelReprints()])
       setParcels(all)
+      setReprints(pending)
     } catch {
       toast.error('Erreur chargement courriers')
     } finally {
@@ -288,6 +292,31 @@ export default function SuperviseurParcelsList() {
     } finally {
       setSaving(false)
     }
+  }
+
+  /** Authorizes the departure station to reprint the receipt once (DUPLICATA), or cancels it. */
+  async function handleReprintAuthorization(parcel: Parcel) {
+    const pending = reprints.get(parcel.id)
+    if (pending) {
+      if (!await confirmDialog(`La gare ${parcel.origin_station_name} peut déjà réimprimer le reçu ${parcel.parcel_code} (motif : ${pending.reason}).\n\nAnnuler cette autorisation ?`)) return
+      const res = await revokeParcelReprint(pending.id)
+      if (!res.success) { toast.error(res.error ?? 'Annulation impossible'); return }
+      toast.success('Autorisation annulée')
+    } else {
+      const reason = await reasonDialog({
+        title: `Autoriser la réimpression du reçu ${parcel.parcel_code}`,
+        message: `La gare ${parcel.origin_station_name} pourra réimprimer ce reçu une seule fois, marqué « DUPLICATA ».`,
+        confirmLabel: 'Autoriser',
+        danger: false,
+        reasonMinLength: 3,
+        reasonLabel: 'Motif (reçu illisible, imprimante en panne, reçu perdu…)',
+      })
+      if (!reason) return
+      const res = await authorizeParcelReprint(parcel.id, reason)
+      if (!res.success) { toast.error(res.error ?? 'Autorisation impossible'); return }
+      toast.success(res.already_pending ? 'Réimpression déjà autorisée' : `Réimpression autorisée : la gare ${parcel.origin_station_name} peut réimprimer le reçu`)
+    }
+    setReprints(await fetchPendingParcelReprints())
   }
 
   async function handleDelete(parcel: Parcel) {
@@ -537,6 +566,15 @@ export default function SuperviseurParcelsList() {
                       >
                         <Printer className="w-3.5 h-3.5" />
                       </button>
+                      <button
+                        onClick={() => handleReprintAuthorization(parcel)}
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium"
+                        style={{ borderColor: reprints.has(parcel.id) ? '#D97706' : 'var(--border)', color: reprints.has(parcel.id) ? '#D97706' : '#7C3AED', backgroundColor: reprints.has(parcel.id) ? '#FEF3C7' : undefined }}
+                        title={reprints.has(parcel.id) ? 'Réimpression autorisée, pas encore faite (toucher pour annuler)' : 'Autoriser la gare à réimprimer le reçu'}
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        {reprints.has(parcel.id) ? 'Autorisée' : 'Réimpr.'}
+                      </button>
                     </div>
                   </div>
                 )
@@ -644,6 +682,14 @@ export default function SuperviseurParcelsList() {
                               title="Imprimer ticket"
                             >
                               <Printer className="w-4 h-4" style={{ color: 'var(--text-muted)' }} />
+                            </button>
+                            <button
+                              onClick={() => handleReprintAuthorization(parcel)}
+                              className="p-1.5 rounded transition-colors"
+                              style={reprints.has(parcel.id) ? { backgroundColor: '#FEF3C7' } : undefined}
+                              title={reprints.has(parcel.id) ? 'Réimpression autorisée, pas encore faite par la gare (cliquer pour annuler)' : 'Autoriser la gare à réimprimer le reçu'}
+                            >
+                              <RotateCcw className="w-4 h-4" style={{ color: reprints.has(parcel.id) ? '#D97706' : '#7C3AED' }} />
                             </button>
                             <button
                               onClick={() => handleDelete(parcel)}

@@ -98,6 +98,8 @@ export interface ParcelReceiptData {
   supervisor_phone: string | null
   // QR code toggle — when false, QR section is omitted from printed ticket
   courier_qr_enabled: boolean
+  /** Reprint authorized by the courier supervisor: printed « *** DUPLICATA *** » */
+  duplicate?: boolean
 }
 
 export interface ParcelAgencyStat {
