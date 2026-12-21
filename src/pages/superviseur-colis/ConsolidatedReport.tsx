@@ -6,6 +6,7 @@ import jsPDF from 'jspdf'
 import toast from 'react-hot-toast'
 import { useLatestRequest } from '@/hooks/useLatestRequest';
 import { parcelRevenue } from '@/utils/parcelRevenue'
+import { postPrefixOfCode } from '@/services/courrier/parcelCodeGenerator'
 
 const SMS_UNIT_COST = 100
 
@@ -198,7 +199,7 @@ export default function ConsolidatedReport() {
       const code = String(p.parcel_code ?? '')
       if (who && ac && /^\d{7,12}$/.test(code) && code.startsWith(ac)) {
         const set = agentCodes.get(`${sid}|${who}`) ?? new Set<string>()
-        set.add(code.slice(0, ac.length + 1)); agentCodes.set(`${sid}|${who}`, set)
+        set.add(postPrefixOfCode(code, ac)); agentCodes.set(`${sid}|${who}`, set)
       }
     }
 

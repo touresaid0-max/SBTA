@@ -8,7 +8,7 @@ import { createParcel, findSavedParcel, fetchParcelAgentInfo, fetchPosOriginPhon
 import { isOnline as courrierIsOnline, setOnline as setCourrierOnline, getPendingCount, enqueueSms, keepAndQueuePhotos, plannedPhotoPaths, flushSyncQueue } from '@/services/courrier/syncEngine'
 import { localInsertParcel, localInsertTrackingEvent, localUpdateParcel } from '@/services/courrier/offlineStore'
 import { getReferentiel } from '@/services/courrier/referentiels'
-import { parcelCodesFor, peekPostParcelCode, usedPostParcelCode, registerParcelPost, stationAgencyCode } from '@/services/courrier/parcelCodeGenerator'
+import { parcelCodesFor, peekPostParcelCode, usedPostParcelCode, registerParcelPost, stationAgencyCode, isDestinationCode } from '@/services/courrier/parcelCodeGenerator'
 import { useConnection } from '@/services/courrier/ConnectionContext'
 import { usePOSSession } from '@/services/pos/POSSessionContext'
 import { counterDestinationStationIds } from '@/services/courrier/counterDestinations'
@@ -441,6 +441,13 @@ export default function NewParcelForm() {
       toast.error(`Code agence non défini pour la gare ${myStation.name} : demandez à l'administrateur de le saisir (Gares), puis enregistrez le courrier.`, { duration: 8000 })
       return
     }
+    // Code per destination (21/12/2026): the agency code of the arrival station comes after it
+    const destCode = await sendingAgencyCode(form.destination_station_id)
+    if (!isDestinationCode(destCode)) {
+      const destName = stations.find(s => s.id === form.destination_station_id)?.name ?? 'd\'arrivée'
+      toast.error(`Code agence (2 chiffres) non défini pour la gare ${destName} : demandez à l'administrateur de le saisir (Gares), puis enregistrez le courrier.`, { duration: 8000 })
+      return
+    }
 
     const fullRecipientPhone = toStoredPhoneCI(form.recipient_phone)
     const fullSenderPhone = toStoredPhoneCI(form.sender_phone)
@@ -454,10 +461,10 @@ export default function NewParcelForm() {
       // it to the server, or saved on the device with it when the server does not answer. A post
       // with no number yet gets one first (needs the server once); if that fails while online,
       // the server gives its own next number as before.
-      let code = await peekPostParcelCode(myStation.id, agencyCode, user.id)
+      let code = await peekPostParcelCode(myStation.id, agencyCode, user.id, destCode)
       if (!code && (courrierIsOnline() || await serverReachable())) {
         await registerParcelPost(myStation.id, user.id)
-        code = await peekPostParcelCode(myStation.id, agencyCode, user.id)
+        code = await peekPostParcelCode(myStation.id, agencyCode, user.id, destCode)
       }
 
       /** The parcel on the server, or null when the connection dropped before it got there. */
@@ -496,7 +503,7 @@ export default function NewParcelForm() {
           // Code of this post already on the server (should not happen): skipped, the next one is tried
           if (code && e?.code === '23505' && /parcel_code|reference/.test(String(e?.message ?? ''))) {
             await usedPostParcelCode(myStation.id, code, user.id)
-            const next = await peekPostParcelCode(myStation.id, agencyCode, user.id)
+            const next = await peekPostParcelCode(myStation.id, agencyCode, user.id, destCode)
             if (!next || next === code) throw err
             code = next
             return await sendParcel(next)
