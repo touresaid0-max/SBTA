@@ -34,8 +34,48 @@ interface ParcelPostRecord {
   post_id: string
   agency_code: string
   post_number: number
-  /** Last number used by this post */
+  /** Last number used by this post (codes before 21/12/2026: all destinations together) */
   last_seq: number
+  /** Last number used by this post for each destination (agency code of the arrival station) */
+  dest_seq?: Record<string, number>
+}
+
+// ── Codes per destination (21/12/2026) ──
+// Since 11/12 the number followed for all destinations together (Koumassi: 1710006 Bondoukou,
+// 1710007 Abengourou, 1710008 Divo): the arrival station could no longer see that a parcel was
+// missing. The code is now:
+//   agency code of the departure + agency code of the arrival (2 digits) + post number (1 digit)
+//   + number that follows for this destination (3 digits at least)
+//   e.g. Koumassi (17) → Abengourou (27), post 1: 17271001, 17271002…
+// 8 digits at least, the older codes 7: they never meet. Made by the post itself, online or not.
+
+/** Agency code of an arrival station usable in a code: exactly 2 digits. */
+export function isDestinationCode(code: string): boolean {
+  return /^\d{2}$/.test(code)
+}
+
+/** Code: departure agency code + arrival agency code + post number + number (3 digits at least). */
+export function formatDestinationParcelCode(agencyCode: string, destCode: string, postNumber: number, seq: number): string {
+  return `${agencyCode}${destCode}${postNumber}${pad(seq, 3)}`
+}
+
+/** Destination code and number of a code of this post in the form of 21/12/2026, or null. */
+function readDestinationCode(code: string, agencyCode: string, postNumber: number): { dest: string; seq: number } | null {
+  const la = agencyCode.length
+  if (!code.startsWith(agencyCode) || code.length < la + 6 || code[la + 2] !== String(postNumber)) return null
+  const dest = code.slice(la, la + 2)
+  const seq = Number(code.slice(la + 3))
+  return isDestinationCode(dest) && Number.isInteger(seq) ? { dest, seq } : null
+}
+
+/**
+ * Prefix « agency code + post number » of a code (codes per agent in the reports): the post
+ * digit comes after the destination code in the codes of 21/12/2026.
+ */
+export function postPrefixOfCode(code: string, agencyCode: string): string {
+  const la = agencyCode.length
+  if (code.length >= la + 6 && isDestinationCode(code.slice(la, la + 2))) return `${agencyCode}${code[la + 2]}`
+  return code.slice(0, la + 1)
 }
 
 // The post of the PC (« auto ») per station, and since 11/12/2026 the post of each agent who has a
@@ -81,15 +121,26 @@ export function registerParcelPost(stationId: string, userId?: string | null): P
       if (!row?.post_id) return known
       // The agent's own post (courier code set in Admin › Gares), else the PC's (« auto »)
       const owner = row.is_agent && userId ? userId : null
+      // Last number of each destination already on the server (server without the function: none)
+      const serverDest: Record<string, number> = {}
+      try {
+        const { data: seqs } = await supabase.rpc('parcel_post_destination_sequences', { p_post_id: row.post_id })
+        for (const s of (seqs ?? []) as { dest_code: string; last_seq: number }[]) {
+          if (isDestinationCode(s.dest_code)) serverDest[s.dest_code] = Number(s.last_seq) || 0
+        }
+      } catch { /* the device's count */ }
       return await db.transaction('rw', db.referentiels, async () => {
         const cur = await readKey(postKey(stationId, owner))
         const samePost = cur?.post_id === row.post_id
+        const destSeq: Record<string, number> = { ...(samePost ? cur!.dest_seq ?? {} : {}) }
+        for (const [d, n] of Object.entries(serverDest)) destSeq[d] = Math.max(destSeq[d] ?? 0, n)
         const rec: ParcelPostRecord = {
           post_id: row.post_id,
           agency_code: row.agency_code,
           post_number: row.post_number,
           // The higher of the device's count and the parcels of this post already on the server
           last_seq: Math.max(samePost ? cur!.last_seq : 0, row.last_sequence ?? 0),
+          dest_seq: destSeq,
         }
         await writePost(stationId, rec, owner)
         // No courier code (any more) for this agent: the PC's post only
@@ -110,11 +161,14 @@ export async function ensureParcelPost(stationId: string, userId?: string | null
   if (!(await readPost(stationId, userId))) await registerParcelPost(stationId, userId)
 }
 
-/** Next code of this agent's post (or the PC's), not used yet; null when there is no post for this agency code. */
-export async function peekPostParcelCode(stationId: string, agencyCode: string, userId?: string | null): Promise<string | null> {
+/**
+ * Next code of this agent's post (or the PC's) for this destination, not used yet; null when
+ * there is no post for this agency code. `destCode`: agency code of the arrival station (21/12/2026).
+ */
+export async function peekPostParcelCode(stationId: string, agencyCode: string, userId: string | null | undefined, destCode: string): Promise<string | null> {
   const rec = await readPost(stationId, userId)
-  if (!rec || rec.agency_code !== agencyCode) return null
-  return formatPostParcelCode(rec.agency_code, rec.post_number, rec.last_seq + 1)
+  if (!rec || rec.agency_code !== agencyCode || !isDestinationCode(destCode)) return null
+  return formatDestinationParcelCode(rec.agency_code, destCode, rec.post_number, (rec.dest_seq?.[destCode] ?? 0) + 1)
 }
 
 /** The code was printed on a parcel (or is taken): the numbers of its post go past it. */
@@ -123,6 +177,16 @@ export async function usedPostParcelCode(stationId: string, code: string, userId
     for (const owner of userId ? [userId, null] : [null]) {
       const rec = await readKey(postKey(stationId, owner))
       if (!rec) continue
+      // Code per destination (21/12/2026): the number of its destination goes past it
+      const byDest = readDestinationCode(code, rec.agency_code, rec.post_number)
+      if (byDest) {
+        if (byDest.seq > (rec.dest_seq?.[byDest.dest] ?? 0)) {
+          await writePost(stationId, { ...rec, dest_seq: { ...(rec.dest_seq ?? {}), [byDest.dest]: byDest.seq } }, owner)
+        }
+        return
+      }
+      // A code per destination of another post is not an older code of this one
+      if (code.length >= rec.agency_code.length + 6) continue
       const prefix = `${rec.agency_code}${rec.post_number}`
       if (!code.startsWith(prefix)) continue
       const seq = Number(code.slice(prefix.length))
