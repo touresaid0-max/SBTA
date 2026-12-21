@@ -40,7 +40,7 @@ export default function Login() {
     window.addEventListener('online', updateOnlineStatus);
     window.addEventListener('offline', updateOnlineStatus);
     window.addEventListener('beforeinstallprompt', handleInstallPrompt);
-    navigator.serviceWorker?.register('/login/sw.js', { scope: '/login' }).catch(() => undefined);
+    // No service worker of its own any more: the main one opens /login offline (21/12/2026)
 
     return () => {
       window.removeEventListener('online', updateOnlineStatus);
