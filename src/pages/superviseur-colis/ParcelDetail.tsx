@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import {
   ArrowLeft, Printer, Package, User, MapPin, Clock,
-  MessageCircle, Bus, Navigation, Camera, ZoomIn, X,
+  MessageCircle, Bus, Navigation, Camera, ZoomIn, X, RotateCcw,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { safeFormat } from '@/utils/safeFormat';
@@ -13,6 +13,8 @@ import { buildReceiptData, printParcelTicket } from '@/utils/printParcelTicket'
 import ParcelStatusStepper from '@/components/parcel/ParcelStatusStepper'
 import type { Parcel, ParcelTrackingEvent, ParcelStatus } from '@/types/parcel.types'
 import { usePhotoUrls } from '@/services/courrier/photos'
+import { confirmDialog, reasonDialog } from '@/components/ui/ConfirmDialog'
+import { fetchPendingParcelReprints, authorizeParcelReprint, revokeParcelReprint, type ParcelReprintAuthorization } from '@/services/parcelReprint.service'
 
 const STATUS_CONFIG: Record<ParcelStatus, { label: string; color: string; bg: string }> = {
   enregistre:    { label: 'Enregistré',    color: '#0B7439', bg: '#d4edda' },
@@ -40,6 +42,12 @@ export default function SuperviseurParcelDetail() {
   const navigate = useNavigate()
 
   const [parcel, setParcel]           = useState<Parcel | null>(null)
+  // Receipt reprint authorized and not used yet by the departure station (21/12/2026)
+  const [reprint, setReprint]         = useState<ParcelReprintAuthorization | null>(null)
+  useEffect(() => {
+    if (!parcel?.id) return
+    fetchPendingParcelReprints({ parcelIds: [parcel.id] }).then(m => setReprint(m.get(parcel.id) ?? null))
+  }, [parcel?.id])
   const [events, setEvents]           = useState<ParcelTrackingEvent[]>([])
   const [scheduleInfo, setScheduleInfo] = useState<ScheduleInfo | null>(null)
   const [directBusInfo, setDirectBusInfo] = useState<{
@@ -124,6 +132,32 @@ export default function SuperviseurParcelDetail() {
     load()
   }, [id])
 
+  /** Authorizes the departure station to reprint the receipt once (DUPLICATA), or cancels it. */
+  async function handleReprintAuthorization() {
+    if (!parcel) return
+    if (reprint) {
+      if (!await confirmDialog(`La gare ${parcel.origin_station_name} peut déjà réimprimer ce reçu (motif : ${reprint.reason}).\n\nAnnuler cette autorisation ?`)) return
+      const res = await revokeParcelReprint(reprint.id)
+      if (!res.success) { toast.error(res.error ?? 'Annulation impossible'); return }
+      toast.success('Autorisation annulée')
+    } else {
+      const reason = await reasonDialog({
+        title: `Autoriser la réimpression du reçu ${parcel.parcel_code}`,
+        message: `La gare ${parcel.origin_station_name} pourra réimprimer ce reçu une seule fois, marqué « DUPLICATA ».`,
+        confirmLabel: 'Autoriser',
+        danger: false,
+        reasonMinLength: 3,
+        reasonLabel: 'Motif (reçu illisible, imprimante en panne, reçu perdu…)',
+      })
+      if (!reason) return
+      const res = await authorizeParcelReprint(parcel.id, reason)
+      if (!res.success) { toast.error(res.error ?? 'Autorisation impossible'); return }
+      toast.success(`Réimpression autorisée : la gare ${parcel.origin_station_name} peut réimprimer le reçu`)
+    }
+    const m = await fetchPendingParcelReprints({ parcelIds: [parcel.id] })
+    setReprint(m.get(parcel.id) ?? null)
+  }
+
   async function handlePrint() {
     if (!parcel) return
     const agentInfo = await fetchParcelAgentInfo(parcel.origin_station_id, parcel.destination_station_id).catch(() => null)
@@ -186,6 +220,7 @@ export default function SuperviseurParcelDetail() {
             </p>
           </div>
         </div>
+        <div className="flex items-center gap-2 flex-shrink-0">
         <button
           onClick={handlePrint}
           className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-lg border text-xs sm:text-sm flex-shrink-0"
@@ -194,6 +229,18 @@ export default function SuperviseurParcelDetail() {
           <Printer className="w-4 h-4" />
           <span className="hidden xs:inline">Ticket</span>
         </button>
+        <button
+          onClick={handleReprintAuthorization}
+          className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-lg border text-xs sm:text-sm flex-shrink-0"
+          style={reprint
+            ? { borderColor: '#D97706', color: '#92400E', backgroundColor: '#FEF3C7' }
+            : { borderColor: '#7C3AED', color: '#7C3AED' }}
+          title={reprint ? `Autorisée par ${reprint.authorized_by_name ?? '—'} : ${reprint.reason} (cliquer pour annuler)` : 'Autoriser la gare de départ à réimprimer le reçu (DUPLICATA)'}
+        >
+          <RotateCcw className="w-4 h-4" />
+          <span className="hidden sm:inline">{reprint ? 'Réimpression autorisée' : 'Autoriser la réimpression'}</span>
+        </button>
+        </div>
       </div>
 
       {/* Workflow — read-only (canAdvance=false, no loading) */}

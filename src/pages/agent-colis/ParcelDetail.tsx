@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import { useParams, useNavigate, useLocation } from 'react-router-dom'
-import { ArrowLeft, Package, User, MapPin, Clock, MessageCircle, AlertTriangle, Bus, Navigation, Camera, ZoomIn, X, Pencil, Check, Loader2 as Loader2Icon } from 'lucide-react'
+import { ArrowLeft, Package, User, MapPin, Clock, MessageCircle, AlertTriangle, Bus, Navigation, Camera, ZoomIn, X, Pencil, Check, Loader2 as Loader2Icon, Printer } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { format } from 'date-fns';
 import { safeFormat } from '@/utils/safeFormat';
@@ -23,6 +23,7 @@ import { getParcelActionPermission } from '@/utils/parcelPermissions'
 import ChangeRequestButton from '@/components/shared/ChangeRequestButton'
 import type { Parcel, ParcelTrackingEvent, ParcelStatus } from '@/types/parcel.types'
 import { usePhotoUrls } from '@/services/courrier/photos'
+import { fetchPendingParcelReprints, reprintAuthorizedParcel, type ParcelReprintAuthorization } from '@/services/parcelReprint.service'
 
 const STATUS_CONFIG: Record<ParcelStatus, { label: string; color: string; bg: string }> = {
   enregistre:    { label: 'Enregistré',    color: '#0B7439', bg: '#d4edda' },
@@ -45,6 +46,9 @@ export default function ParcelDetail() {
   const [showSyncQueue, setShowSyncQueue] = useState(false)
 
   const [parcel, setParcel] = useState<Parcel | null>(null)
+  // Reprint of the receipt authorized by the courier supervisor (21/12/2026)
+  const [reprint, setReprint] = useState<ParcelReprintAuthorization | null>(null)
+  const [reprinting, setReprinting] = useState(false)
   const [scheduleInfo, setScheduleInfo] = useState<{
     route_name: string | null
     departure_datetime: string | null
@@ -344,6 +348,26 @@ export default function ParcelDetail() {
     : { allowed: false as const, reason: '' }
 
   const isOriginStation      = parcel ? parcel.origin_station_id === stationId : false
+  useEffect(() => {
+    if (!parcel?.id || !isOriginStation || !courrierIsOnline()) { setReprint(null); return }
+    fetchPendingParcelReprints({ parcelIds: [parcel.id] }).then(m => setReprint(m.get(parcel.id) ?? null))
+  }, [parcel?.id, isOriginStation])
+
+  async function handleAuthorizedReprint(copy: 'client' | 'agency' | 'both') {
+    if (!parcel || !reprint || reprinting) return
+    if (!courrierIsOnline()) { toast.error('Connexion nécessaire pour réimprimer le reçu'); return }
+    setReprinting(true)
+    try {
+      const error = await reprintAuthorizedParcel(parcel, reprint, copy, user.station_name ?? '', user.station_phone ?? '')
+      if (error) toast.error(`Reçu imprimé, mais l'autorisation n'a pas été enregistrée : ${error}`)
+      else toast.success('Reçu réimprimé (DUPLICATA)')
+      setReprint(null)
+    } catch {
+      toast.error('Réimpression impossible')
+    } finally {
+      setReprinting(false)
+    }
+  }
   const isDestinationStation = parcel ? parcel.destination_station_id === stationId : false
 
   if (!stationId) {
@@ -430,6 +454,35 @@ export default function ParcelDetail() {
         />
 
       </div>
+
+      {/* Reprint authorized by the courier supervisor: once, marked DUPLICATA */}
+      {reprint && (
+        <div className="rounded-xl p-3 sm:p-4 space-y-2" style={{ backgroundColor: '#FEF3C7', border: '1px solid #D97706' }}>
+          <div className="flex items-start gap-2">
+            <Printer className="w-5 h-5 flex-shrink-0 mt-0.5" style={{ color: '#92400E' }} />
+            <div className="min-w-0">
+              <p className="text-sm font-semibold" style={{ color: '#92400E' }}>Réimpression du reçu autorisée</p>
+              <p className="text-xs" style={{ color: '#92400E' }}>
+                Par {reprint.authorized_by_name ?? 'le superviseur courrier'} — motif : {reprint.reason}. Une seule fois, marquée « DUPLICATA ».
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {([['client', 'Exemplaire client'], ['agency', 'Exemplaire agence'], ['both', 'Les deux']] as const).map(([copy, label]) => (
+              <button
+                key={copy}
+                onClick={() => handleAuthorizedReprint(copy)}
+                disabled={reprinting}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold disabled:opacity-50"
+                style={{ backgroundColor: '#D97706', color: '#fff' }}
+              >
+                {reprinting ? <Loader2Icon className="w-3.5 h-3.5 animate-spin" /> : <Printer className="w-3.5 h-3.5" />}
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Workflow */}
       <div className="rounded-xl p-3 sm:p-4 lg:p-5 space-y-3" style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)' }}>
