@@ -597,7 +597,7 @@ export default function AgentColisDashboard() {
   /** Code typed at the arrival station, with no parcel found: withdrawal before its arrival. */
   async function openEarlyWithdrawal(rawCode: string) {
     const code = rawCode.trim().toUpperCase()
-    if (!/^[0-9A-Z]{6,12}$/.test(code)) {
+    if (!/^[0-9A-Z]{5,13}$/.test(code)) {
       toast.error('Code courrier invalide : tapez le code imprimé sur le ticket du client')
       return
     }
@@ -1190,7 +1190,7 @@ export default function AgentColisDashboard() {
                 ? ` · Statut : ${STATUS_CONFIG[tab === 'sortants' ? outStatusFilter as ParcelStatus : incStatusFilter as ParcelStatus]?.label}`
                 : ''}</>}
             </p>
-            {tab === 'entrants' && canEntrant && pickupCodeSearch.trim().length >= 6 && (
+            {tab === 'entrants' && canEntrant && pickupCodeSearch.trim().length >= 5 && (
               <div className="mx-auto mt-4 max-w-md text-left rounded-xl px-4 py-3" style={{ backgroundColor: '#FFFBEB', border: '1px solid #FCD34D' }}>
                 <p className="text-sm font-bold" style={{ color: '#92400E' }}>Courrier pas encore arrivé sur le serveur ?</p>
                 <p className="text-xs mt-1 leading-relaxed" style={{ color: '#92400E' }}>

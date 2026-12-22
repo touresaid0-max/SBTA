@@ -9,7 +9,7 @@ import { setPrintingGuard } from '@/store/authStore'
 import { getPrintCustomization } from '@/services/printCustomization'
 import { printLogoSrc } from '@/services/pos/printLogos'
 import { stationPlace } from '@/utils/stationPlace'
-import { displayParcelCode, displayParcelReference, parcelCodeNumber } from '@/utils/parcelCodeDisplay'
+import { displayParcelCode, displayParcelReference } from '@/utils/parcelCodeDisplay'
 
 async function loadImageDataUrl(url: string): Promise<string> {
   const response = await fetch(url)
@@ -191,7 +191,15 @@ export async function printParcelTicket(data: ParcelReceiptData, copyType: 'clie
     font-size: 16px;
   }
   .info-grid .cell-value.ref {
-    font-size: 11px;
+    font-size: 13px;
+  }
+  /* The code read by the client (22/12/2026: found too small) */
+  .info-grid .cell-value.code {
+    font-size: 28px;
+    font-weight: 900;
+    line-height: 1.05;
+    letter-spacing: 0.5px;
+    white-space: nowrap;
   }
   .person-grid {
     display: flex;
@@ -342,7 +350,7 @@ ${copies.map(copyNum => `
   <div class="info-grid">
     <div class="cell">
       <div class="cell-label">CODE</div>
-      <div class="cell-value">${escHtml(parcelCodeNumber(data.parcel_code))}</div>
+      <div class="cell-value code">${escHtml(displayParcelCode(data.parcel_code))}</div>
     </div>
     <div class="cell">
       <div class="cell-label">REFERENCE</div>
