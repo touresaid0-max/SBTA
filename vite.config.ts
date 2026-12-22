@@ -37,7 +37,10 @@ export default defineConfig({
         // The SPA shell: it must be a precached file, otherwise the service worker fails
         // to start (non-precached-url) and the guichet pages cannot open offline.
         navigateFallback: '/index.html',
-        navigateFallbackDenylist: [/^\/api/, /^\/auth/, /^\/realtime/, /^\/login/],
+        // /login is covered too (21/12/2026): the « SBTA Gestion » app installed from the login
+        // page starts there, and without network it showed the browser's error page. Its own
+        // service worker (public/login/sw.js) never installed: scope /login is outside /login/.
+        navigateFallbackDenylist: [/^\/api/, /^\/auth/, /^\/realtime/],
         // The new version waits: it activates on the SKIP_WAITING message sent by the banner,
         // then takes over the open tabs
         skipWaiting: false,
