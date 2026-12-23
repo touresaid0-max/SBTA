@@ -9,6 +9,7 @@ import toast from 'react-hot-toast';
 import { usePagination } from '@/hooks/usePagination';
 import Pagination from '@/components/pos/Pagination';
 import MultiCheckSelect from '@/components/shared/MultiCheckSelect';
+import ExpenseAmount, { type ExpenseSplit } from '@/components/shared/ExpenseAmount';
 
 // ─── Formats ────────────────────────────────────────────────────────────────
 // Ordinary spaces (not the narrow spaces of Intl): the PDF fonts do not have them
@@ -73,6 +74,8 @@ interface Depart {
   baggage: number;
   ramassage: number;
   expenses: number;
+  /** The expenses by type: fuel, ration, tolls, others (their sum is « expenses ») */
+  split: ExpenseSplit;
   caisse: number;
   solde: number;
   /** A trip made: not cancelled, with tickets sold (or a convoy) */
@@ -105,7 +108,8 @@ function toDepart(r: Record<string, unknown>): Depart {
   const tickets = num(r.tickets_amount);
   const baggage = num(r.baggage_amount);
   const ramassage = num(r.ramassage_amount);
-  const expenses = num(r.exp_ration) + num(r.exp_carburant) + num(r.exp_peage) + num(r.exp_autres);
+  const split: ExpenseSplit = { fuel: num(r.exp_carburant), ration: num(r.exp_ration), toll: num(r.exp_peage), other: num(r.exp_autres) };
+  const expenses = split.ration + split.fuel + split.toll + split.other;
   const seats = num(r.seats_sold);
   const status = String(r.status ?? '');
   // Bagages à part (01/12/2026, retour des gares) : la caisse du voyage et son solde ne les
@@ -135,6 +139,7 @@ function toDepart(r: Record<string, unknown>): Depart {
     baggage,
     ramassage,
     expenses,
+    split,
     caisse,
     solde: caisse - expenses,
     voyage: !direct && status !== 'annule' && (seats > 0 || tickets > 0 || status === 'convoi'),
@@ -161,6 +166,7 @@ interface Totals {
   /** Of which the ramassages without departure */
   ramassageDirect: number;
   expenses: number;
+  split: ExpenseSplit;
   caisse: number;
   solde: number;
   /** Departures already counted: a shared departure has one row per station but is one
@@ -168,7 +174,7 @@ interface Totals {
   counted?: Set<string>;
   trips?: Set<string>;
 }
-const emptyTotals = (): Totals => ({ departs: 0, voyages: 0, annules: 0, sold: 0, seats: 0, capacity: 0, tickets: 0, baggage: 0, ramassage: 0, ramassageDirect: 0, expenses: 0, caisse: 0, solde: 0 });
+const emptyTotals = (): Totals => ({ departs: 0, voyages: 0, annules: 0, sold: 0, seats: 0, capacity: 0, tickets: 0, baggage: 0, ramassage: 0, ramassageDirect: 0, expenses: 0, split: { fuel: 0, ration: 0, toll: 0, other: 0 }, caisse: 0, solde: 0 });
 function addTo(t: Totals, d: Depart) {
   const counted = (t.counted ??= new Set());
   const trips = (t.trips ??= new Set());
@@ -189,6 +195,10 @@ function addTo(t: Totals, d: Depart) {
   t.baggage += d.baggage;
   t.ramassage += d.ramassage;
   t.expenses += d.expenses;
+  t.split.fuel += d.split.fuel;
+  t.split.ration += d.split.ration;
+  t.split.toll += d.split.toll;
+  t.split.other += d.split.other;
   t.caisse += d.caisse;
   t.solde += d.solde;
 }
@@ -256,6 +266,15 @@ const departCells = (d: Depart): string[] => {
     fmtF(d.tickets), fmtF(d.baggage), fmtF(d.ramassage), fmtF(d.caisse), fmtF(d.expenses), fmtF(d.solde),
   ];
 };
+
+/** The departure, as named under the title of its expense window */
+const departContext = (d: Depart): string => [
+  d.routeDetail,
+  d.datetime ? format(new Date(d.datetime), "dd/MM/yyyy 'à' HH:mm") : null,
+  d.number != null ? `départ n° ${d.number}` : null,
+  d.bus !== '—' ? `car ${d.bus}` : null,
+  d.share || d.breakdown ? departCells(d)[4] : null,
+].filter(Boolean).join(' · ');
 
 // ─── Page ───────────────────────────────────────────────────────────────────
 export default function DAFVoyageReport({ scope = 'daf' }: { scope?: VoyageReportScope }) {
@@ -423,6 +442,8 @@ export default function DAFVoyageReport({ scope = 'daf' }: { scope?: VoyageRepor
     return parts.length ? parts.join(' · ') : 'Aucun filtre';
   };
   const periodLabel = from === to ? frDate(from) : `${frDate(from)} au ${frDate(to)}`;
+  // What the expense window says under its title for the total: the period, and the filters if any
+  const totalContext = ['Total', periodLabel, ...(filterSummary() === 'Aucun filtre' ? [] : [filterSummary()])].join(' · ');
 
   // ── Excel ──
   const exportExcel = () => {
@@ -574,7 +595,7 @@ export default function DAFVoyageReport({ scope = 'daf' }: { scope?: VoyageRepor
                   {cells.map((c, i) => (
                     <td key={i} className="px-3 py-2 text-right whitespace-nowrap"
                       style={{ color: i === 9 ? (g.solde >= 0 ? '#15803D' : '#DC2626') : i === 7 ? 'var(--text-primary)' : 'var(--text-secondary)', fontWeight: i === 7 || i === 9 ? 700 : 400 }}>
-                      {c}
+                      {i === 8 ? <ExpenseAmount split={g.split} context={`${g.label} · ${periodLabel}`} /> : c}
                     </td>
                   ))}
                 </tr>
@@ -590,7 +611,9 @@ export default function DAFVoyageReport({ scope = 'daf' }: { scope?: VoyageRepor
                 <td className="px-3 py-2.5" style={{ color: 'var(--text-primary)' }}>TOTAL ({rows.length})</td>
                 {groupCells(totalRow).map((c, i) => (
                   <td key={i} className="px-3 py-2.5 text-right whitespace-nowrap"
-                    style={{ color: i === 9 ? (totalRow.solde >= 0 ? '#15803D' : '#DC2626') : 'var(--text-primary)' }}>{c}</td>
+                    style={{ color: i === 9 ? (totalRow.solde >= 0 ? '#15803D' : '#DC2626') : 'var(--text-primary)' }}>
+                    {i === 8 ? <ExpenseAmount split={totalRow.split} context={totalContext} /> : c}
+                  </td>
                 ))}
               </tr>
             </tfoot>
@@ -606,7 +629,7 @@ export default function DAFVoyageReport({ scope = 'daf' }: { scope?: VoyageRepor
     </>
   );
 
-  const kpiCards: { label: string; value: string; color: string; sub?: string }[] = [
+  const kpiCards: { label: string; value: string; color: string; sub?: string; split?: ExpenseSplit }[] = [
     { label: 'Départs', value: fmtN(totals.departs), color: '#3B82F6', sub: totals.annules ? `dont ${fmtN(totals.annules)} annulé(s)` : undefined },
     { label: 'Voyages effectués', value: fmtN(totals.voyages), color: '#0B7439' },
     { label: 'Sièges vendus', value: fmtN(totals.sold), color: '#8B5CF6' },
@@ -615,7 +638,7 @@ export default function DAFVoyageReport({ scope = 'daf' }: { scope?: VoyageRepor
     { label: 'Bagages (à part)', value: fmtF(totals.baggage), color: '#7C3AED', sub: 'non compris dans la caisse' },
     { label: 'Ramassage', value: fmtF(totals.ramassage), color: '#1a2a22', sub: totals.ramassageDirect ? `dont ${fmtF(totals.ramassageDirect)} sans départ` : undefined },
     { label: 'Caisse voyage', value: fmtF(totals.caisse), color: '#0B7439', sub: 'tickets + ramassage' },
-    { label: 'Total dépenses', value: fmtF(totals.expenses), color: '#EA580C' },
+    { label: 'Total dépenses', value: fmtF(totals.expenses), color: '#EA580C', split: totals.split },
     { label: 'Solde', value: fmtF(totals.solde), color: totals.solde >= 0 ? '#15803D' : '#DC2626', sub: 'caisse − dépenses' },
   ];
 
@@ -730,7 +753,9 @@ export default function DAFVoyageReport({ scope = 'daf' }: { scope?: VoyageRepor
             {kpiCards.map(k => (
               <div key={k.label} className="rounded-xl border p-4" style={card}>
                 <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>{k.label}</p>
-                <p className="text-lg font-bold mt-1" style={{ color: k.color }}>{k.value}</p>
+                <p className="text-lg font-bold mt-1" style={{ color: k.color }}>
+                  {k.split ? <ExpenseAmount split={k.split} context={totalContext} /> : k.value}
+                </p>
                 {k.sub && <p className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>{k.sub}</p>}
               </div>
             ))}
@@ -781,7 +806,7 @@ export default function DAFVoyageReport({ scope = 'daf' }: { scope?: VoyageRepor
                               }}>
                               {d.direct && i === 8
                                 ? <span className="inline-block px-2 py-0.5 rounded-lg text-xs font-semibold" style={{ backgroundColor: 'var(--surface)', color: 'var(--info)' }}>{c}</span>
-                                : c}
+                                : i === 16 ? <ExpenseAmount split={d.split} context={departContext(d)} /> : c}
                             </td>
                           ))}
                         </tr>
