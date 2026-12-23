@@ -27,6 +27,7 @@ export interface Parcel {
   schedule_id:              string | null
   driver_id:                string | null
   driver_name:              string | null
+  bus_id?:                  string | null
   bus_registration:         string | null
   declared_value:           number
   delivery_fee:             number
@@ -40,6 +41,8 @@ export interface Parcel {
   notes:                    string | null
   status:                   ParcelStatus
   registered_at:            string
+  /** Account that registered the parcel: « Mes courriers » is made of it */
+  registered_by?:           string | null
   registered_by_name:       string
   packaged_at:              string | null
   shipped_at:               string | null
