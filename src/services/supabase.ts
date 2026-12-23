@@ -20,8 +20,9 @@ function responseTimeoutMs(): number | null {
   const path = typeof window !== 'undefined' ? window.location?.pathname ?? '' : '';
   if (path.startsWith('/guichet')) return GUICHET_RESPONSE_TIMEOUT_MS;
   // The courier agents use the same screens under /agent-colis: without the limit, saving a parcel
-  // waited forever there, instead of going on without network (23/12/2026). Reports keep none.
-  if (path.startsWith('/agent-colis') && !path.startsWith('/agent-colis/sms-fees')) return GUICHET_RESPONSE_TIMEOUT_MS;
+  // waited forever there, instead of going on without network (23/12/2026). The SMS fees report
+  // too: the queued parcels are also sent from that page.
+  if (path.startsWith('/agent-colis')) return GUICHET_RESPONSE_TIMEOUT_MS;
   return null;
 }
 

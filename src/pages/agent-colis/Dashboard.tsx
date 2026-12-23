@@ -117,7 +117,8 @@ export default function AgentColisDashboard() {
   const location = useLocation()
   const basePath = location.pathname.startsWith('/guichet/courrier') ? '/guichet/courrier' : '/agent-colis'
   const conn = useConnection()
-  useAutoSync(user?.station_id ?? undefined)
+  // Under /agent-colis the sync runs on every page (AgentColisSync), not only here
+  useAutoSync(user?.station_id ?? undefined, basePath === '/guichet/courrier')
   // Post number of this browser for the parcel codes, asked once while online (11/12/2026): with
   // it the parcels registered later print their real code even without network
   useEffect(() => {

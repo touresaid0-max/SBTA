@@ -9,6 +9,7 @@ import { lazyPage } from './utils/lazyPage';
 import { POSSessionProvider, usePOSSession } from './services/pos/POSSessionContext';
 import { ConnectionProvider } from './services/pos/ConnectionContext';
 import { ConnectionProvider as CourrierConnectionProvider } from './services/courrier/ConnectionContext';
+import { AgentColisSync } from './components/parcel/AgentColisSync';
 const MobileApp = lazyPage(() => import('./sbtamobile/MobileApp'));
 const Login = lazyPage(() => import('./pages/auth/Login'));
 const ForgotPassword = lazyPage(() => import('./pages/auth/ForgotPassword'));
@@ -593,13 +594,16 @@ function App() {
             <Route path="agent-reservation/faq"        element={<ProtectedRoute roles={['agent_reservation', 'admin']}><AgentReservationFaq /></ProtectedRoute>} />
             <Route path="agent-reservation/policies"   element={<ProtectedRoute roles={['agent_reservation', 'admin']}><AgentReservationPolicies /></ProtectedRoute>} />
 
-            <Route path="agent-colis/dashboard" element={<ProtectedRoute roles={['agent_colis']}><CourrierConnectionProvider><AgentColisDashboard /></CourrierConnectionProvider></ProtectedRoute>} />
-            <Route path="agent-colis/new" element={<ProtectedRoute roles={['agent_colis']}><CourrierConnectionProvider><NewParcelForm /></CourrierConnectionProvider></ProtectedRoute>} />
-            <Route path="agent-colis/parcels/:id" element={<ProtectedRoute roles={['agent_colis']}><CourrierConnectionProvider><ParcelDetail /></CourrierConnectionProvider></ProtectedRoute>} />
-            <Route path="agent-colis/scan" element={<ProtectedRoute roles={['agent_colis']}><CourrierConnectionProvider><QrScanner /></CourrierConnectionProvider></ProtectedRoute>} />
+            {/* One connection state and one automatic sync for all the courier agents' pages */}
+            <Route element={<AgentColisSync />}>
+              <Route path="agent-colis/dashboard" element={<ProtectedRoute roles={['agent_colis']}><AgentColisDashboard /></ProtectedRoute>} />
+              <Route path="agent-colis/new" element={<ProtectedRoute roles={['agent_colis']}><NewParcelForm /></ProtectedRoute>} />
+              <Route path="agent-colis/parcels/:id" element={<ProtectedRoute roles={['agent_colis']}><ParcelDetail /></ProtectedRoute>} />
+              <Route path="agent-colis/scan" element={<ProtectedRoute roles={['agent_colis']}><QrScanner /></ProtectedRoute>} />
+              <Route path="agent-colis/sms-fees" element={<ProtectedRoute roles={['agent_colis', 'superviseur_colis']}><AgentColisSmsFeesReport /></ProtectedRoute>} />
+            </Route>
             <Route path="superviseur-colis/expense-entry" element={<ProtectedRoute roles={['superviseur_colis', 'admin', 'daf']}><AgentColisExpenses /></ProtectedRoute>} />
             <Route path="superviseur-colis/expense-report" element={<ProtectedRoute roles={['superviseur_colis', 'admin', 'daf']}><AgentColisExpenseReport /></ProtectedRoute>} />
-            <Route path="agent-colis/sms-fees" element={<ProtectedRoute roles={['agent_colis', 'superviseur_colis']}><AgentColisSmsFeesReport /></ProtectedRoute>} />
             <Route path="superviseur-colis/dashboard" element={<ProtectedRoute roles={['superviseur_colis', 'admin', 'daf']}><SuperviseurColisDashboard /></ProtectedRoute>} />
             <Route path="superviseur-colis/parcels" element={<ProtectedRoute roles={['superviseur_colis', 'admin', 'daf']}><SuperviseurParcelsList /></ProtectedRoute>} />
             <Route path="superviseur-colis/parcels/:id" element={<ProtectedRoute roles={['superviseur_colis', 'admin', 'daf']}><SuperviseurParcelDetail /></ProtectedRoute>} />
