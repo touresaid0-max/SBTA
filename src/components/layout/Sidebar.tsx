@@ -342,6 +342,7 @@ const SIDEBAR_MENUS: Record<UserRole, NavEntry[]> = {
       children: [
         { label: 'Nouveau prélèvement', path: '/carburant/new',      icon: <Fuel className="w-5 h-5" /> },
         { label: 'Stations',            path: '/carburant/stations', icon: <MapPin className="w-5 h-5" /> },
+        { label: 'Bus',                 path: '/carburant/buses',    icon: <Bus className="w-5 h-5" /> },
       ],
     },
     {
