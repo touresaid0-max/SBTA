@@ -411,6 +411,7 @@ export function parcelRecordToParcel(r: ParcelRecord): Parcel {
     schedule_id: r.schedule_id,
     driver_id: r.driver_id,
     driver_name: null,
+    bus_id: r.bus_id,
     bus_registration: null,
     declared_value: r.declared_value,
     delivery_fee: r.delivery_fee,
@@ -424,6 +425,8 @@ export function parcelRecordToParcel(r: ParcelRecord): Parcel {
     notes: r.notes,
     status: r.status as Parcel['status'],
     registered_at: r.registered_at,
+    // Without it, a parcel registered offline was missing from its own agent's list (23/12/2026)
+    registered_by: r.registered_by,
     registered_by_name: '',
     packaged_at: r.packaged_at,
     shipped_at: r.shipped_at,

@@ -371,7 +371,7 @@ export default function AgentColisDashboard() {
   // Several agents register parcels in a station: their parcels and revenue were all mixed. Each
   // agent now sees his own first (the account that registered the parcel), the station on demand.
   const [mineOnly, setMineOnly] = useState(true)
-  const isMine = useCallback((p: Parcel) => (p as unknown as { registered_by?: string | null }).registered_by === user.id, [user.id])
+  const isMine = useCallback((p: Parcel) => p.registered_by === user.id, [user.id])
   const byAgent = useCallback((list: Parcel[]) => (mineOnly ? list.filter(isMine) : list), [mineOnly, isMine])
 
   const kpiOutgoingAll = todayLists?.out ?? outgoing
@@ -675,7 +675,7 @@ export default function AgentColisDashboard() {
     }
 
     // Resolve direct bus_id / driver_id for parcels without a schedule
-    const directBusIds = [...new Set(source.filter(p => !p.schedule_id && (p as any).bus_id).map(p => (p as any).bus_id as string))]
+    const directBusIds = [...new Set(source.filter(p => !p.schedule_id && p.bus_id).map(p => p.bus_id as string))]
     const directDriverIds = [...new Set(source.filter(p => !p.schedule_id && (p as any).driver_id).map(p => (p as any).driver_id as string))]
 
     const busNameMap = new Map<string, string>()
@@ -702,7 +702,7 @@ export default function AgentColisDashboard() {
     const map = new Map<string, BordereauGroup>()
     for (const p of source) {
       const schedId  = p.schedule_id ?? ''
-      const busId    = (p as any).bus_id ?? ''
+      const busId    = p.bus_id ?? ''
       const driverId = (p as any).driver_id ?? ''
       const dest     = destinationOf(p) || 'DESTINATION INCONNUE'
       const groupKey = schedId || busId || ''
