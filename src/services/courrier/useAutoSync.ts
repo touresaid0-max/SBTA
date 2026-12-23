@@ -69,7 +69,7 @@ export function useAutoSync(stationId?: string) {
       const visible = typeof document === 'undefined' || document.visibilityState === 'visible';
       if (force || (visible && now - lastPullRef.current >= PULL_INTERVAL_MS)) {
         lastPullRef.current = now;
-        await syncParcelsFromServer(stationRef.current);
+        await syncParcelsFromServer(stationRef.current, { full: force });
       }
       if (force || now - lastReferentielsRef.current >= REFERENTIELS_INTERVAL_MS) {
         lastReferentielsRef.current = now;

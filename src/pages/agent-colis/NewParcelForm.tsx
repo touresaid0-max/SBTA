@@ -5,8 +5,8 @@ import toast from 'react-hot-toast'
 import { useCourrierUser, isNetworkError } from '@/services/courrier/useCourrierUser'
 import { supabase, pingServer } from '@/services/supabase'
 import { createParcel, findSavedParcel, fetchParcelAgentInfo, fetchPosOriginPhones, markTicketPrinted } from '@/services/parcel.service'
-import { isOnline as courrierIsOnline, setOnline as setCourrierOnline, getPendingCount, enqueueSms, keepAndQueuePhotos, plannedPhotoPaths, flushSyncQueue } from '@/services/courrier/syncEngine'
-import { localInsertParcel, localInsertTrackingEvent, localUpdateParcel } from '@/services/courrier/offlineStore'
+import { isOnline as courrierIsOnline, setOnline as setCourrierOnline, getPendingCount, enqueueSms, keepAndQueuePhotos, plannedPhotoPaths, flushSyncQueue, holdParcelForSending, discardHeldParcel } from '@/services/courrier/syncEngine'
+import { localInsertParcel, localInsertTrackingEvent, localUpdateParcel, parcelReachedServer } from '@/services/courrier/offlineStore'
 import { getReferentiel } from '@/services/courrier/referentiels'
 import { parcelCodesFor, peekPostParcelCode, usedPostParcelCode, registerParcelPost, stationAgencyCode, isDestinationCode, serverRouteParcelCode } from '@/services/courrier/parcelCodeGenerator'
 import { useConnection } from '@/services/courrier/ConnectionContext'
@@ -281,21 +281,23 @@ export default function NewParcelForm() {
       try {
         const { data, error } = await supabase.from('stations').select('agency_code').eq('id', stationId).maybeSingle()
         if (!error && data) return String(data.agency_code ?? '').trim()
+        // No answer after 15 s: the parcel is saved on the device, without waiting again at each
+        // of the next requests (75 s in all). The next connection check puts it back online.
+        if (/TimeoutError|ne répond pas/.test(String(error?.message ?? ''))) setCourrierOnline(false)
       } catch { /* the one kept on the device */ }
     }
     return stationAgencyCode(stationId)
   }
 
-  async function saveOffline(fullRecipientPhone: string, parcelId: string, photoPaths: string[], code: string) {
-    if (!myStation) return
-    const now = trustedNowIso()
+  /** The parcel as kept on the device, under this post's code. */
+  async function deviceParcel(station: { id: string; name: string }, fullRecipientPhone: string, parcelId: string, photoPaths: string[], code: string, now: string) {
     const totalAmount = Number(form.delivery_fee) + Number(form.sms_tracking_fee)
 
     // The code of this post (11/12/2026: no more code « H »), final: the
     // parcel goes to the server with it when the network is back
-    const { parcel_code, reference, daily_sequence, tracking_url } = await parcelCodesFor(myStation.id, code)
+    const { parcel_code, reference, daily_sequence, tracking_url } = await parcelCodesFor(station.id, code)
 
-    const localParcel = await localInsertParcel({
+    return {
       id: parcelId,
       parcel_photos: photoPaths,
       parcel_code,
@@ -309,8 +311,8 @@ export default function NewParcelForm() {
       recipient_phone: fullRecipientPhone,
       recipient_city: cleanedTexts().recipient_city,
       recipient_address: null,
-      origin_station_id: myStation.id,
-      origin_station_name: myStation.name,
+      origin_station_id: station.id,
+      origin_station_name: station.name,
       destination_station_id: form.destination_station_id,
       destination_station_name: stations.find(s => s.id === form.destination_station_id)?.name ?? '',
       schedule_id: null,
@@ -339,7 +341,13 @@ export default function NewParcelForm() {
       delivery_recipient_phone: null,
       delivery_id_number: null,
       delivery_id_type: null,
-    })
+    }
+  }
+
+  async function saveOffline(fullRecipientPhone: string, parcelId: string, photoPaths: string[], code: string) {
+    if (!myStation) return
+    const now = trustedNowIso()
+    const localParcel = await localInsertParcel(await deviceParcel(myStation, fullRecipientPhone, parcelId, photoPaths, code, now))
 
     // Same "registered" event and SMS as online, sent with the parcel when the network is back
     try {
@@ -436,13 +444,15 @@ export default function NewParcelForm() {
     if (!amountCheck.ok) { if (amountCheck.error) toast.error(amountCheck.error); return }
 
     // The parcel code starts with the agency code of the sending station: none, no parcel
-    const agencyCode = await sendingAgencyCode(myStation.id)
+    const [agencyCode, destCode] = await Promise.all([
+      sendingAgencyCode(myStation.id),
+      sendingAgencyCode(form.destination_station_id),
+    ])
     if (!agencyCode) {
       toast.error(`Code agence non défini pour la gare ${myStation.name} : demandez à l'administrateur de le saisir (Gares), puis enregistrez le courrier.`, { duration: 8000 })
       return
     }
     // Code per destination (21/12/2026): the agency code of the arrival station comes after it
-    const destCode = await sendingAgencyCode(form.destination_station_id)
     if (!isDestinationCode(destCode)) {
       const destName = stations.find(s => s.id === form.destination_station_id)?.name ?? 'd\'arrivée'
       toast.error(`Code agence (2 chiffres) non défini pour la gare ${destName} : demandez à l'administrateur de le saisir (Gares), puis enregistrez le courrier.`, { duration: 8000 })
@@ -470,8 +480,24 @@ export default function NewParcelForm() {
       // codes shown (without the post digit) follow one another with no double
       if (code && courrierIsOnline()) code = (await serverRouteParcelCode(myStation.id, agencyCode, user.id, destCode)) ?? code
 
+      /** Kept on the device before it is sent (23/12/2026), so that closing the page loses nothing. */
+      const holdOnDevice = async (heldCode: string) => {
+        try {
+          const now = trustedNowIso()
+          const record = await deviceParcel(myStation, fullRecipientPhone, parcelId, photoPaths, heldCode, now)
+          await holdParcelForSending(
+            { ...record, created_at: now, updated_at: now },
+            { event_type: 'enregistre', description: 'Courrier enregistré', location: myStation.name, station_id: myStation.id, performed_by: user.id, performer_name: user.full_name, event_at: now, metadata: {} },
+            { kind: 'created', parcel_id: parcelId, parcel_code: record.parcel_code, recipient_name: record.recipient_name, recipient_phone: record.recipient_phone, recipient_city: record.recipient_city, tracking_url: record.tracking_url },
+          )
+          // Taken at once: page closed during the sending, the next parcel must not get the same code
+          await usedPostParcelCode(myStation.id, heldCode, user.id)
+        } catch { /* device storage unavailable: sent all the same */ }
+      }
+
       /** The parcel on the server, or null when the connection dropped before it got there. */
       const sendParcel = async (code: string | null): Promise<Awaited<ReturnType<typeof createParcel>> | null> => {
+        if (code) await holdOnDevice(code)
         try {
           return await createParcel({
             ...(code ? { parcel_code: code } : {}),
@@ -513,6 +539,9 @@ export default function NewParcelForm() {
             return await sendParcel(next)
           }
           if (!isNetworkError(err) && !alreadyThere) throw err
+          // Still no answer: saved on the device at once. Were it already on the server, sending it
+          // again (same id, same code) changes nothing there.
+          if (code && !alreadyThere && !(await pingServer(4000))) return null
           // The cut may have come after the server saved it (with its numbered code): read it back
           return await findSavedParcel(parcelId).catch(() => null)
         }
@@ -520,7 +549,13 @@ export default function NewParcelForm() {
 
       let parcel: Awaited<ReturnType<typeof createParcel>> | null = null
       if (courrierIsOnline() || (!code && await serverReachable())) {
-        parcel = await sendParcel(code)
+        try {
+          parcel = await sendParcel(code)
+        } catch (err) {
+          // Refused by the server: the form shows why and stays open, nothing is sent later
+          await discardHeldParcel(parcelId).catch(() => { /* nothing was kept */ })
+          throw err
+        }
         // Cut during the sending and no code of this post: one more try once the server answers again
         if (!parcel && !code && await serverReachable()) parcel = await sendParcel(null)
       }
@@ -533,6 +568,8 @@ export default function NewParcelForm() {
         await saveOffline(fullRecipientPhone, parcelId, photoPaths, code)
         return
       }
+      // On the server: no longer to be sent from the device
+      await parcelReachedServer(parcel).catch(() => { /* sent once more later, without effect */ })
       // The code printed (this post's, or the server's when the post had none)
       await usedPostParcelCode(myStation.id, parcel.parcel_code, user.id)
 

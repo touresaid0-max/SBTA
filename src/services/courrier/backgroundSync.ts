@@ -32,7 +32,7 @@ export async function syncCourrierInBackground(stationId: string | undefined, fo
   const now = Date.now();
   if (force || now - lastPull >= PULL_INTERVAL_MS) {
     lastPull = now;
-    await syncParcelsFromServer(stationId);
+    await syncParcelsFromServer(stationId, { full: force });
   }
   if (force || now - lastReferentiels >= REFERENTIELS_INTERVAL_MS) {
     lastReferentiels = now;
