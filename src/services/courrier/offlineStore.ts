@@ -1,8 +1,8 @@
 import { db, type ParcelRecord, type TrackingEventRecord } from './db';
 import { supabase } from '@/services/supabase';
-import { enqueueInsert, enqueueUpdate, enqueueDelete, enqueueSms, isOnline, getPendingCount } from './syncEngine';
+import { enqueueInsert, enqueueUpdate, enqueueDelete, enqueueSms, isOnline, getPendingCount, dropHeldOperations } from './syncEngine';
 import type { Parcel } from '@/types/parcel.types';
-import { trustedNowIso } from '@/services/offline/deviceClock';
+import { trustedNow, trustedNowIso } from '@/services/offline/deviceClock';
 import { uuidV4 } from '@/utils/uuid';
 
 function uuid(): string {
@@ -46,7 +46,12 @@ export async function localInsertParcel(
 
   // Saved on the device together with its queued operation, then sent at once when online
   const result = await enqueueInsert('parcels', full as unknown as Record<string, unknown>, {
-    tables: [db.parcels], write: () => db.parcels.put(full),
+    tables: [db.parcels],
+    write: async () => {
+      // Held for an online sending that failed: replaced by the operation queued here
+      await dropHeldOperations(id);
+      await db.parcels.put(full);
+    },
   });
   if (!result.queued) await db.parcels.update(id, { synced: true });
 
@@ -241,27 +246,112 @@ const ID_CHUNK = 100;
 // Parcels kept up to date on the device: all those still in progress, plus the recent ones
 const RECENT_DAYS = 30;
 
+// Everything read again every 30 s was the whole month of a station (1 200 parcels and their events
+// at ADJAME-SAN PEDRO), whatever had changed (23/12/2026). As the guichet, only what changed since
+// the last reading is now read; everything again at the start, at the reconnection, on « Tout
+// synchroniser » and every 10 minutes.
+const FULL_READ_EVERY_MS = 10 * 60_000;
+// A change saved by the server slightly after a more recent one is read all the same
+const CHANGES_OVERLAP_MS = 2 * 60_000;
+/** Per station: date of the latest change read (server's clock), and when everything was read. */
+const lastReads = new Map<string, { changedAt: number; fullAt: number }>();
+
+/** Ids of the parcels named by an operation still in the queue: the device's copy is more recent. */
+async function parcelIdsInQueue(): Promise<Set<string>> {
+  const ids = new Set<string>();
+  for (const i of await db.sync_queue.toArray()) {
+    if (i.status === 'done' || i.status === 'abandoned') continue;
+    ids.add(String((i.entity === 'parcels' ? i.payload?.id : i.payload?.parcel_id) ?? ''));
+  }
+  return ids;
+}
+
+/** Server's parcels saved on the device, except those with a change not sent yet. */
+async function keepServerParcels(rows: Record<string, unknown>[]): Promise<void> {
+  // Operations not yet sent: the device's copy is more recent than the server's
+  const pendingIds = new Set(
+    (await db.sync_queue.where('entity').equals('parcels').toArray())
+      .filter(i => i.status !== 'done' && i.status !== 'abandoned')
+      .map(i => String(i.payload?.id ?? '')),
+  );
+  for (const p of rows) {
+    const id = p.id as string;
+    if (pendingIds.has(id)) continue;
+    const localRecord = mapRemoteParcelToLocal(p);
+    const existing = await db.parcels.get(id);
+    // Server wins on shared fields, preserve local-only fields
+    await db.parcels.put(existing ? { ...existing, ...localRecord, synced: true } : { ...localRecord, synced: true });
+  }
+}
+
+/** Parcel just registered online: out of the queue, the device keeps the server's copy. */
+export async function parcelReachedServer(parcel: Parcel): Promise<void> {
+  await db.transaction('rw', [db.parcels, db.sync_queue], async () => {
+    await dropHeldOperations(parcel.id);
+    await db.parcels.put(mapRemoteParcelToLocal(parcel as unknown as Record<string, unknown>));
+  });
+}
+
+/**
+ * Parcels of the station kept on the device that a full reading did not return: deleted on the
+ * server (by the admin or the supervisor), or finished long ago. Each is looked for by its id: the
+ * ones still there are updated, the others removed from the device, where they stayed for good.
+ * Never one not sent yet, or named by a queued operation; nothing when the server does not answer.
+ */
+async function removeDeletedParcels(stationId: string, readIds: Set<string>): Promise<void> {
+  const queued = await parcelIdsInQueue();
+  const missing = (await db.parcels.toArray()).filter(p =>
+    (p.origin_station_id === stationId || p.destination_station_id === stationId)
+    && p.synced !== false && !readIds.has(p.id) && !queued.has(p.id));
+  for (let i = 0; i < missing.length; i += ID_CHUNK) {
+    const ids = missing.slice(i, i + ID_CHUNK).map(p => p.id);
+    const { data, error } = await supabase.from('parcels').select(PARCEL_SELECT).in('id', ids);
+    if (error || !data) return;
+    const rows = data as unknown as Record<string, unknown>[];
+    await keepServerParcels(rows);
+    const still = new Set(rows.map(r => r.id as string));
+    const gone = ids.filter(id => !still.has(id));
+    if (gone.length === 0) continue;
+    await db.transaction('rw', [db.parcels, db.tracking_events, db.photos, db.sync_queue], async () => {
+      // Read again: an operation may have been recorded meanwhile
+      const nowQueued = await parcelIdsInQueue();
+      const toRemove = gone.filter(id => !nowQueued.has(id));
+      await db.tracking_events.where('parcel_id').anyOf(toRemove).delete();
+      await db.photos.where('parcel_id').anyOf(toRemove).delete();
+      await db.parcels.bulkDelete(toRemove);
+    });
+  }
+}
+
 /**
  * Pulls this station's parcels (sent and received) so that the courrier screens work without
  * network: those still in progress whatever their age, and those registered in the last days.
+ * options.full false: only those changed since the last reading, when there is one recent enough.
  * Read page by page: a busy station has more than 1 000 parcels.
  */
-export async function syncParcelsFromServer(stationId?: string): Promise<void> {
+export async function syncParcelsFromServer(stationId?: string, options: { full?: boolean } = {}): Promise<void> {
   if (!isOnline()) return;
   try {
-    // Date only: no reserved characters inside the filter
+    const key = stationId ?? '';
+    const last = lastReads.get(key);
+    // Time since the page opened: does not depend on the device's clock
+    const startedAt = performance.now();
+    const full = options.full !== false || !last || startedAt - last.fullAt >= FULL_READ_EVERY_MS;
+
+    // (recent OR in progress), or changed since the last reading; AND (sent OR received by the station)
     const since = new Date(Date.now() - RECENT_DAYS * 86_400_000).toISOString().slice(0, 10);
+    const wanted = full
+      ? [`registered_at.gte.${since}`, 'status.in.(enregistre,mis_en_paquet,expedie,arrive)']
+      : [`updated_at.gte."${new Date(last!.changedAt - CHANGES_OVERLAP_MS).toISOString()}"`];
+    const filter = stationId
+      ? wanted.flatMap(c => [
+          `and(${c},origin_station_id.eq.${stationId})`,
+          `and(${c},destination_station_id.eq.${stationId})`,
+        ]).join(',')
+      : wanted.join(',');
+
     const remoteParcels: Record<string, unknown>[] = [];
     for (let from = 0; ; from += PAGE_SIZE) {
-      // (recent OR in progress) AND (sent OR received by the station), as one filter
-      const recent = `registered_at.gte.${since}`;
-      const active = 'status.in.(enregistre,mis_en_paquet,expedie,arrive)';
-      const filter = stationId
-        ? [recent, active].flatMap(c => [
-            `and(${c},origin_station_id.eq.${stationId})`,
-            `and(${c},destination_station_id.eq.${stationId})`,
-          ]).join(',')
-        : `${recent},${active}`;
       const { data, error } = await supabase
         .from('parcels')
         .select(PARCEL_SELECT)
@@ -274,23 +364,10 @@ export async function syncParcelsFromServer(stationId?: string): Promise<void> {
       if (!data || data.length < PAGE_SIZE) break;
     }
 
-    // Operations not yet sent: the device's copy is more recent than the server's
-    const pendingIds = new Set(
-      (await db.sync_queue.where('entity').equals('parcels').toArray())
-        .filter(i => i.status !== 'done' && i.status !== 'abandoned')
-        .map(i => String(i.payload?.id ?? '')),
-    );
-
-    for (const p of remoteParcels) {
-      const id = p.id as string;
-      if (pendingIds.has(id)) continue;
-      const localRecord = mapRemoteParcelToLocal(p);
-      const existing = await db.parcels.get(id);
-      // Server wins on shared fields, preserve local-only fields
-      await db.parcels.put(existing ? { ...existing, ...localRecord, synced: true } : { ...localRecord, synced: true });
-    }
+    await keepServerParcels(remoteParcels);
 
     // Tracking events of the parcels just pulled, by groups of ids
+    let eventsRead = true;
     const ids = remoteParcels.map(p => p.id as string);
     for (let i = 0; i < ids.length; i += ID_CHUNK) {
       const { data: remoteEvents, error: evtError } = await supabase
@@ -298,12 +375,21 @@ export async function syncParcelsFromServer(stationId?: string): Promise<void> {
         .select('*, stations(name)')
         .in('parcel_id', ids.slice(i, i + ID_CHUNK))
         .order('event_at', { ascending: true });
-      if (evtError || !remoteEvents) continue;
+      if (evtError || !remoteEvents) { eventsRead = false; continue; }
       for (const evt of remoteEvents as unknown as Record<string, unknown>[]) {
         const evtRecord = mapRemoteEventToLocal(evt);
         const existing = await db.tracking_events.get(evt.id as string);
         await db.tracking_events.put(existing ? { ...existing, ...evtRecord, synced: true } : { ...evtRecord, synced: true });
       }
+    }
+
+    // An empty full reading proves nothing (session, access rights): nothing is removed after it
+    if (full && stationId && remoteParcels.length > 0) await removeDeletedParcels(stationId, new Set(ids));
+
+    // Noted only once everything was read: a reading cut in the middle is done again
+    if (eventsRead) {
+      const latest = remoteParcels.reduce((max, p) => Math.max(max, Date.parse(String(p.updated_at ?? '')) || 0), last?.changedAt ?? 0);
+      if (latest > 0) lastReads.set(key, { changedAt: Math.min(latest, trustedNow().getTime()), fullAt: full ? startedAt : last!.fullAt });
     }
   } catch (err) {
     console.warn('[courrier-sync] Failed to sync from server:', err);
