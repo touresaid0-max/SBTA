@@ -215,6 +215,7 @@ const CarburantNewWithdrawal = lazyPage(() => import('./pages/carburant/NewWithd
 const CarburantReport = lazyPage(() => import('./pages/carburant/Report'));
 const CarburantConsommationClient = lazyPage(() => import('./pages/carburant/ConsommationClient'));
 const CarburantFuelStations = lazyPage(() => import('./pages/carburant/FuelStations'));
+const CarburantBuses = lazyPage(() => import('./pages/carburant/Buses'));
 const CarburantTankReport = lazyPage(() => import('./pages/carburant/TankReport'));
 const CarburantDepotageReport = lazyPage(() => import('./pages/carburant/DepotageReport'));
 const GerantPrincipalDashboard = lazyPage(() => import('./pages/gerant_principal/Dashboard'));
@@ -437,6 +438,7 @@ function App() {
             <Route path="carburant/report" element={<ProtectedRoute roles={['carburant']}><CarburantReport /></ProtectedRoute>} />
             <Route path="carburant/consommation-client" element={<ProtectedRoute roles={['carburant']}><CarburantConsommationClient /></ProtectedRoute>} />
             <Route path="carburant/stations" element={<ProtectedRoute roles={['carburant']}><CarburantFuelStations /></ProtectedRoute>} />
+            <Route path="carburant/buses" element={<ProtectedRoute roles={['carburant']}><CarburantBuses /></ProtectedRoute>} />
             <Route path="carburant/tank-report" element={<ProtectedRoute roles={['carburant']}><CarburantTankReport /></ProtectedRoute>} />
             <Route path="carburant/depotage-report" element={<ProtectedRoute roles={['carburant']}><CarburantDepotageReport /></ProtectedRoute>} />
             <Route path="gestionnaire/dashboard" element={<ProtectedRoute roles={['gestionnaire']}><GestionnaireDashboard /></ProtectedRoute>} />
