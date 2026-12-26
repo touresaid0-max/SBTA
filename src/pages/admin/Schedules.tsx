@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import {
   Calendar, Plus, CreditCard as Edit2, Trash2, Bus, Route as RouteIcon,
   Clock, User, RotateCcw, CheckCircle2, X, History, AlertTriangle, Loader2,
-  Search, Filter, MapPin, Receipt, Unlock, Wrench
+  Search, Filter, MapPin, Receipt, Unlock, Wrench, Armchair
 } from 'lucide-react';
 import { supabase } from '../../services/supabase';
 import toast from 'react-hot-toast';
@@ -11,6 +11,7 @@ import { safeFormat } from '@/utils/safeFormat';
 import { useLatestRequest } from '@/hooks/useLatestRequest';
 import DeleteScheduleDialog, { type ScheduleToDelete } from '../../components/admin/DeleteScheduleDialog';
 import DeclareBreakdownModal, { type BreakdownTarget } from '../../components/admin/DeclareBreakdownModal';
+import AdminSeatManagement from '../../components/bus/AdminSeatManagement';
 
 function toLocalDatetimeInput(iso: string): string {
   if (!iso) return '';
@@ -452,6 +453,8 @@ export default function Schedules() {
   const [toDelete, setToDelete] = useState<ScheduleToDelete | null>(null);
   // « Signaler une panne », as the chef de gare does (11/12/2026)
   const [toBreakdown, setToBreakdown] = useState<BreakdownTarget | null>(null);
+  // Seats of this departure (26/12/2026): one bus on two departures, the right one opened
+  const [seatsOf, setSeatsOf] = useState<{ scheduleId: string; busId: string; plate: string } | null>(null);
   const handleDelete = (schedule: Schedule) => {
     setToDelete({
       id: schedule.id,
@@ -1229,6 +1232,15 @@ export default function Schedules() {
                           <Wrench className="w-4 h-4" style={{ color: '#DC2626' }} />
                         </button>
                       )}
+                      {schedule.bus_id && (
+                        <button
+                          onClick={() => setSeatsOf({ scheduleId: schedule.id, busId: schedule.bus_id, plate: schedule.buses?.registration_number ?? '' })}
+                          className="p-2 hover:bg-[#F0F7F2] rounded-lg"
+                          title="Gestion des sièges de ce départ (réimpression, annulation)"
+                        >
+                          <Armchair className="w-4 h-4" style={{ color: '#0B7439' }} />
+                        </button>
+                      )}
                       <button
                         onClick={() => handleEdit(schedule)}
                         className="p-2 hover:bg-gray-100 rounded-lg"
@@ -1285,6 +1297,15 @@ export default function Schedules() {
           </div>
         </div>
       )}
+      {seatsOf && (
+        <AdminSeatManagement
+          busId={seatsOf.busId}
+          busRegistration={seatsOf.plate}
+          scheduleId={seatsOf.scheduleId}
+          onClose={() => setSeatsOf(null)}
+        />
+      )}
+
       {toBreakdown && (
         <DeclareBreakdownModal
           schedule={toBreakdown}

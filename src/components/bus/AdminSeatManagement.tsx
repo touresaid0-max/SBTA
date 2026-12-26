@@ -9,8 +9,13 @@ import toast from 'react-hot-toast'
 interface AdminSeatManagementProps {
   busId: string
   busRegistration: string
+  /** A given departure (from Planification); without it, the bus's departures of today */
+  scheduleId?: string
   onClose: () => void
 }
+
+/** A departure of the bus on the day shown (26/12/2026: one bus on two stations' departures) */
+interface BusDeparture { id: string; label: string }
 
 type ActionType = 'cancel' | 'deactivate' | 'reprint'
 
@@ -74,9 +79,10 @@ async function fetchSeatTickets(scheduleId: string): Promise<Record<string, Seat
   return bySeat
 }
 
-export default function AdminSeatManagement({ busId, busRegistration, onClose }: AdminSeatManagementProps) {
+export default function AdminSeatManagement({ busId, busRegistration, scheduleId: givenScheduleId, onClose }: AdminSeatManagementProps) {
   const [scheduleId, setScheduleId] = useState<string | null>(null)
   const [scheduleInfo, setScheduleInfo] = useState<string>('')
+  const [departures, setDepartures] = useState<BusDeparture[]>([])
   const [seatMap, setSeatMap] = useState<ScheduleSeatMap | null>(null)
   const [loading, setLoading] = useState(true)
   const [selectedSeats, setSelectedSeats] = useState<EnrichedSeat[]>([])
@@ -93,32 +99,65 @@ export default function AdminSeatManagement({ busId, busRegistration, onClose }:
 
   useEffect(() => {
     loadActiveSchedule()
-  }, [busId])
+  }, [busId, givenScheduleId])
 
+  /**
+   * Every departure of the bus on the day (26/12/2026): Soubré and Méagui had put the same bus
+   * 259LL05 on their departures; only the first one of the day (Méagui 07:00) could be opened, and
+   * Soubré's tickets could not be reprinted. They are now all listed, to choose from.
+   */
   const loadActiveSchedule = async () => {
     setLoading(true)
-    const today = new Date().toISOString().split('T')[0]
+    type Row = { id: string; route_name: string | null; departure_datetime: string | null; status: string | null; departure_station_id: string | null }
+    let day = new Date().toISOString().split('T')[0]
+    let given: Row | null = null
+    if (givenScheduleId) {
+      const { data } = await supabase.from('schedules')
+        .select('id, route_name, departure_datetime, status, departure_station_id').eq('id', givenScheduleId).maybeSingle()
+      given = (data as Row | null) ?? null
+      if (given?.departure_datetime) day = given.departure_datetime.slice(0, 10)
+    }
     const { data, error } = await supabase
       .from('schedules')
-      .select('id, route_name, departure_datetime, status')
+      .select('id, route_name, departure_datetime, status, departure_station_id')
       .eq('bus_id', busId)
-      .gte('departure_datetime', `${today}T00:00:00`)
-      .lte('departure_datetime', `${today}T23:59:59`)
+      .gte('departure_datetime', `${day}T00:00:00`)
+      .lte('departure_datetime', `${day}T23:59:59`)
       .in('status', ['planifie', 'en_cours', 'convoi', 'panne'])
       .order('departure_datetime', { ascending: true })
-      .limit(1)
-      .maybeSingle()
+    const rows = ((data ?? []) as Row[])
+    // The departure asked is shown even when it is no longer « planned » (closed, finished)
+    if (given && !rows.some(r => r.id === given!.id)) rows.unshift(given)
 
-    if (error || !data) {
+    if ((error && !given) || rows.length === 0) {
       setNoSchedule(true)
       setLoading(false)
       return
     }
 
-    setScheduleId(data.id)
-    const time = data.departure_datetime ? new Date(data.departure_datetime).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : ''
-    setScheduleInfo(`${data.route_name ?? 'Trajet'} (${time})`)
-    await loadSeatMap(data.id)
+    const stationIds = [...new Set(rows.map(r => r.departure_station_id).filter(Boolean) as string[])]
+    const { data: sts } = stationIds.length
+      ? await supabase.from('stations').select('id, name').in('id', stationIds)
+      : { data: [] as { id: string; name: string }[] }
+    const stationName = new Map(((sts ?? []) as { id: string; name: string }[]).map(s => [s.id, s.name]))
+    const labelOf = (r: Row) => {
+      const time = r.departure_datetime ? new Date(r.departure_datetime).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : ''
+      const station = r.departure_station_id ? stationName.get(r.departure_station_id) : null
+      return `${r.route_name ?? 'Trajet'} (${time})${station ? ` — gare ${station}` : ''}`
+    }
+    setDepartures(rows.map(r => ({ id: r.id, label: labelOf(r) })))
+    const first = given ?? rows[0]
+    setScheduleId(first.id)
+    setScheduleInfo(labelOf(first))
+    await loadSeatMap(first.id)
+  }
+
+  const chooseDeparture = async (d: BusDeparture) => {
+    if (d.id === scheduleId) return
+    setSelectedSeats([])
+    setScheduleId(d.id)
+    setScheduleInfo(d.label)
+    await loadSeatMap(d.id)
   }
 
   const loadSeatMap = async (schId: string) => {
@@ -360,6 +399,25 @@ export default function AdminSeatManagement({ busId, busRegistration, onClose }:
           <div>
             <h2 className="text-lg font-bold text-gray-900">Gestion des sièges — {busRegistration}</h2>
             {scheduleInfo && <p className="text-sm text-gray-500 mt-0.5">{scheduleInfo}</p>}
+            {departures.length > 1 && (
+              <div className="mt-2">
+                <p className="text-xs font-semibold text-[#B45309] mb-1">Ce car a {departures.length} départs ce jour-là : choisissez le départ</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {departures.map(d => (
+                    <button
+                      key={d.id}
+                      onClick={() => chooseDeparture(d)}
+                      className="px-2.5 py-1 rounded-lg border text-xs font-semibold"
+                      style={d.id === scheduleId
+                        ? { backgroundColor: '#0B7439', borderColor: '#0B7439', color: '#fff' }
+                        : { backgroundColor: '#fff', borderColor: '#D1DDD5', color: '#1A2E22' }}
+                    >
+                      {d.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
           <button onClick={onClose} className="p-2 rounded-lg hover:bg-gray-100 transition-colors"><X className="w-5 h-5" /></button>
         </div>
