@@ -12,7 +12,8 @@ const SEND_INTERVAL_MS = 5_000;
 const PULL_INTERVAL_MS = 30_000;
 const REFERENTIELS_INTERVAL_MS = 10 * 60_000;
 
-export function useAutoSync(stationId?: string) {
+/** enabled false: the sync already runs in the frame around the page. */
+export function useAutoSync(stationId?: string, enabled = true) {
   const {
     status,
     setSyncing,
@@ -69,7 +70,7 @@ export function useAutoSync(stationId?: string) {
       const visible = typeof document === 'undefined' || document.visibilityState === 'visible';
       if (force || (visible && now - lastPullRef.current >= PULL_INTERVAL_MS)) {
         lastPullRef.current = now;
-        await syncParcelsFromServer(stationRef.current);
+        await syncParcelsFromServer(stationRef.current, { full: force });
       }
       if (force || now - lastReferentielsRef.current >= REFERENTIELS_INTERVAL_MS) {
         lastReferentielsRef.current = now;
@@ -90,21 +91,23 @@ export function useAutoSync(stationId?: string) {
   }, [setLastSyncError, setLastSyncedAt, setSyncing, updateQueueState]);
 
   useEffect(() => {
+    if (!enabled) return;
     const unsubscribe = onOnlineChange((online) => {
       if (online) void runSync(true);
     });
     return unsubscribe;
-  }, [runSync]);
+  }, [enabled, runSync]);
 
   useEffect(() => {
-    if (status === 'online') void runSync(true);
-  }, [runSync, status]);
+    if (enabled && status === 'online') void runSync(true);
+  }, [enabled, runSync, status]);
 
   useEffect(() => {
+    if (!enabled) return;
     const interval = setInterval(() => {
       if (status === 'online') void runSync();
       else void updateQueueState();
     }, SEND_INTERVAL_MS);
     return () => clearInterval(interval);
-  }, [runSync, status, updateQueueState]);
+  }, [enabled, runSync, status, updateQueueState]);
 }

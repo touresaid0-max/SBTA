@@ -437,6 +437,47 @@ export async function enqueueDelete(
   return sendOrQueue(store, 'delete', { id }, () => executeDelete(store, id), local);
 }
 
+// ── Parcel kept on the device before it is sent (23/12/2026), as the guichet's sales ──
+// Online, a new parcel was sent first and kept on the device only when the sending failed: with
+// the page closed meanwhile (tab closed, power cut), nothing of it was left on the device. It is
+// now saved with its queued operations marked 'syncing' before the sending: the form removes them
+// once the server has the parcel; left by a closed page, the queue sends them after STALE_SENDING_MS.
+
+function namesParcel(item: SyncQueueItem, parcelId: string): boolean {
+  return String((item.entity === 'parcels' ? item.payload?.id : item.payload?.parcel_id) ?? '') === parcelId;
+}
+
+/** Removes the operations of a parcel held by holdParcelForSending. */
+export async function dropHeldOperations(parcelId: string): Promise<void> {
+  await db.sync_queue.filter(i => i.op === 'insert' && namesParcel(i, parcelId)).delete();
+}
+
+/** Saves a new parcel on the device, with its « registered » event and its SMS, before its sending. */
+export async function holdParcelForSending(record: ParcelRecord, event: Record<string, unknown>, sms: QueuedSms): Promise<void> {
+  const userId = await currentAuthorId();
+  const now = nowIso();
+  const held = (entity: string, payload: Record<string, unknown>): SyncQueueItem => ({
+    entity, op: 'insert', payload, created_at: now, tries: 1, status: 'syncing', sending_since: now,
+    ...(userId ? { user_id: userId } : {}),
+  });
+  const full: ParcelRecord = { ...record, created_at: record.created_at ?? now, updated_at: now, synced: false };
+  await db.transaction('rw', [db.parcels, db.sync_queue], async () => {
+    await dropHeldOperations(full.id);
+    await db.parcels.put(full);
+    await db.sync_queue.add(held('parcels', full as unknown as Record<string, unknown>));
+    await db.sync_queue.add(held('tracking_events', { id: uuid(), created_at: now, ...event, parcel_id: full.id }));
+    if (sms.recipient_phone) await db.sync_queue.add(held(SMS_ENTITY, { id: `${sms.kind}:${full.id}`, ...sms }));
+  });
+}
+
+/** The server refused the parcel being registered (the form says why): nothing of it stays. */
+export async function discardHeldParcel(parcelId: string): Promise<void> {
+  await db.transaction('rw', [db.parcels, db.sync_queue], async () => {
+    await dropHeldOperations(parcelId);
+    await db.parcels.delete(parcelId);
+  });
+}
+
 // Parcels and events whose send was cut before this version: « not synced », with no operation.
 // Once per session, online: found on the server = marked synced; missing = queued again.
 let recoveryDone = false;
@@ -554,11 +595,12 @@ async function executeInsert(store: StoreName, record: Record<string, unknown>):
     const payload = mapParcelInsert(record);
     const userId = await getCurrentUserId();
     if (userId && !payload.registered_by) payload.registered_by = userId;
-    // upsert ensures idempotency — if the UUID already exists (retry), it's a no-op
-    let { error } = await supabase.from(table).upsert(payload);
+    // Sent again after a cut that came after the server saved it: the server's parcel is left as it
+    // is. A plain upsert wrote it again as registered, undoing what was done since (shipped…).
+    let { error } = await supabase.from(table).upsert(payload, { ignoreDuplicates: true });
     if (error && isCodeTaken(error)) {
       const changes = await newCodeFor(record);
-      ({ error } = await supabase.from(table).upsert({ ...payload, ...changes }));
+      ({ error } = await supabase.from(table).upsert({ ...payload, ...changes }, { ignoreDuplicates: true }));
       if (!error) await applyNewCode(String(record.id), changes);
     }
     if (error) throw error;
@@ -777,7 +819,7 @@ export async function flushSyncQueue(): Promise<FlushResult> {
           const started = Date.now();
           let error: { code?: string; message?: string } | null = null;
           try {
-            ({ error } = await supabase.from(table).upsert(rows));
+            ({ error } = await supabase.from(table).upsert(rows, { ignoreDuplicates: true }));
           } catch (err) {
             error = (err as { message?: string }) ?? { message: 'Erreur réseau' };
           }

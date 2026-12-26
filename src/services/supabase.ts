@@ -5,6 +5,8 @@ import { createClient } from '@supabase/supabase-js';
 // limit; the other screens keep none (long reports). The limit follows the page address: set
 // from a component, it came too late for the first requests of each screen.
 const GUICHET_RESPONSE_TIMEOUT_MS = 15_000;
+// A photo leaves with its request: on a slow connection its sending alone takes longer
+const UPLOAD_RESPONSE_TIMEOUT_MS = 60_000;
 
 let responseTimeoutOverride: number | null | undefined;
 
@@ -16,7 +18,17 @@ export function setResponseTimeout(ms: number | null | undefined): void {
 function responseTimeoutMs(): number | null {
   if (responseTimeoutOverride !== undefined) return responseTimeoutOverride;
   const path = typeof window !== 'undefined' ? window.location?.pathname ?? '' : '';
-  return path.startsWith('/guichet') ? GUICHET_RESPONSE_TIMEOUT_MS : null;
+  if (path.startsWith('/guichet')) return GUICHET_RESPONSE_TIMEOUT_MS;
+  // The courier agents use the same screens under /agent-colis: without the limit, saving a parcel
+  // waited forever there, instead of going on without network (23/12/2026). The SMS fees report
+  // too: the queued parcels are also sent from that page.
+  if (path.startsWith('/agent-colis')) return GUICHET_RESPONSE_TIMEOUT_MS;
+  return null;
+}
+
+function isUpload(input: RequestInfo | URL, init?: RequestInit): boolean {
+  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+  return url.includes('/storage/v1/object/') && /^(POST|PUT)$/i.test(init?.method ?? 'GET') && !url.includes('/object/sign/');
 }
 
 /**
@@ -24,8 +36,9 @@ function responseTimeoutMs(): number | null {
  * answer is limited, not its download: a long list on a slow connection still arrives.
  */
 const fetchWithTimeout: typeof fetch = (input, init) => {
-  const limit = responseTimeoutMs();
-  if (!limit || init?.signal) return fetch(input, init);
+  const pageLimit = responseTimeoutMs();
+  if (!pageLimit || init?.signal) return fetch(input, init);
+  const limit = isUpload(input, init) ? Math.max(pageLimit, UPLOAD_RESPONSE_TIMEOUT_MS) : pageLimit;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(new DOMException('Le serveur ne répond pas', 'TimeoutError')), limit);
   return fetch(input, { ...init, signal: controller.signal }).finally(() => clearTimeout(timer));
