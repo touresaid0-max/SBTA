@@ -10,7 +10,29 @@ import { syncCourrierInBackground, setCourrierOnline } from '@/services/courrier
 // Sending queued sales stays fast; pulling server data is spaced out to spare the database.
 const SEND_INTERVAL_MS = 5_000;
 const PULL_INTERVAL_MS = 30_000;
-const REFERENTIELS_INTERVAL_MS = 10 * 60_000;
+const REFERENTIELS_INTERVAL_MS = 60 * 60_000;
+
+/**
+ * Kept for the whole time the guichet is open, not per page (27/12/2026). The hook is mounted by
+ * the frame of each guichet page: on every page change everything was read again in full (the
+ * day's departures with all their tickets, the 7 reference lists and, with the courrier, the
+ * station's parcels of 30 days). About 6 million full readings in the server's statistics: the
+ * main part of the traffic over the plan's quota. Now everything is read in full only when the
+ * guichet opens (or changes station) and when the connection comes back; in between, only what
+ * changed, at the usual pace.
+ */
+const syncState = {
+  running: false,
+  lastPull: 0,
+  lastReferentiels: 0,
+  lastClock: 0,
+  /** Station whose full reading was done since the guichet opened */
+  fullReadFor: null as string | null,
+  /** Connection state seen at the last check: offline then online = a reconnection */
+  lastStatus: null as string | null,
+  /** A forced run asked while another one was running */
+  forceWanted: false,
+};
 
 /** courrierEnabled: the counter also handles parcels, synced here whatever the page shown. */
 export function useAutoSync(stationId?: string, courrierEnabled = false) {
@@ -21,14 +43,10 @@ export function useAutoSync(stationId?: string, courrierEnabled = false) {
     setLastSyncedAt,
     setLastSyncError,
   } = useConnection();
-  const runningRef = useRef(false);
   const stationRef = useRef(stationId);
   stationRef.current = stationId;
   const courrierRef = useRef(courrierEnabled);
   courrierRef.current = courrierEnabled;
-  const lastPullRef = useRef(0);
-  const lastReferentielsRef = useRef(0);
-  const lastClockRef = useRef(0);
 
   const updateQueueState = useCallback(async () => {
     const count = await getPendingCount();
@@ -37,21 +55,25 @@ export function useAutoSync(stationId?: string, courrierEnabled = false) {
     return count;
   }, [setLastSyncError, setPendingCount]);
 
-  // force: pull and refresh reference data now (on start, on reconnection)
-  const runSync = useCallback(async (force = false) => {
-    if (runningRef.current || !isOnline()) {
+  // force: pull and refresh reference data now (on start, on reconnection). A forced run asked
+  // while another one runs (or offline) is kept and made at the next run, not lost.
+  const runSync = useCallback(async (forceAsked = false) => {
+    if (syncState.running || !isOnline()) {
+      if (forceAsked) syncState.forceWanted = true;
       await updateQueueState();
       return;
     }
+    const force = forceAsked || syncState.forceWanted;
+    syncState.forceWanted = false;
 
-    runningRef.current = true;
+    syncState.running = true;
     setSyncing(true);
     setLastSyncError(null);
 
     try {
       // Gap between this device's clock and the server's: used to date what is recorded (deviceClock)
-      if (force || Date.now() - lastClockRef.current >= REFERENTIELS_INTERVAL_MS) {
-        lastClockRef.current = Date.now();
+      if (force || Date.now() - syncState.lastClock >= REFERENTIELS_INTERVAL_MS) {
+        syncState.lastClock = Date.now();
         await syncServerClock();
       }
       // 1. Send the operations recorded on this device (sales, cancellations…), if any
@@ -78,18 +100,19 @@ export function useAutoSync(stationId?: string, courrierEnabled = false) {
       // 2. Pull this station's departures and tickets, only while the page is on screen
       const now = Date.now();
       const visible = typeof document === 'undefined' || document.visibilityState === 'visible';
-      if (force || (visible && now - lastPullRef.current >= PULL_INTERVAL_MS)) {
-        lastPullRef.current = now;
+      if (force || (visible && now - syncState.lastPull >= PULL_INTERVAL_MS)) {
+        syncState.lastPull = now;
         // force (start, reconnection): everything read again in full; else only what changed
         const pulled = await syncDepartsAndTicketsFromServer(stationRef.current, undefined, undefined, { full: force });
+        if (force && pulled.ok) syncState.fullReadFor = stationRef.current ?? '';
         // The Départs screen already open showed its list as read at opening: a departure deleted
         // (or added) by the admin stayed on screen until the guichetier reloaded (11/12/2026).
         if (pulled.ok && typeof window !== 'undefined') window.dispatchEvent(new Event(POS_SERVER_SYNCED_EVENT));
       }
 
       // 3. Reference data (lines, buses, drivers, fares, stations) changes rarely
-      if (force || now - lastReferentielsRef.current >= REFERENTIELS_INTERVAL_MS) {
-        lastReferentielsRef.current = now;
+      if (force || now - syncState.lastReferentiels >= REFERENTIELS_INTERVAL_MS) {
+        syncState.lastReferentiels = now;
         try {
           await refreshAllReferentiels();
         } catch {
@@ -121,7 +144,7 @@ export function useAutoSync(stationId?: string, courrierEnabled = false) {
       setLastSyncError(error instanceof Error ? error.message : 'Erreur inconnue pendant la synchronisation');
       await updateQueueState();
     } finally {
-      runningRef.current = false;
+      syncState.running = false;
       setSyncing(false);
     }
   }, [setLastSyncError, setLastSyncedAt, setSyncing, updateQueueState]);
@@ -135,9 +158,16 @@ export function useAutoSync(stationId?: string, courrierEnabled = false) {
     return unsubscribe;
   }, [runSync]);
 
+  // Opening of a page: everything is read in full only the first time (or for another station)
+  // and after a time offline; a mere page change goes on with what changed.
   useEffect(() => {
-    if (status === 'online') void runSync(true);
-  }, [runSync, status]);
+    const before = syncState.lastStatus;
+    syncState.lastStatus = status;
+    if (status !== 'online') return;
+    const firstForStation = syncState.fullReadFor !== (stationId ?? '');
+    const reconnected = before === 'offline';
+    void runSync(firstForStation || reconnected);
+  }, [runSync, status, stationId]);
 
   useEffect(() => {
     const interval = setInterval(() => {

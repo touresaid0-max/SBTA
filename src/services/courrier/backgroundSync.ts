@@ -6,7 +6,7 @@ import { ensureAuthSession } from '@/services/pos/offlineAuth';
 
 // From the guichet's other pages, the parcels are pulled less often than on the courrier screens
 const PULL_INTERVAL_MS = 60_000;
-const REFERENTIELS_INTERVAL_MS = 10 * 60_000;
+const REFERENTIELS_INTERVAL_MS = 60 * 60_000; // was 10 min: the lists change rarely (27/12/2026)
 
 let lastPull = 0;
 let lastReferentiels = 0;
