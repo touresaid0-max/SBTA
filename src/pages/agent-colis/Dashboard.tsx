@@ -43,6 +43,7 @@ import { stationPlace } from '@/utils/stationPlace'
 import { registerParcelPost, stationNameOfCode } from '@/services/courrier/parcelCodeGenerator'
 import { fetchPendingParcelReprints, type ParcelReprintAuthorization } from '@/services/parcelReprint.service'
 import { displayParcelCode, parcelCodeIncludes } from '@/utils/parcelCodeDisplay'
+import { createRefreshScheduler } from '@/utils/realtimeRefresh'
 
 // A bordereau group = all parcels sharing the same bus + destination
 interface BordereauGroup {
@@ -287,6 +288,9 @@ export default function AgentColisDashboard() {
   // ── Realtime subscriptions ─────────────────────────────────────────────────
   useEffect(() => {
     if (!stationId) return
+    // At most one reload every 10 s (27/12/2026): each parcel registered or changed in the station
+    // reloaded the whole lists at once, on every agent's screen (18 agents online at a time)
+    const refresh = createRefreshScheduler(() => loadParcels())
     const channel = supabase
       .channel(`parcels-agent-${stationId}`)
       .on('postgres_changes', {
@@ -297,18 +301,18 @@ export default function AgentColisDashboard() {
         setNewAlerts(prev => [...prev, {
           id: p.id, code: p.parcel_code, sender: p.sender_name, origin: p.sender_phone,
         }])
-        loadParcels()
+        refresh.schedule()
       })
       .on('postgres_changes', {
         event: 'UPDATE', schema: 'public', table: 'parcels',
         filter: `destination_station_id=eq.${stationId}`,
-      }, () => loadParcels())
+      }, refresh.schedule)
       .on('postgres_changes', {
         event: 'UPDATE', schema: 'public', table: 'parcels',
         filter: `origin_station_id=eq.${stationId}`,
-      }, () => loadParcels())
+      }, refresh.schedule)
       .subscribe()
-    return () => { supabase.removeChannel(channel) }
+    return () => { refresh.cancel(); supabase.removeChannel(channel) }
   }, [stationId, loadParcels])
 
   // ── Expedition with bus + driver (ExpeditionModal) ─────────────────────────

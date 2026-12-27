@@ -10,7 +10,23 @@ import { syncServerClock } from '@/services/offline/deviceClock';
 // (it used to be the whole parcel history every 5 seconds).
 const SEND_INTERVAL_MS = 5_000;
 const PULL_INTERVAL_MS = 30_000;
-const REFERENTIELS_INTERVAL_MS = 10 * 60_000;
+const REFERENTIELS_INTERVAL_MS = 60 * 60_000;
+
+/**
+ * Kept while the application is open, not per mounting (27/12/2026): the courrier page of the
+ * guichet mounts this hook each time it is opened, and each opening read the station's parcels of
+ * 30 days again in full. Everything is read in full the first time for a station and after a time
+ * offline; in between, only what changed.
+ */
+const syncState = {
+  running: false,
+  lastPull: 0,
+  lastReferentiels: 0,
+  lastClock: 0,
+  fullReadFor: null as string | null,
+  lastStatus: null as string | null,
+  forceWanted: false,
+};
 
 /** enabled false: the sync already runs in the frame around the page. */
 export function useAutoSync(stationId?: string, enabled = true) {
@@ -21,12 +37,8 @@ export function useAutoSync(stationId?: string, enabled = true) {
     setLastSyncedAt,
     setLastSyncError,
   } = useConnection();
-  const runningRef = useRef(false);
   const stationRef = useRef(stationId);
   stationRef.current = stationId;
-  const lastPullRef = useRef(0);
-  const lastReferentielsRef = useRef(0);
-  const lastClockRef = useRef(0);
 
   const updateQueueState = useCallback(async () => {
     const count = await getPendingCount();
@@ -35,21 +47,25 @@ export function useAutoSync(stationId?: string, enabled = true) {
     return count;
   }, [setLastSyncError, setPendingCount]);
 
-  // force: pull and refresh reference data now (on start, on reconnection)
-  const runSync = useCallback(async (force = false) => {
-    if (runningRef.current || !isOnline()) {
+  // force: pull and refresh reference data now (on start, on reconnection). A forced run asked
+  // while another one runs (or offline) is made at the next run, not lost.
+  const runSync = useCallback(async (forceAsked = false) => {
+    if (syncState.running || !isOnline()) {
+      if (forceAsked) syncState.forceWanted = true;
       await updateQueueState();
       return;
     }
+    const force = forceAsked || syncState.forceWanted;
+    syncState.forceWanted = false;
 
-    runningRef.current = true;
+    syncState.running = true;
     setSyncing(true);
     setLastSyncError(null);
 
     try {
       // Gap between this device's clock and the server's: used to date what is recorded (deviceClock)
-      if (force || Date.now() - lastClockRef.current >= REFERENTIELS_INTERVAL_MS) {
-        lastClockRef.current = Date.now();
+      if (force || Date.now() - syncState.lastClock >= REFERENTIELS_INTERVAL_MS) {
+        syncState.lastClock = Date.now();
         await syncServerClock();
       }
       let result = { failed: 0, conflicts: [] as unknown[] };
@@ -68,12 +84,13 @@ export function useAutoSync(stationId?: string, enabled = true) {
 
       const now = Date.now();
       const visible = typeof document === 'undefined' || document.visibilityState === 'visible';
-      if (force || (visible && now - lastPullRef.current >= PULL_INTERVAL_MS)) {
-        lastPullRef.current = now;
+      if (force || (visible && now - syncState.lastPull >= PULL_INTERVAL_MS)) {
+        syncState.lastPull = now;
         await syncParcelsFromServer(stationRef.current, { full: force });
+        if (force) syncState.fullReadFor = stationRef.current ?? '';
       }
-      if (force || now - lastReferentielsRef.current >= REFERENTIELS_INTERVAL_MS) {
-        lastReferentielsRef.current = now;
+      if (force || now - syncState.lastReferentiels >= REFERENTIELS_INTERVAL_MS) {
+        syncState.lastReferentiels = now;
         await refreshAllReferentiels(stationRef.current);
       }
 
@@ -85,7 +102,7 @@ export function useAutoSync(stationId?: string, enabled = true) {
       setLastSyncError(error instanceof Error ? error.message : 'Erreur inconnue pendant la synchronisation');
       await updateQueueState();
     } finally {
-      runningRef.current = false;
+      syncState.running = false;
       setSyncing(false);
     }
   }, [setLastSyncError, setLastSyncedAt, setSyncing, updateQueueState]);
@@ -98,9 +115,14 @@ export function useAutoSync(stationId?: string, enabled = true) {
     return unsubscribe;
   }, [enabled, runSync]);
 
+  // Opening: everything read in full only the first time for the station and after a time offline
   useEffect(() => {
-    if (enabled && status === 'online') void runSync(true);
-  }, [enabled, runSync, status]);
+    if (!enabled) return;
+    const before = syncState.lastStatus;
+    syncState.lastStatus = status;
+    if (status !== 'online') return;
+    void runSync(syncState.fullReadFor !== (stationId ?? '') || before === 'offline');
+  }, [enabled, runSync, status, stationId]);
 
   useEffect(() => {
     if (!enabled) return;
