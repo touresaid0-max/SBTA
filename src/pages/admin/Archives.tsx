@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
   Archive, Database, HardDrive, Clock, Play, Search, X, RefreshCw,
-  Settings, CheckCircle2, AlertCircle, CalendarClock, Boxes, Ticket,
+  Settings, CheckCircle2, AlertCircle, AlertTriangle, CalendarClock, Boxes, Ticket,
   CreditCard, Bus, Loader2,
 } from 'lucide-react';
 import { supabase } from '../../services/supabase';
@@ -77,6 +77,22 @@ const ACTION_COLOR: Record<string, string> = {
   keep: '#6B7280',
 };
 
+/** Steps of a run that failed: the run itself still ends « completed » */
+const failedSteps = (details?: RunDetail[] | null) => (details ?? []).filter((d) => d.status === 'error');
+
+/** Parcels: only the withdrawn ones, counted from their withdrawal (migration 20261228170000) */
+const onlyWithdrawn = (p: Policy) => p.source_table === 'parcels' && p.date_column === 'delivered_at';
+
+/** What the rule will take the next night, said before the user shortens it or turns it on */
+function ruleWarning(p: Policy, months: number) {
+  const what = onlyWithdrawn(p)
+    ? (months === 0 ? 'tous les courriers retirés' : `les courriers retirés depuis plus de ${months} mois`)
+    : `« ${p.label} » : ${months === 0 ? 'toutes les lignes, même récentes' : `toutes les lignes de plus de ${months} mois`}`;
+  return p.action === 'purge'
+    ? `Seront effacés définitivement dès la nuit prochaine, sans copie :\n${what}.`
+    : `Iront dans la page Archives dès la nuit prochaine :\n${what}.\n\nLes autres écrans et les rapports ne les compteront plus.`;
+}
+
 function fmtDate(d?: string | null) {
   if (!d) return '—';
   try {
@@ -117,11 +133,14 @@ export default function Archives() {
       "Lancer l'archivage maintenant ?\n\nLes données plus anciennes que la durée de conservation configurée seront déplacées vers les archives (consultables) et retirées des tables actives."
     )) return;
     setRunning(true);
-    const { error } = await supabase.rpc('run_archive', { p_run_type: 'manual' });
+    const { data: runId, error } = await supabase.rpc('run_archive', { p_run_type: 'manual' });
     if (error) {
       toast.error(error.message || "Échec de l'archivage");
     } else {
-      toast.success('Archivage terminé');
+      const { data: run } = await supabase.from('archive_runs').select('details').eq('id', runId as string).maybeSingle();
+      const failed = failedSteps((run as { details: RunDetail[] } | null)?.details);
+      if (failed.length > 0) toast.error(`Archivage terminé, mais en échec pour : ${failed.map((d) => d.label).join(', ')}`);
+      else toast.success('Archivage terminé');
       await loadDashboard();
     }
     setRunning(false);
@@ -264,10 +283,14 @@ function DashboardTab({ dashboard }: { dashboard: Dashboard | null }) {
           </div>
         ) : (
           <div className="divide-y" style={{ borderColor: 'var(--border)' }}>
-            {dashboard.last_runs.map((r) => (
+            {dashboard.last_runs.map((r) => {
+              const failed = failedSteps(r.details);
+              return (
               <div key={r.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
                 <div className="flex items-center gap-3">
-                  {r.status === 'completed' ? (
+                  {r.status === 'completed' && failed.length > 0 ? (
+                    <AlertTriangle className="h-5 w-5" style={{ color: '#D97706' }} />
+                  ) : r.status === 'completed' ? (
                     <CheckCircle2 className="h-5 w-5" style={{ color: '#0B7439' }} />
                   ) : r.status === 'failed' ? (
                     <AlertCircle className="h-5 w-5" style={{ color: '#AF3029' }} />
@@ -281,6 +304,15 @@ function DashboardTab({ dashboard }: { dashboard: Dashboard | null }) {
                     <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
                       {r.run_type === 'auto' ? 'Automatique' : 'Manuel'}
                     </div>
+                    {failed.length > 0 && (
+                      <div
+                        className="text-xs font-medium"
+                        style={{ color: '#B45309' }}
+                        title={failed.map((d) => `${d.label} : ${d.error ?? 'erreur inconnue'}`).join('\n')}
+                      >
+                        En échec : {failed.map((d) => d.label).join(', ')}
+                      </div>
+                    )}
                   </div>
                 </div>
                 <div className="text-right text-xs" style={{ color: 'var(--text-secondary)' }}>
@@ -289,7 +321,8 @@ function DashboardTab({ dashboard }: { dashboard: Dashboard | null }) {
                   <span className="font-semibold" style={{ color: '#D97706' }}>{r.total_purged}</span> purgés
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
@@ -502,12 +535,36 @@ function ConfigTab({ policies, isAdmin, onChanged }: {
   policies.forEach((p) => { (grouped[p.category] ||= []).push(p); });
 
   const updatePolicy = async (source_table: string, patch: Partial<Policy>) => {
-    if (!isAdmin) return;
+    if (!isAdmin) return false;
     setSaving(source_table);
     const { error } = await supabase.from('archive_policies').update(patch).eq('source_table', source_table);
     if (error) toast.error("Modification refusée");
     else { toast.success('Mis à jour'); await onChanged(); }
     setSaving(null);
+    return !error;
+  };
+
+  // A shorter duration takes effect the next night: confirmed first, the field goes back otherwise
+  const changeRetention = async (p: Policy, input: HTMLInputElement) => {
+    const v = parseInt(input.value, 10);
+    if (v === p.retention_months) return;
+    const accepted = !Number.isNaN(v) && v >= 0 && (v > p.retention_months || !p.is_active || await confirmDialog({
+      title: `${p.label} : ${v} mois au lieu de ${p.retention_months} ?`,
+      message: ruleWarning(p, v),
+      confirmLabel: 'Réduire la durée',
+      danger: true,
+    }));
+    if (!accepted || !await updatePolicy(p.source_table, { retention_months: v })) input.value = String(p.retention_months);
+  };
+
+  const toggleActive = async (p: Policy) => {
+    if (!p.is_active && !await confirmDialog({
+      title: `Activer « ${p.label} » ?`,
+      message: ruleWarning(p, p.retention_months),
+      confirmLabel: 'Activer',
+      danger: true,
+    })) return;
+    await updatePolicy(p.source_table, { is_active: !p.is_active });
   };
 
   return (
@@ -537,25 +594,27 @@ function ConfigTab({ policies, isAdmin, onChanged }: {
                     </span>
                   </div>
                   <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                    Table {p.source_table} · ancienneté sur {p.date_column}
+                    Table {p.source_table} · ancienneté sur {p.date_column}{onlyWithdrawn(p) && ' · courriers retirés seulement'}
                   </div>
                 </div>
+                {p.action === 'keep' ? (
+                  <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+                    {p.source_table === 'parcel_tracking_events' ? 'Archivé avec son courrier' : 'Jamais archivé'}
+                  </div>
+                ) : (
                 <div className="flex items-center gap-4">
                   <label className="flex items-center gap-2 text-xs" style={{ color: 'var(--text-secondary)' }}>
                     Conservation
                     <input
                       type="number" min={0} defaultValue={p.retention_months} disabled={!isAdmin || saving === p.source_table}
-                      onBlur={(e) => {
-                        const v = parseInt(e.target.value, 10);
-                        if (!Number.isNaN(v) && v !== p.retention_months) updatePolicy(p.source_table, { retention_months: v });
-                      }}
+                      onBlur={(e) => { void changeRetention(p, e.currentTarget); }}
                       className="w-16 rounded-lg border px-2 py-1.5 text-sm text-center focus:outline-none focus:ring-2"
                       style={{ borderColor: 'var(--border)', color: 'var(--text-primary)' }}
                     />
                     mois
                   </label>
                   <button
-                    onClick={() => updatePolicy(p.source_table, { is_active: !p.is_active })}
+                    onClick={() => { void toggleActive(p); }}
                     disabled={!isAdmin || saving === p.source_table}
                     className="relative h-6 w-11 rounded-full transition-colors disabled:opacity-50"
                     style={{ backgroundColor: p.is_active ? 'var(--primary)' : 'var(--border)' }}
@@ -567,6 +626,7 @@ function ConfigTab({ policies, isAdmin, onChanged }: {
                     />
                   </button>
                 </div>
+                )}
               </div>
             ))}
             {(grouped[cat] || []).length === 0 && (
