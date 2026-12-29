@@ -2,7 +2,8 @@ import type { Table } from 'dexie';
 import { db, type SyncQueueItem } from './db';
 import { MIN_ABANDON_REASON, NOT_SENT_STATUSES, RefusedByServer, byQueueOrder, isPermanentError, isWaitingToSend, nextRetryAt, retryDelayMs } from '@/services/offline/queueRules';
 import { supabase } from '@/services/supabase';
-import { trustedNow, trustedNowIso } from '@/services/offline/deviceClock';
+import { clockOffsetMs, trustedNow, trustedNowIso } from '@/services/offline/deviceClock';
+import { changesAssignment, judgeQueuedAssignment, onlyWhatChanged, withoutAssignment, type Assignment } from './departAssignment';
 import { storedPhoneOrEmpty } from '@/utils/phoneCI';
 import { uuidV4 } from '@/utils/uuid';
 
@@ -552,8 +553,10 @@ export async function enqueueUpdate(
   id: string,
   patch: Record<string, unknown>,
   local?: LocalWrite,
+  /** `before`: bus and driver the departure had on this device before the change */
+  meta?: { before?: Assignment },
 ): Promise<{ queued: boolean; error?: string }> {
-  return sendOrQueue(store, 'update', { id, ...patch }, () => executeUpdate(store, id, patch), undefined, local);
+  return sendOrQueue(store, 'update', { id, ...patch }, () => executeUpdate(store, id, onlyWhatChanged(patch, meta?.before)), meta, local);
 }
 
 /** Delete: sent now if possible, otherwise queued. */
@@ -927,6 +930,53 @@ async function markSentRecordsSynced(sent: Array<[StoreName, string]>): Promise<
   }
 }
 
+const OUTDATED_ASSIGNMENT = 'Car ou chauffeur déjà changé depuis : cette ancienne modification n\'a pas remplacé la plus récente';
+
+/**
+ * A change of bus or driver from the queue, compared with the server before it is sent (see
+ * departAssignment). Returns what is left to send, and whether the bus and driver were set aside
+ * because someone changed them since: the device then takes the server's.
+ */
+async function checkQueuedAssignment(
+  item: SyncQueueItem, id: string, patch: Record<string, unknown>,
+): Promise<{ patch: Record<string, unknown>; outdated: boolean }> {
+  const before = (item.meta as { before?: Assignment } | undefined)?.before;
+  const changed = onlyWhatChanged(patch, before);
+  if (!changesAssignment(changed)) return { patch: changed, outdated: false };
+
+  const { data: server, error } = await supabase.from('schedules').select('bus_id, driver_id, updated_at').eq('id', id).maybeSingle();
+  if (error) throw error;
+  // Not on the server (its creation waits): executeUpdate deals with it
+  if (!server) return { patch: changed, outdated: false };
+
+  // An earlier change of this device may still be waiting (it failed, this one goes first)
+  const earlier = await db.sync_queue.where('entity').equals('departs')
+    .filter(i => i.op === 'update' && (i.id ?? 0) < (item.id ?? 0) && NOT_SENT_STATUSES.includes(i.status)
+      && String(i.payload?.id ?? '') === id)
+    .toArray();
+  const startedFrom = [before, ...earlier.map(i => (i.meta as { before?: Assignment } | undefined)?.before)]
+    .filter((b): b is Assignment => Boolean(b));
+
+  const verdict = judgeQueuedAssignment(changed, server, Date.parse(item.created_at) + clockOffsetMs(), startedFrom);
+  if (verdict === 'send') return { patch: changed, outdated: false };
+  if (verdict === 'outdated') await takeServerAssignment(id, server);
+  return { patch: withoutAssignment(changed), outdated: verdict === 'outdated' };
+}
+
+/** The device shows (and prints) the server's bus and driver, also on a past day no longer read again. */
+async function takeServerAssignment(id: string, server: Assignment): Promise<void> {
+  try {
+    const { fetchBusAndDriverNames } = await import('./offlineStore');
+    const { plates, drivers } = await fetchBusAndDriverNames(server.bus_id ? [server.bus_id] : [], server.driver_id ? [server.driver_id] : []);
+    const plate = server.bus_id ? plates.get(server.bus_id) : undefined;
+    const driver = server.driver_id ? drivers.get(server.driver_id) : undefined;
+    await (db.departs as Table<any, string>).update(id, {
+      ...(plate ? { bus_id: server.bus_id, bus_plate: plate, bus_name: plate } : {}),
+      ...(driver ? { driver_id: server.driver_id, driver_name: driver } : {}),
+    });
+  } catch { /* taken again at the next reading of the departures */ }
+}
+
 let flushing = false;
 
 /**
@@ -1218,9 +1268,23 @@ export async function flushSyncQueue(): Promise<FlushResult> {
           await executeInsert(item.entity as StoreName, item.payload, authorOf(item));
         } else if (item.op === 'update') {
           const id = item.payload.id as string;
-          const { id: _removed, ...patch } = item.payload;
+          const { id: _removed, ...queuedPatch } = item.payload;
           void _removed;
-          await executeUpdate(item.entity as StoreName, id, patch);
+          let patch: Record<string, unknown> = queuedPatch;
+          let outdated = false;
+          if (item.entity === 'departs' && changesAssignment(queuedPatch)) {
+            ({ patch, outdated } = await checkQueuedAssignment(item, id, queuedPatch));
+          }
+          if (Object.keys(patch).length > 0) await executeUpdate(item.entity as StoreName, id, patch);
+          if (outdated) {
+            // Kept in the queue window as a trace, never sent
+            await db.sync_queue.update(item.id, {
+              status: 'abandoned', abandon_reason: OUTDATED_ASSIGNMENT, abandoned_at: nowIso(),
+              abandoned_by: 'l\'application', sending_since: undefined, last_error: undefined,
+            });
+            succeeded++;
+            continue;
+          }
         } else if (item.op === 'delete') {
           const id = item.payload.id as string;
           await executeDelete(item.entity as StoreName, id);
