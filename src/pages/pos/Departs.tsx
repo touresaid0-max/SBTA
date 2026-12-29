@@ -20,6 +20,7 @@ import {
   stationSeatsNow, seatRangesLabel,
 } from '@/services/pos/departService';
 import { getByDeparts, groupByDepart, syncDepartsAndTicketsFromServer, lastServerSyncAt, POS_SERVER_SYNCED_EVENT, type ServerSyncResult } from '@/services/pos/offlineStore';
+import { expireReferentiels } from '@/services/pos/referentiels';
 import { supabase } from '@/services/supabase';
 import { getPendingCount, isOnline } from '@/services/pos/syncEngine';
 import { getDepensesForDepart } from '@/services/pos/depenseService';
@@ -447,6 +448,8 @@ export default function POSDeparts() {
   const reloadFromServer = async () => {
     if (reloading) return;
     setReloading(true);
+    // Lines, fares, buses, drivers and stations too: kept 10 minutes on the device otherwise
+    expireReferentiels();
     try {
       const res = await syncDepartsAndTicketsFromServer(session?.station_id, range.from, session?.counter_id, { full: true });
       setServerSync(res);

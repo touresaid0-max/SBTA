@@ -3,7 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import POSLayout from '@/components/pos/POSLayout';
 import { usePOSSession } from '@/services/pos/POSSessionContext';
 import { convoyMoney, getDepartById, isDepartForCounter, isFormerStationDepart } from '@/services/pos/departService';
-import { syncDepartsAndTicketsFromServer, localUpdate, getById } from '@/services/pos/offlineStore';
+import { syncDepartsAndTicketsFromServer, localUpdate, getById, POS_SERVER_SYNCED_EVENT } from '@/services/pos/offlineStore';
 import {
   sellTicket, sellTickets, PartialSaleError, getTicketsForDepart, getSoldSeats, neverPrinted,
   calculatePrice, getStations, generateTicketNumber, getTarifs, getRouteCityStops,
@@ -211,14 +211,24 @@ export default function POSVente() {
 
   useEffect(() => { loadData(); }, [loadData]);
 
-  // Auto-reload after offline sync completes so seats/tickets reflect server state
+  // Sales sent: the screen is read again from the DEVICE. This check runs every 5 s, even with
+  // nothing to send: it used to read the server again each time (departures, lines, fares and
+  // stations, twice), more than half of all the data sent by the server (29/12/2026).
   const prevSyncingRef = useRef(false);
   useEffect(() => {
     if (prevSyncingRef.current && !syncing && lastSyncedAt) {
-      loadData();
+      void loadLocalData(false);
     }
     prevSyncingRef.current = syncing;
-  }, [syncing, lastSyncedAt, loadData]);
+  }, [syncing, lastSyncedAt, loadLocalData]);
+
+  // Automatic server reading (every 30 s, see useAutoSync), just written on the device: the seats
+  // sold on the other posts, a departure changed or deleted by the admin
+  useEffect(() => {
+    const refresh = () => { void loadLocalData(true); };
+    window.addEventListener(POS_SERVER_SYNCED_EVENT, refresh);
+    return () => window.removeEventListener(POS_SERVER_SYNCED_EVENT, refresh);
+  }, [loadLocalData]);
 
   useEffect(() => {
     if (session?.counter_id) {

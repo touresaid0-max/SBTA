@@ -72,6 +72,25 @@ const QUERIES: Record<RefType, () => Promise<unknown[]>> = {
   },
 };
 
+// Lists read from the server less than 10 minutes ago: the device's copy is used without asking
+// again (29/12/2026: every opening of a screen, and the sale screen every 5 s, read them all).
+// Kept in memory only: the lists are read again when the app is opened. An empty list is asked
+// again after a minute, in case it was only a wrong answer.
+const FRESH_MS = 10 * 60_000;
+const FRESH_EMPTY_MS = 60_000;
+const freshUntil = new Map<RefType, number>();
+
+function isFresh(type: RefType): boolean {
+  const left = (freshUntil.get(type) ?? 0) - Date.now();
+  // Device clock put back meanwhile: more time left than possible, read again
+  return left > 0 && left <= FRESH_MS;
+}
+
+/** « Recharger depuis le serveur »: the lists are asked to the server again at the next reading. */
+export function expireReferentiels(): void {
+  freshUntil.clear();
+}
+
 export async function refreshReferentiel(type: RefType): Promise<unknown[]> {
   // Without a valid login the database answers drivers with an empty list and no error (users
   // are hidden by RLS) while lines and buses still come back: never read in that state.
@@ -94,6 +113,7 @@ export async function refreshReferentiel(type: RefType): Promise<unknown[]> {
     updated_at: new Date().toISOString(),
   };
   await db.referentiels.put(record);
+  freshUntil.set(type, Date.now() + (data.length > 0 ? FRESH_MS : FRESH_EMPTY_MS));
   return data;
 }
 
@@ -124,6 +144,7 @@ export async function getReferentiel<T = unknown>(type: RefType): Promise<T[]> {
   // a destination, opening of the sale screen…) wait the 3 s below when the line was cut but the
   // station's network still up (requests left without answer)
   if (!isOnline()) return copy ?? [];
+  if (copy && isFresh(type)) return copy;
 
   const fromServer = refreshOnce(type) as Promise<T[]>;
   // No copy on the device (first use): the server is needed
