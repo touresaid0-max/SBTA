@@ -6,6 +6,7 @@ import toast from 'react-hot-toast';
 import { useAuthStore } from '../../store/authStore';
 import ChatPanel from '../../components/admin/ChatPanel';
 import SessionHistoryPanel from '../../components/admin/SessionHistoryPanel';
+import WhoWorkedTab from '../../components/admin/WhoWorkedTab';
 
 interface ConnectedUser {
   id: string;
@@ -58,6 +59,8 @@ export default function Connexion() {
   // User whose connection history is shown (click on the session duration)
   const [historyTarget, setHistoryTarget] = useState<ConnectedUser | null>(null);
   const [autoRefresh, setAutoRefresh] = useState(true);
+  // « En ce moment » (live) or « Qui travaillait ? » (a past day, by line or station)
+  const [tab, setTab] = useState<'live' | 'day'>('live');
   const [unreadMap, setUnreadMap] = useState<Map<string, number>>(new Map());
 
   const loadUsers = useCallback(async () => {
@@ -163,10 +166,10 @@ export default function Connexion() {
   }, [loadUsers]);
 
   useEffect(() => {
-    if (!autoRefresh) return;
+    if (!autoRefresh || tab !== 'live') return;
     const interval = setInterval(() => { loadUsers(); loadUnreadCounts(); }, 30000);
     return () => clearInterval(interval);
-  }, [autoRefresh, loadUsers]);
+  }, [autoRefresh, loadUsers, tab]);
 
   useEffect(() => {
     if (!currentUser || !canChat) return;
@@ -243,18 +246,43 @@ export default function Connexion() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Connexions en direct</h1>
-          <p className="text-sm text-gray-500 mt-1">Suivi des sessions utilisateurs actives</p>
+          <h1 className="text-2xl font-bold text-gray-900">{tab === 'live' ? 'Connexions en direct' : 'Connexions'}</h1>
+          <p className="text-sm text-gray-500 mt-1">{tab === 'live' ? 'Suivi des sessions utilisateurs actives' : 'Retrouver qui travaillait un jour donné, sans connaître le nom'}</p>
         </div>
-        <button
+        {tab === 'live' && <button
           onClick={() => { setLoading(true); loadUsers(); }}
           className="flex items-center gap-2 px-4 py-2 bg-white border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors text-sm font-medium text-gray-700"
         >
           <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
           Actualiser
-        </button>
+        </button>}
       </div>
 
+      <div className="inline-flex rounded-lg border border-gray-200 overflow-hidden bg-white">
+        {([['live', 'En ce moment'], ['day', 'Qui travaillait ?']] as const).map(([key, label]) => (
+          <button key={key} type="button" onClick={() => { setTab(key); setHistoryTarget(null); }} aria-pressed={tab === key}
+            className={`px-4 py-2.5 text-sm font-medium transition-colors ${tab === key ? 'bg-emerald-600 text-white' : 'text-gray-600 hover:bg-gray-50'}`}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'day' && (
+        <WhoWorkedTab
+          roleLabels={ROLE_LABELS}
+          roleColors={ROLE_COLORS}
+          onOpenHistory={r => {
+            const live = users.find(u => u.id === r.user_id);
+            setChatTarget(null);
+            setHistoryTarget({
+              id: r.user_id, full_name: r.full_name, first_name: '', last_name: '', email: '', role: r.role,
+              station_name: r.station_name ?? '', counter_name: r.counter_number ?? '', is_online: live?.is_online ?? r.end_kind === 'en_cours',
+            });
+          }}
+        />
+      )}
+
+      {tab === 'live' && <>
       {/* Stats Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div className="bg-white rounded-xl border border-gray-200 p-5 flex items-center gap-4">
@@ -473,6 +501,8 @@ export default function Connexion() {
           </table>
         </div>
       </div>
+
+      </>}
 
       {/* Connection history (click on the session duration) */}
       {historyTarget && (

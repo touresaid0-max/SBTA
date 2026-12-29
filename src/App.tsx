@@ -158,6 +158,7 @@ const EmployeesPage = lazyPage(() => import('./pages/rh/EmployeesPage'));
 const EmployeeDetail = lazyPage(() => import('./pages/rh/EmployeeDetail'));
 const EmployeeForm = lazyPage(() => import('./pages/rh/EmployeeForm'));
 const DriversPage = lazyPage(() => import('./pages/rh/DriversPage'));
+const DriverDeparturesPage = lazyPage(() => import('./pages/rh/DriverDeparturesPage'));
 const PayrollPage = lazyPage(() => import('./pages/rh/PayrollPage'));
 const RHReportsPage = lazyPage(() => import('./pages/rh/ReportsPage'));
 const ContractualPayPage = lazyPage(() => import('./pages/rh/ContractualPayPage'));
@@ -538,6 +539,7 @@ function App() {
             <Route path="rh/employees/:id"          element={<ProtectedRoute roles={['rh', 'admin']}><EmployeeDetail /></ProtectedRoute>} />
             <Route path="rh/employees/:id/edit"     element={<ProtectedRoute roles={['rh', 'admin']}><EmployeeForm /></ProtectedRoute>} />
             <Route path="rh/drivers"                element={<ProtectedRoute roles={['rh', 'admin']}><DriversPage /></ProtectedRoute>} />
+            <Route path="rh/driver-departures"      element={<ProtectedRoute roles={['rh', 'admin']}><DriverDeparturesPage /></ProtectedRoute>} />
             <Route path="rh/payroll"                element={<ProtectedRoute roles={['rh', 'admin']}><PayrollPage /></ProtectedRoute>} />
             <Route path="rh/reports"                element={<ProtectedRoute roles={['rh', 'admin', 'daf', 'dg']}><RHReportsPage /></ProtectedRoute>} />
             <Route path="rh/contractual-pay"        element={<ProtectedRoute roles={['rh', 'admin']}><ContractualPayPage /></ProtectedRoute>} />
