@@ -4,6 +4,8 @@ import toast from 'react-hot-toast'
 import { AlertTriangle, RefreshCw, Search } from 'lucide-react'
 import { supabase } from '@/services/supabase'
 import ExportButton from '@/components/shared/ExportButton'
+import Pagination from '@/components/pos/Pagination'
+import { DEFAULT_PAGE_SIZE, PAGE_SIZE_OPTIONS, readPageSize } from '@/hooks/usePagination'
 import { useLatestRequest } from '@/hooks/useLatestRequest'
 import { safeFormatISO } from '@/utils/safeFormat'
 import { exportSearchExcel, exportSearchPdf, type SearchExport } from '@/utils/rhSearchExport'
@@ -31,7 +33,7 @@ interface DepartureRow {
   driver_count: number
 }
 
-const PAGE = 200
+const PAGE_SIZE_KEY = 'sbta_rh_driver_departures_page_size'
 const EXPORT_PAGE = 1000
 const EXPORT_MAX = 5000
 const MAX_DAYS = 92
@@ -66,7 +68,10 @@ export default function DriverDeparturesPage() {
   const [routes, setRoutes] = useState<{ id: string; name: string; is_active: boolean | null }[]>([])
   const [rows, setRows] = useState<DepartureRow[]>([])
   const [loading, setLoading] = useState(true)
-  const [loadingMore, setLoadingMore] = useState(false)
+  // Filters of the rows shown: a page change keeps the table on screen, a filter change does not
+  const [loadedKey, setLoadedKey] = useState<string | null>(null)
+  const [pageSize, setPageSize] = useState(() => readPageSize(PAGE_SIZE_KEY, PAGE_SIZE_OPTIONS, DEFAULT_PAGE_SIZE))
+  const [pageOf, setPageOf] = useState({ key: '', page: 1 })
   const [exporting, setExporting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const beginRequest = useLatestRequest()
@@ -86,6 +91,16 @@ export default function DriverDeparturesPage() {
     : differenceInCalendarDays(parseISO(to), parseISO(from)) > MAX_DAYS ? 'Choisissez une période de 3 mois au plus.'
     : null
 
+  // The page belongs to its filters: any other filter starts again at page 1
+  const filterKey = `${from}|${to}|${routeId}|${query}`
+  const page = pageOf.key === filterKey ? pageOf.page : 1
+  const setPage = (n: number) => setPageOf({ key: filterKey, page: n })
+  const changePageSize = (size: number) => {
+    setPageSize(size)
+    setPage(1)
+    try { localStorage.setItem(PAGE_SIZE_KEY, String(size)) } catch { /* not remembered */ }
+  }
+
   const fetchPage = useCallback((limit: number, offset: number) =>
     supabase.rpc('get_rh_driver_departures', {
       p_from: from, p_to: to, p_route_id: routeId || null, p_search: query || null, p_limit: limit, p_offset: offset,
@@ -93,45 +108,35 @@ export default function DriverDeparturesPage() {
 
   const load = useCallback(async () => {
     const isCurrent = beginRequest()
-    setLoadingMore(false)
-    if (periodError) { setRows([]); setError(null); setLoading(false); return }
+    if (periodError) { setRows([]); setLoadedKey(null); setError(null); setLoading(false); return }
     setLoading(true)
-    const { data, error: err } = await fetchPage(PAGE, 0)
+    const { data, error: err } = await fetchPage(pageSize, (page - 1) * pageSize)
     if (!isCurrent()) return
     if (err) {
       console.error('get_rh_driver_departures:', err.message)
       setRows([])
+      setLoadedKey(null)
       setError('Impossible de charger les départs. Vérifiez la connexion Internet puis réessayez.')
+    } else if (page > 1 && (data ?? []).length === 0) {
+      // Departures were cancelled meanwhile: this page no longer exists
+      setPageOf({ key: filterKey, page: 1 })
+      return
     } else {
       setRows((data ?? []) as DepartureRow[])
+      setLoadedKey(filterKey)
       setError(null)
     }
     setLoading(false)
-  }, [fetchPage, periodError, beginRequest])
+  }, [fetchPage, periodError, beginRequest, page, pageSize, filterKey])
 
   useEffect(() => { void load() }, [load])
 
+  const ready = loadedKey === filterKey
   const total = rows[0]?.total_count ?? 0
   const drivers = rows[0]?.driver_count ?? 0
   const routeName = routes.find(r => r.id === routeId)?.name ?? ''
   const fromLabel = safeFormatISO(from, 'dd/MM/yyyy')
   const toLabel = safeFormatISO(to, 'dd/MM/yyyy')
-
-  const loadMore = async () => {
-    const isCurrent = beginRequest()
-    setLoadingMore(true)
-    const { data, error: err } = await fetchPage(PAGE, rows.length)
-    if (!isCurrent()) return
-    if (err) toast.error('La suite n’a pas pu être chargée')
-    else {
-      const more = (data ?? []) as DepartureRow[]
-      setRows(prev => {
-        const known = new Set(prev.map(r => r.schedule_id))
-        return [...prev, ...more.filter(r => !known.has(r.schedule_id))]
-      })
-    }
-    setLoadingMore(false)
-  }
 
   const onExport = async (kind: 'excel' | 'pdf') => {
     if (exporting) return
@@ -147,9 +152,9 @@ export default function DriverDeparturesPage() {
         for (let offset = 0; offset < total; offset += EXPORT_PAGE) {
           const { data, error: err } = await fetchPage(EXPORT_PAGE, offset)
           if (err) throw err
-          const page = (data ?? []) as DepartureRow[]
-          all.push(...page)
-          if (page.length < EXPORT_PAGE) break
+          const part = (data ?? []) as DepartureRow[]
+          all.push(...part)
+          if (part.length < EXPORT_PAGE) break
         }
       }
       const def: SearchExport<DepartureRow> = {
@@ -220,7 +225,7 @@ export default function DriverDeparturesPage() {
         {periodError && <p className="mt-3 flex items-center gap-1.5 text-sm text-[#B45309]"><AlertTriangle className="w-4 h-4" />{periodError}</p>}
       </div>
 
-      {!loading && !error && !periodError && (
+      {ready && !error && !periodError && (
         <p className="text-sm text-[#4A6B55]" aria-live="polite">
           <b className="text-[#1A2E22]">{plural(total, 'départ')}</b>, <b className="text-[#1A2E22]">{plural(drivers, 'chauffeur')}</b>{' '}
           {from === to ? <>le <b className="text-[#1A2E22]">{fromLabel}</b></> : <>du <b className="text-[#1A2E22]">{fromLabel}</b> au <b className="text-[#1A2E22]">{toLabel}</b></>}
@@ -237,12 +242,12 @@ export default function DriverDeparturesPage() {
 
       {!error && !periodError && (
         <div className="bg-white rounded-2xl border border-[#E2EAE5] overflow-hidden">
-          {loading ? (
+          {!ready ? (
             <div className="py-12 text-center text-sm text-[#6B7280]"><RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-[#9CA3AF]" />Chargement…</div>
           ) : rows.length === 0 ? (
             <p className="py-12 text-center text-sm text-[#6B7280]">Aucun départ ne correspond à cette recherche.</p>
           ) : (
-            <>
+            <div className={loading ? 'opacity-50 pointer-events-none' : ''} aria-busy={loading}>
             <ul className="md:hidden divide-y divide-[#E2EAE5]">
               {rows.map(r => (
                 <li key={r.schedule_id} className="px-4 py-3 space-y-2 text-sm">
@@ -294,15 +299,19 @@ export default function DriverDeparturesPage() {
                 </tbody>
               </table>
             </div>
-            </>
+            </div>
           )}
-          {!loading && rows.length < total && (
-            <div className="border-t border-[#E2EAE5] px-4 py-3 flex items-center justify-between gap-3 flex-wrap text-sm text-[#6B7280]">
-              <span>{rows.length.toLocaleString('fr-FR')} départs affichés sur {total.toLocaleString('fr-FR')}</span>
-              <button type="button" onClick={() => void loadMore()} disabled={loadingMore}
-                className="px-4 py-2 rounded-lg border border-[#E2EAE5] font-medium text-[#0B7439] hover:bg-[#F8FAF8] disabled:opacity-50">
-                {loadingMore ? 'Chargement…' : 'Afficher la suite'}
-              </button>
+          {ready && total > 0 && (
+            <div className="border-t border-[#E2EAE5] px-4 py-2">
+              <Pagination
+                page={page}
+                pageCount={Math.max(1, Math.ceil(total / pageSize))}
+                pageSize={pageSize}
+                total={total}
+                onPageChange={setPage}
+                onPageSizeChange={changePageSize}
+                itemLabel={total > 1 ? 'départs' : 'départ'}
+              />
             </div>
           )}
         </div>

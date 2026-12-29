@@ -4,6 +4,8 @@ import toast from 'react-hot-toast';
 import { AlertTriangle, RefreshCw, Search, UserX } from 'lucide-react';
 import { supabase } from '../../services/supabase';
 import ExportButton from '../shared/ExportButton';
+import Pagination from '../pos/Pagination';
+import { usePagination } from '../../hooks/usePagination';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { safeFormatISO } from '../../utils/safeFormat';
 import { exportSearchExcel, exportSearchPdf, type SearchExport } from '../../utils/rhSearchExport';
@@ -46,6 +48,7 @@ const hours = (m: number) => `${Math.floor(m / 60)} h ${String(m % 60).padStart(
 const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? 's' : ''}`;
 
 const MAX_DAYS = 31;
+const NO_ROWS: PresenceRow[] = [];
 const dayText = (d: string) => safeFormatISO(d, 'dd/MM');
 /** « 28/12 », « du 26/12 au 28/12 » when the days follow each other, otherwise each day */
 const daysText = (days: string[]) => {
@@ -143,6 +146,11 @@ export default function WhoWorkedTab({ roleLabels, roleColors, onOpenHistory }: 
       { key: 'gare', title: `Autres agents de la gare ${stationNames}`, hint: 'Bagages, courrier et guichets qui ont vendu sur une autre ligne', ofLine: false, list: shown.filter(r => r.line_tickets === 0) },
     ];
   }, [rows, shown, routeId, routeName, several]);
+
+  // Same pagination as the bus list, one per table: back to page 1 when a filter changes
+  const resetKey = `${from}|${to}|${routeId}|${station}|${role}|${search}`;
+  const firstPages = usePagination(groups[0].list, 'sbta_rh_presence_page_size', resetKey);
+  const secondPages = usePagination(groups[1]?.list ?? NO_ROWS, 'sbta_rh_presence_station_page_size', resetKey);
 
   const roles = useMemo(() => [...new Set(rows.map(r => r.role))].sort((a, b) => roleName(a).localeCompare(roleName(b))), [rows]); // eslint-disable-line react-hooks/exhaustive-deps
   const fromLabel = safeFormatISO(from, 'dd/MM/yyyy');
@@ -271,14 +279,17 @@ export default function WhoWorkedTab({ roleLabels, roleColors, onOpenHistory }: 
         </div>
       )}
 
-      {!loading && !error && groups.filter(g => g.list.length > 0).map(g => (
+      {!loading && !error && groups.map((g, i) => {
+        const pages = i === 0 ? firstPages : secondPages;
+        if (g.list.length === 0) return null;
+        return (
         <section key={g.key} className="bg-white rounded-xl border border-gray-200 overflow-hidden">
           <div className="px-4 md:px-5 py-3.5 border-b border-gray-200">
             <h2 className="text-sm font-bold text-gray-900">{g.title}</h2>
             <p className="text-xs text-gray-500">{g.hint}</p>
           </div>
           <ul className="md:hidden divide-y divide-gray-100">
-            {g.list.map(r => (
+            {pages.pageItems.map(r => (
               <li key={r.user_id}>
                 <button type="button" onClick={() => onOpenHistory(r)} className="w-full text-left px-4 py-3 space-y-2 active:bg-gray-50">
                   <span className="flex items-start justify-between gap-3">
@@ -312,7 +323,7 @@ export default function WhoWorkedTab({ roleLabels, roleColors, onOpenHistory }: 
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                {g.list.map(r => (
+                {pages.pageItems.map(r => (
                     <tr key={r.user_id} onClick={() => onOpenHistory(r)} className="hover:bg-gray-50 cursor-pointer align-top">
                       <td className="px-5 py-3">
                         <button type="button" onClick={e => { e.stopPropagation(); onOpenHistory(r); }} title="Voir l’historique des connexions"
@@ -341,8 +352,20 @@ export default function WhoWorkedTab({ roleLabels, roleColors, onOpenHistory }: 
               </tbody>
             </table>
           </div>
+          <div className="border-t border-gray-200 px-4 py-2">
+            <Pagination
+              page={pages.page}
+              pageCount={pages.pageCount}
+              pageSize={pages.pageSize}
+              total={pages.total}
+              onPageChange={pages.setPage}
+              onPageSizeChange={pages.setPageSize}
+              itemLabel={pages.total > 1 ? 'personnes' : 'personne'}
+            />
+          </div>
         </section>
-      ))}
+        );
+      })}
 
       <p className="text-xs text-gray-500 max-w-3xl">
         « Fin non enregistrée » : l’agent a fermé l’application sans se déconnecter. « Non enregistrée » : il a vendu ou enregistré un courrier sans nouvelle connexion. Un clic sur un agent ouvre son historique de connexions.
