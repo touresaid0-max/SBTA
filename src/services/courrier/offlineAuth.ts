@@ -21,9 +21,9 @@ const credentials = createCredentialStore<StoredSession>('sbta_courrier_offline_
 // The server did not answer (no network, timeout, server down) — as opposed to a refused password
 function isNetworkError(err: any): boolean {
   if (!err) return false;
-  if (err.name === 'AuthRetryableFetchError' || err instanceof TypeError) return true;
+  if (err.name === 'AuthRetryableFetchError' || err.name === 'TimeoutError' || err.name === 'AbortError' || err instanceof TypeError) return true;
   if (Number(err.status ?? 0) >= 500) return true;
-  return /failed to fetch|network|load failed|timeout|délai/i.test(String(err.message ?? ''));
+  return /failed to fetch|network|load failed|timeout|délai|ne répond pas|abort/i.test(String(err.message ?? ''));
 }
 
 function isRejectedPassword(err: any): boolean {
