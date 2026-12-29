@@ -64,12 +64,10 @@ export async function exportSearchPdf<T>({ title, filters, columns, rows, fileNa
 
   // The PDF fonts have no narrow no-break space (French numbers and dates)
   const clean = (v: string | number) => String(v).replace(/[\u202f\u00a0]/g, ' ').replace(/[\u2010-\u2012]/g, '-');
-  const fit = (text: string, width: number) => {
-    if (pdf.getTextWidth(text) <= width) return text;
-    let t = text;
-    while (t.length > 1 && pdf.getTextWidth(`${t}...`) > width) t = t.slice(0, -1);
-    return `${t}...`;
-  };
+  // Long texts go to the next line: a phone number or a date is never cut
+  const LINE = 3.6;
+  const wrap = (values: (string | number)[]) => cols.map((c, i) => pdf.splitTextToSize(clean(values[i]), c.w - 3) as string[]);
+  const height = (cells: string[][]) => Math.max(...cells.map(l => l.length)) * LINE + 2.4;
 
   pdf.setFillColor(11, 116, 57);
   pdf.rect(margin, margin, contentW, 14, 'F');
@@ -88,13 +86,15 @@ export async function exportSearchPdf<T>({ title, filters, columns, rows, fileNa
   y += intro.length * 4.5 + 4;
 
   const head = () => {
-    pdf.setFillColor(11, 116, 57);
-    pdf.rect(margin, y - 4.5, contentW, 7, 'F');
-    pdf.setTextColor(255, 255, 255);
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(8.5);
-    cols.forEach(c => pdf.text(fit(clean(c.header), c.w - 3), c.x + 1.5, y));
-    y += 6.5;
+    const cells = wrap(cols.map(c => c.header));
+    const h = height(cells) + 1;
+    pdf.setFillColor(11, 116, 57);
+    pdf.rect(margin, y - 4.5, contentW, h, 'F');
+    pdf.setTextColor(255, 255, 255);
+    cells.forEach((lines, i) => lines.forEach((t, n) => pdf.text(t, cols[i].x + 1.5, y + n * LINE)));
+    y += h - 0.5;
     pdf.setFont('helvetica', 'normal');
     pdf.setFontSize(8);
     pdf.setTextColor(30, 30, 30);
@@ -102,17 +102,19 @@ export async function exportSearchPdf<T>({ title, filters, columns, rows, fileNa
   head();
 
   rows.forEach((row, i) => {
-    if (y > pageH - 16) {
+    const cells = wrap(cols.map(c => c.value(row)));
+    const h = height(cells);
+    if (y - 4 + h > pageH - 12) {
       pdf.addPage();
       y = margin + 6;
       head();
     }
     if (i % 2 === 0) {
       pdf.setFillColor(247, 250, 248);
-      pdf.rect(margin, y - 4, contentW, 6, 'F');
+      pdf.rect(margin, y - 4, contentW, h, 'F');
     }
-    cols.forEach(c => pdf.text(fit(clean(c.value(row)), c.w - 3), c.x + 1.5, y));
-    y += 6;
+    cells.forEach((lines, n) => lines.forEach((t, l) => pdf.text(t, cols[n].x + 1.5, y + l * LINE)));
+    y += h;
   });
 
   if (note) {

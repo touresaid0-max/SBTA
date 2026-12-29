@@ -247,7 +247,7 @@ export default function Connexion() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">{tab === 'live' ? 'Connexions en direct' : 'Connexions'}</h1>
-          <p className="text-sm text-gray-500 mt-1">{tab === 'live' ? 'Suivi des sessions utilisateurs actives' : 'Retrouver qui travaillait un jour donné, sans connaître le nom'}</p>
+          <p className="text-sm text-gray-500 mt-1">{tab === 'live' ? 'Suivi des sessions utilisateurs actives' : 'Retrouver qui travaillait un jour ou sur une période, sans connaître le nom'}</p>
         </div>
         {tab === 'live' && <button
           onClick={() => { setLoading(true); loadUsers(); }}
