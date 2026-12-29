@@ -1,3 +1,4 @@
+import { changesAssignment } from './departAssignment';
 import { db, type BagageRecord, type DepenseRecord, type DepartRecord, type TicketRecord, type SeatAllocation, type SeatTransfer, type DepartConvoy } from './db';
 import { supabase } from '@/services/supabase';
 import { useAuthStore } from '@/store/authStore';
@@ -102,9 +103,12 @@ export async function localUpdate<
   const patchRecord = patch as unknown as Record<string, unknown>;
   if (hasRemoteMappableFields(store, patchRecord)) {
     // Saved on the device together with its queued operation (see localInsert)
+    // Bus or driver of a departure: what the device had before goes with the operation, to tell
+    // later whether someone else changed them meanwhile (departAssignment)
+    const isAssignment = store === 'departs' && changesAssignment(patchRecord);
     await enqueueUpdate(store, id, patchRecord, {
       table: db[store], write: () => (db[store] as any).put(updated),
-    });
+    }, isAssignment ? { before: { bus_id: existing.bus_id ?? null, driver_id: existing.driver_id ?? null } } : undefined);
   } else {
     // No remote-mappable fields — mark as synced since there's nothing to send
     await (db[store] as any).put({ ...updated, synced: true });
@@ -525,7 +529,7 @@ async function removeDeletedDepart(departId: string): Promise<void> {
 }
 
 /** Registration numbers of the buses and names of the drivers, for the given ids. */
-async function fetchBusAndDriverNames(
+export async function fetchBusAndDriverNames(
   busIds: string[],
   driverIds: string[],
 ): Promise<{ plates: Map<string, string>; drivers: Map<string, string> }> {
