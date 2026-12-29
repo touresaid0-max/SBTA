@@ -7,6 +7,9 @@ import { createClient } from '@supabase/supabase-js';
 const GUICHET_RESPONSE_TIMEOUT_MS = 15_000;
 // A photo leaves with its request: on a slow connection its sending alone takes longer
 const UPLOAD_RESPONSE_TIMEOUT_MS = 60_000;
+// Login page (29/12/2026): with the wifi up but no Internet behind it, « Se connecter » turned for
+// minutes before the offline login of the courier agents could start
+const LOGIN_RESPONSE_TIMEOUT_MS = 15_000;
 
 let responseTimeoutOverride: number | null | undefined;
 
@@ -19,6 +22,7 @@ function responseTimeoutMs(): number | null {
   if (responseTimeoutOverride !== undefined) return responseTimeoutOverride;
   const path = typeof window !== 'undefined' ? window.location?.pathname ?? '' : '';
   if (path.startsWith('/guichet')) return GUICHET_RESPONSE_TIMEOUT_MS;
+  if (path === '/login' || path.startsWith('/login/')) return LOGIN_RESPONSE_TIMEOUT_MS;
   // The courier agents use the same screens under /agent-colis: without the limit, saving a parcel
   // waited forever there, instead of going on without network (23/12/2026). Reports keep none.
   if (path.startsWith('/agent-colis') && !path.startsWith('/agent-colis/sms-fees')) return GUICHET_RESPONSE_TIMEOUT_MS;

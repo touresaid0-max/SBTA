@@ -73,7 +73,7 @@ export function useCourrierUser(): CourrierUser {
 export function isNetworkError(err: unknown): boolean {
   if (!err) return false;
   const e = err as { name?: string; status?: number | string; message?: string };
-  if (e.name === 'AuthRetryableFetchError' || err instanceof TypeError) return true;
+  if (e.name === 'AuthRetryableFetchError' || e.name === 'TimeoutError' || e.name === 'AbortError' || err instanceof TypeError) return true;
   if (Number(e.status ?? 0) >= 500) return true;
-  return /failed to fetch|network|load failed|timeout|délai|fetch/i.test(String(e.message ?? ''));
+  return /failed to fetch|network|load failed|timeout|délai|fetch|ne répond pas|abort/i.test(String(e.message ?? ''));
 }
