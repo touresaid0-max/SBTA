@@ -601,13 +601,26 @@ export default function POSDeparts() {
       return next;
     });
   };
-  // The header box selects the departures of the page shown; selections on other pages are kept
-  const allSelected = pageDeparts.length > 0 && pageDeparts.every(d => selectedIds.has(d.id));
-  // Ticked among the departures of the period (all pages): the bordereau prints only these. Ticking
-  // the header box ticked the page shown only, and the 21st departure of BOUAKE (page 2) was left
-  // out of the bordereau of 09/12/2026 (110 000 FCFA missing) without anyone seeing it.
+  // Ticked among the departures of the period (all pages): the bordereau prints only these. The
+  // header box ticked the page shown only, and departures of page 2 were left out of the bordereau:
+  // BOUAKE on 09/12/2026 (110 000 FCFA), DIVO on 21/12 (9 departures, 1 308 000 FCFA). It now ticks
+  // every departure of the period, on all pages.
   const selectedVisibleCount = visibleDeparts.reduce((n, d) => n + (selectedIds.has(d.id) ? 1 : 0), 0);
+  const allSelected = visibleDeparts.length > 0 && selectedVisibleCount === visibleDeparts.length;
   const morePages = visibleDeparts.length > pageDeparts.length;
+  // Departures the bordereau would leave out: same days as the ticked ones, same line filter. The
+  // « Filtre par départ » is ignored: one departure alone is not the whole day.
+  const leftOut = useMemo(() => {
+    const ticked = visibleDeparts.filter(d => selectedIds.has(d.id));
+    const days = ticked.map(d => d.departure_date).filter(Boolean).sort();
+    if (days.length === 0) return [];
+    const tickedIds = new Set(ticked.map(d => d.id));
+    return filterBaseDeparts.filter(d =>
+      !tickedIds.has(d.id) &&
+      (!routeFilter || lineKey(d.route_name) === routeFilter) &&
+      d.departure_date >= days[0] && d.departure_date <= days[days.length - 1],
+    );
+  }, [visibleDeparts, filterBaseDeparts, routeFilter, selectedIds]);
   const selectAllPeriod = () => setSelectedIds(prev => {
     const next = new Set(prev);
     for (const d of visibleDeparts) next.add(d.id);
@@ -615,13 +628,7 @@ export default function POSDeparts() {
   });
   const clearSelection = () => setSelectedIds(new Set());
   const toggleSelectAll = () => {
-    setSelectedIds(prev => {
-      const next = new Set(prev);
-      for (const d of pageDeparts) {
-        if (allSelected) next.delete(d.id); else next.add(d.id);
-      }
-      return next;
-    });
+    if (allSelected) clearSelection(); else selectAllPeriod();
   };
 
   const printGroupedBordereau = async () => {
@@ -742,6 +749,12 @@ export default function POSDeparts() {
         totals,
         ramassage,
         unsent,
+        missing: leftOut.length > 0 ? {
+          count: leftOut.length,
+          expected: targets.length + leftOut.length,
+          solde: leftOut.reduce((s, d) => s + d.solde_calc, 0),
+          baggage: leftOut.reduce((s, d) => s + d.mt_bagage, 0),
+        } : null,
       };
       printRecettesBordereau({ data, phoneLine: phoneLine || cachedTicketPhoneLine(session?.counter_id) || undefined });
     } catch {
@@ -937,7 +950,7 @@ export default function POSDeparts() {
             className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-bold border-2 disabled:opacity-50 disabled:cursor-not-allowed"
             style={{ borderColor: 'var(--primary)', color: 'var(--primary)' }}
           >
-            {actionLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <ListChecks className="w-4 h-4" />} Bordereau des recettes{selectedVisibleCount > 0 ? (selectedVisibleCount < visibleDeparts.length ? ` (${selectedVisibleCount} sur ${visibleDeparts.length})` : ` (${selectedVisibleCount}, tous)`) : ''}
+            {actionLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <ListChecks className="w-4 h-4" />} Bordereau des recettes{selectedVisibleCount > 0 ? (!allSelected ? ` (${selectedVisibleCount} sur ${visibleDeparts.length})` : leftOut.length > 0 ? ` (${selectedVisibleCount} sur ${selectedVisibleCount + leftOut.length})` : ` (${selectedVisibleCount}, tous)`) : ''}
           </button>
           {/* Closing several departures at once: the ticked ones of this station, not closed yet */}
           {(() => {
@@ -1220,21 +1233,29 @@ export default function POSDeparts() {
         </div>
       ) : (
         <>
-          {/* As in a mailbox: the header box ticks the page, this bar offers the whole period */}
-          {morePages && selectedVisibleCount > 0 && (
+          {/* What is ticked: the whole period, or only a part of it (the bordereau then says so) */}
+          {selectedVisibleCount > 0 && (morePages || !allSelected || leftOut.length > 0) && (
             <div className="mb-2 px-3 py-2 rounded-lg text-sm flex flex-wrap items-center justify-center gap-x-3 gap-y-1"
-              style={selectedVisibleCount < visibleDeparts.length
+              style={!allSelected || leftOut.length > 0
                 ? { backgroundColor: '#FFFBEB', border: '1px solid #FCD34D', color: '#92400E' }
                 : { backgroundColor: '#ECFDF3', border: '1px solid #ABEFC6', color: '#067647' }}>
-              {selectedVisibleCount < visibleDeparts.length ? (
+              {!allSelected ? (
                 <>
                   <span>
                     <strong>{selectedVisibleCount}</strong> départ{selectedVisibleCount > 1 ? 's' : ''} coché{selectedVisibleCount > 1 ? 's' : ''} sur <strong>{visibleDeparts.length}</strong> de la période
                     {' '}({visibleDeparts.length - selectedVisibleCount} non coché{visibleDeparts.length - selectedVisibleCount > 1 ? 's' : ''}, sur cette page ou les autres) : ils ne seront pas dans le bordereau.
+                    {leftOut.length > 0 && <> Le papier portera la mention <strong>« BORDEREAU INCOMPLET »</strong>.</>}
                   </span>
                   <button type="button" onClick={selectAllPeriod} className="font-bold underline">
                     Cocher les {visibleDeparts.length} départs de la période
                   </button>
+                </>
+              ) : leftOut.length > 0 ? (
+                <>
+                  <span>
+                    <strong>{leftOut.length}</strong> autre{leftOut.length > 1 ? 's' : ''} départ{leftOut.length > 1 ? 's' : ''} du jour {leftOut.length > 1 ? 'sont masqués' : 'est masqué'} par le filtre. Le papier portera la mention <strong>« BORDEREAU INCOMPLET »</strong>.
+                  </span>
+                  <button type="button" onClick={() => setDepartureFilter('')} className="font-bold underline">Afficher tous les départs</button>
                 </>
               ) : (
                 <>
@@ -1252,7 +1273,9 @@ export default function POSDeparts() {
                     <input
                       type="checkbox"
                       checked={allSelected}
+                      ref={el => { if (el) el.indeterminate = selectedVisibleCount > 0 && !allSelected; }}
                       onChange={toggleSelectAll}
+                      title={allSelected ? 'Tout décocher' : `Cocher les ${visibleDeparts.length} départs de la période (toutes les pages)`}
                       onClick={(e) => e.stopPropagation()}
                       className="w-4 h-4 cursor-pointer"
                     />

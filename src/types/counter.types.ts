@@ -183,6 +183,12 @@ export interface BordereauRecettesData {
    * counts them, the platform does not yet. Printed as a warning when above 0.
    */
   unsent?: number
+  /**
+   * Departures of the same days (and line, when filtered) left unticked (29/12/2026): the
+   * bordereau of DIVO for 21/12 had 50 departures out of 59 and nothing on the paper said so.
+   * Printed as « BORDEREAU INCOMPLET » when count is above 0.
+   */
+  missing?: { count: number; expected: number; solde: number; baggage: number } | null
 }
 
 export interface BordereauRamassageData {
