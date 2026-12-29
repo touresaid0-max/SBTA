@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 
 export const PAGE_SIZE_OPTIONS = [20, 25, 40, 50] as const;
-const DEFAULT_PAGE_SIZE = 20;
+export const DEFAULT_PAGE_SIZE = 20;
 
 interface PaginationOptions {
   /** Choices offered in « Afficher … par page » (default 20, 25, 40, 50) */
@@ -10,7 +10,8 @@ interface PaginationOptions {
   defaultSize?: number;
 }
 
-function readPageSize(storageKey: string, sizes: readonly number[], fallback: number): number {
+/** Rows per page remembered on the device for a screen */
+export function readPageSize(storageKey: string, sizes: readonly number[], fallback: number): number {
   try {
     const saved = Number(localStorage.getItem(storageKey));
     return sizes.includes(saved) ? saved : fallback;
