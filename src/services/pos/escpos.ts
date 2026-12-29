@@ -622,7 +622,22 @@ export function buildRecettesESCPOS(data: PrintRecettesData, settings: PrintSett
   parts.push(setBold(true), ...line(`${padR('GUICHET:', 10)}${(bordereau.station_name || '').slice(0, w - 10)}`), setBold(false));
   parts.push(setBold(true), ...line(`${padR('DU:', 10)}${(bordereau.date_from || '').slice(0, w - 10)}`), setBold(false));
   parts.push(setBold(true), ...line(`${padR('AU:', 10)}${(bordereau.date_to || '').slice(0, w - 10)}`), setBold(false));
-  parts.push(...separator());
+
+  // Departures of the same days left unticked (29/12/2026): said in large print, before the amounts
+  const missing = bordereau.missing && bordereau.missing.count > 0 ? bordereau.missing : null;
+  if (missing) {
+    const s = missing.count > 1 ? 'S' : '';
+    parts.push(...doubleSep(), setAlign('center'), setDoubleFontB(), setBold(true));
+    parts.push(...line('BORDEREAU INCOMPLET'));
+    parts.push(...line(`${fmtNum(bordereau.totals.departures)} DEPART${bordereau.totals.departures > 1 ? 'S' : ''} SUR ${fmtNum(missing.expected)}`));
+    parts.push(setNormal(), setFontB(), setBold(true));
+    parts.push(...line(`${fmtNum(missing.count)} DEPART${s} NON COMPTE${s}`));
+    parts.push(...line(`SOLDE NON COMPTE: ${fmt(missing.solde)}`));
+    if (missing.baggage > 0) parts.push(...line(`BAGAGE NON COMPTE: ${fmt(missing.baggage)}`));
+    parts.push(setBold(false), ...doubleSep(), setAlign('left'));
+  } else {
+    parts.push(...separator());
+  }
 
   // ── TABLEAU ───────────────────────────────────────────────────────
   // Seven fixed columns did not fit in the width: amounts were cut (a balance of 1 760 000
@@ -746,6 +761,10 @@ export function buildRecettesESCPOS(data: PrintRecettesData, settings: PrintSett
 
   // ── PIED ──────────────────────────────────────────────────────────
   parts.push(setAlign('center'));
+  if (missing) {
+    parts.push(setBold(true), ...line(`BORDEREAU INCOMPLET : ${fmtNum(bordereau.totals.departures)} SUR ${fmtNum(missing.expected)}`), setBold(false));
+    parts.push(...doubleSep());
+  }
   // Operations not yet on the server (14/12/2026): the platform will not show the same figures
   if (bordereau.unsent && bordereau.unsent > 0) {
     const n = bordereau.unsent;

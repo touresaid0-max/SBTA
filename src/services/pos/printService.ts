@@ -1278,6 +1278,17 @@ function buildHTMLRecettesBordereau(data: PrintRecettesData, settings: PrintSett
   const convoys = bordereau.totals.convoys ?? 0;
   const convoyTotal = bordereau.totals.convoy_amount ?? 0;
 
+  // Departures of the same days left unticked (29/12/2026): said in large print, before the amounts
+  const missing = bordereau.missing && bordereau.missing.count > 0 ? bordereau.missing : null;
+  const missingS = missing && missing.count > 1 ? 'S' : '';
+  const missingBox = missing ? `<div class="inc">
+    <div class="inc-t">BORDEREAU INCOMPLET</div>
+    <div class="inc-t">${fmtNum(bordereau.totals.departures)} DEPART${bordereau.totals.departures > 1 ? 'S' : ''} SUR ${fmtNum(missing.expected)}</div>
+    <div>${fmtNum(missing.count)} DEPART${missingS} NON COMPTE${missingS}</div>
+    <div>SOLDE NON COMPTE : ${fmt(missing.solde)}</div>
+    ${missing.baggage > 0 ? `<div>BAGAGE NON COMPTE : ${fmt(missing.baggage)}</div>` : ''}
+  </div>` : '';
+
   const rowsHtml = bordereau.rows.map(row => `<tr${row.convoy ? ' class="cv"' : ''}>
       <td class="immat">${escapeHtml((row.registration_number || '').toUpperCase())}</td>
       <td class="c">${escapeHtml(String(row.departure_number ?? ''))}</td>
@@ -1326,6 +1337,9 @@ function buildHTMLRecettesBordereau(data: PrintRecettesData, settings: PrintSett
   .dl span { font-size: 9.5px; font-weight: 700; }
   .dl.b span { font-weight: 900; }
   .dl.seats span { white-space: normal; overflow-wrap: anywhere; }
+  .inc { border: 3px solid #000; margin: 3px 0; padding: 3px 2px; text-align: center; }
+  .inc div { font-size: 11px; font-weight: 800; }
+  .inc .inc-t { font-size: 15px; font-weight: 900; line-height: 1.15; }
   .recap { font-size: 11px; font-weight: 800; padding: 1px 0; }
   .recap-row { display: flex; justify-content: space-between; padding: 1px 0; }
   .recap-bold { font-weight: 900; }
@@ -1344,6 +1358,7 @@ function buildHTMLRecettesBordereau(data: PrintRecettesData, settings: PrintSett
   <div class="info"><span>GUICHET:</span><span>${escapeHtml(bordereau.station_name)}</span></div>
   <div class="info"><span>DU:</span><span>${escapeHtml(bordereau.date_from)}</span></div>
   <div class="info"><span>AU:</span><span>${escapeHtml(bordereau.date_to)}</span></div>
+  ${missingBox}
   <div class="sep"></div>
   <table>
     <thead>
@@ -1400,6 +1415,8 @@ function buildHTMLRecettesBordereau(data: PrintRecettesData, settings: PrintSett
     ${convoys > 0 ? `<div class="recap-row"><span>PASSAGERS CONVOI:</span><span>${fmtNum(bordereau.totals.convoy_passengers ?? 0)}</span></div>` : ''}
   </div>
   <div class="dsep"></div>
+  ${missing ? `<div class="recap-row recap-bold" style="justify-content:center;text-align:center">BORDEREAU INCOMPLET : ${fmtNum(bordereau.totals.departures)} DEPART${bordereau.totals.departures > 1 ? 'S' : ''} SUR ${fmtNum(missing.expected)}</div>
+  <div class="dsep"></div>` : ''}
   ${bordereau.unsent && bordereau.unsent > 0 ? `<div class="recap-row recap-bold" style="justify-content:center;text-align:center">ATTENTION : ${bordereau.unsent} OPERATION${bordereau.unsent > 1 ? 'S' : ''} NON ENVOYEE${bordereau.unsent > 1 ? 'S' : ''} AU SERVEUR</div>
   <div style="text-align:center;font-size:85%">Les chiffres de la plateforme peuvent differer de ce bordereau.</div>
   <div class="dsep"></div>` : ''}
