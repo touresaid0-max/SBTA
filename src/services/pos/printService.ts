@@ -1,6 +1,6 @@
 import { directRamassageCity, ramassageRouteLabel } from '@/utils/ramassageDirect';
 import { db, type PrintSettings, type TicketRecord, type BagageRecord, type DepartRecord } from './db';
-import { ticketRouteLine, isFullRouteTicketLine, baggageOriginLabel, buildESCPOS, buildTicketESCPOS, buildBagageESCPOS, buildTpeBagageESCPOS, buildRecettesESCPOS, buildBordereauDepartESCPOS, buildBordereauCourrierESCPOS, buildRamassageReportESCPOS, concat, type PrintRamassageReportData, type PrintTicketData, type PrintBagageData, type PrintRecettesData, type PrintBordereauDepartData, type RasterImage } from './escpos';
+import { ticketRouteLine, isFullRouteTicketLine, baggageOriginLabel, buildESCPOS, buildTicketESCPOS, buildBagageESCPOS, buildTpeBagageESCPOS, buildRecettesESCPOS, buildDayBordereauESCPOS, buildBordereauDepartESCPOS, buildBordereauCourrierESCPOS, buildRamassageReportESCPOS, concat, type PrintRamassageReportData, type PrintTicketData, type PrintBagageData, type PrintRecettesData, type PrintDayBordereauData, type PrintBordereauDepartData, type RasterImage } from './escpos';
 import { getPrintCustomization, ticketFooterLines, type PrintCustomization } from '../printCustomization';
 import { setPrintingGuard } from '@/store/authStore';
 import { formatPhoneCI } from '@/utils/phoneCI';
@@ -9,7 +9,7 @@ import type { BordereauCourrierData } from '@/utils/printBordereau';
 import { printLogoSrc, withPrintLogos } from './printLogos';
 import { trustedNow, trustedNowIso } from '@/services/offline/deviceClock';
 
-export type { PrintTicketData, PrintBagageData, PrintRecettesData, PrintBordereauDepartData, PrintRamassageReportData };
+export type { PrintTicketData, PrintBagageData, PrintRecettesData, PrintDayBordereauData, PrintBordereauDepartData, PrintRamassageReportData };
 
 const TICKET_LOGO_SRC = '/logosbta001.JPG';
 const BAGAGE_LOGO_SRC = '/logosbta001.JPG';
@@ -1239,67 +1239,22 @@ export async function printRamassageBordereau(data: PrintRamassageData): Promise
   });
 }
 
-function buildHTMLRecettesBordereau(data: PrintRecettesData, settings: PrintSettings): string {
-  const { data: bordereau, phoneLine } = data;
-  const mm = settings.width_mm;
+/** Amounts of the bordereaux des recettes and de la journée (HTML). */
+// Non-breaking spaces: an amount never splits over two lines
+const recettesNum = (n: number): string =>
+  Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0');
+const recettesAmount = (n: number): string => recettesNum(n) + '\u00a0F';
+// In the table: narrow non-breaking spaces, so that the space inside an amount is clearly
+// smaller than the gap between two columns (« 1 872 500 | 112 500 »)
+const recettesCell = (n: number): string => recettesNum(n).replace(/\u00a0/g, '\u202f');
+
+/** Style of the bordereaux des recettes and de la journée. */
+function recettesCss(mm: number): string {
   // The width the printer really prints: an 80 mm roll is printed over its middle 72 mm (laid out
   // over 80 mm, the first and last characters of each line were cut). 71 mm: half a millimetre of
   // safety on each side for a slightly off-centre printer. 58 mm: as before.
   const bodyWidthMm = mm === 80 ? 71 : mm - 2;
-  // Non-breaking spaces: an amount never splits over two lines
-  const fmtNum = (n: number): string =>
-    Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0');
-  const fmt = (n: number): string => fmtNum(n) + '\u00a0F';
-  // In the table: narrow non-breaking spaces, so that the space inside an amount is clearly
-  // smaller than the gap between two columns (« 1 872 500 | 112 500 »)
-  const fmtCell = (n: number): string => fmtNum(n).replace(/\u00a0/g, '\u202f');
-
-  // One line per departure, 7 columns. The amounts overlapped in Courier (a wide font) on 54 mm:
-  // the table now uses a narrow font and the whole width, and the registration is not cut.
-  // A convoy (17/12/2026): a box under its row, with the convoy apart from the seats sold
-  const dl = (label: string, value = '', bold = false) =>
-    `<div class="dl${bold ? ' b' : ''}"><span>${escapeHtml(label)}</span><span>${escapeHtml(value)}</span></div>`;
-  const convoyBox = (row: PrintRecettesData['data']['rows'][number]): string => {
-    const cv = row.convoy;
-    if (!cv) return '';
-    return `<tr><td colspan="7" class="det"><div class="cvbox">
-        ${dl('** CONVOI **', (row.registration_number || '').toUpperCase(), true)}
-        ${dl('Nombre de sièges', fmtNum(cv.passengers))}
-        ${cv.counted_on_outward ? dl('Montant et dépenses', 'comptés à l’aller') : `${dl('Montant', fmt(cv.amount))}
-        ${dl('Dépenses', fmt(cv.charges))}
-        ${dl('SOLDE CONVOI', fmt(cv.amount - cv.charges), true)}`}
-        <div class="dash"></div>
-        ${cv.seat_numbers.length > 0
-    ? dl(`+ ${cv.seat_numbers.length} SIEGE${cv.seat_numbers.length > 1 ? 'S' : ''} VENDU${cv.seat_numbers.length > 1 ? 'S' : ''}`, fmt(cv.ticket_amount), true)
-      + `<div class="dl seats"><span>Sièges n° ${escapeHtml(cv.seat_numbers.join('-'))}</span></div>`
-    : dl('AUCUN SIEGE VENDU')}
-      </div></td></tr>`;
-  };
-  const convoys = bordereau.totals.convoys ?? 0;
-  const convoyTotal = bordereau.totals.convoy_amount ?? 0;
-
-  // Departures of the same days left unticked (29/12/2026): said in large print, before the amounts
-  const missing = bordereau.missing && bordereau.missing.count > 0 ? bordereau.missing : null;
-  const missingS = missing && missing.count > 1 ? 'S' : '';
-  const missingBox = missing ? `<div class="inc">
-    <div class="inc-t">BORDEREAU INCOMPLET</div>
-    <div class="inc-t">${fmtNum(bordereau.totals.departures)} DEPART${bordereau.totals.departures > 1 ? 'S' : ''} SUR ${fmtNum(missing.expected)}</div>
-    <div>${fmtNum(missing.count)} DEPART${missingS} NON COMPTE${missingS}</div>
-    <div>SOLDE NON COMPTE : ${fmt(missing.solde)}</div>
-    ${missing.baggage > 0 ? `<div>BAGAGE NON COMPTE : ${fmt(missing.baggage)}</div>` : ''}
-  </div>` : '';
-
-  const rowsHtml = bordereau.rows.map(row => `<tr${row.convoy ? ' class="cv"' : ''}>
-      <td class="immat">${escapeHtml((row.registration_number || '').toUpperCase())}</td>
-      <td class="c">${escapeHtml(String(row.departure_number ?? ''))}</td>
-      <td class="c">${escapeHtml(fmtNum(row.seats_sold))}</td>
-      <td class="r">${escapeHtml(fmtCell(row.total_ticket))}</td>
-      <td class="r">${escapeHtml(fmtCell(row.total_charges))}</td>
-      <td class="r">${escapeHtml(fmtCell(row.solde_ticket))}</td>
-      <td class="r">${escapeHtml(fmtCell(row.total_baggage))}</td>
-    </tr>${convoyBox(row)}`).join('');
-
-  return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+  return `
   @page { size: ${mm}mm auto; margin: 0; }
   * { font-family: 'Courier New', monospace; font-size: 10px; color: #000; margin: 0; padding: 0; box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   html, body { background: #fff; }
@@ -1345,7 +1300,106 @@ function buildHTMLRecettesBordereau(data: PrintRecettesData, settings: PrintSett
   .recap-bold { font-weight: 900; }
   .printed { text-align: center; font-size: 10px; font-weight: 800; padding: 2px 0; }
   @media print { body { margin: 0 auto; } }
-</style></head><body>
+`;
+}
+
+/** The table of the bordereau des recettes, shared with the bordereau de la journée. */
+function recettesTableHtml(rows: PrintRecettesData['data']['rows'], totals: PrintRecettesData['data']['totals'], totalLabel: string, byLine = false): string {
+  const fmtNum = recettesNum, fmt = recettesAmount, fmtCell = recettesCell;
+  // One line per departure, 7 columns. The amounts overlapped in Courier (a wide font) on 54 mm:
+  // the table now uses a narrow font and the whole width, and the registration is not cut.
+  // A convoy (17/12/2026): a box under its row, with the convoy apart from the seats sold
+  const dl = (label: string, value = '', bold = false) =>
+    `<div class="dl${bold ? ' b' : ''}"><span>${escapeHtml(label)}</span><span>${escapeHtml(value)}</span></div>`;
+  const convoyBox = (row: PrintRecettesData['data']['rows'][number]): string => {
+    const cv = row.convoy;
+    if (!cv) return '';
+    return `<tr><td colspan="7" class="det"><div class="cvbox">
+        ${dl('** CONVOI **', (row.registration_number || '').toUpperCase(), true)}
+        ${dl('Nombre de sièges', fmtNum(cv.passengers))}
+        ${cv.counted_on_outward ? dl('Montant et dépenses', 'comptés à l’aller') : `${dl('Montant', fmt(cv.amount))}
+        ${dl('Dépenses', fmt(cv.charges))}
+        ${dl('SOLDE CONVOI', fmt(cv.amount - cv.charges), true)}`}
+        <div class="dash"></div>
+        ${cv.seat_numbers.length > 0
+    ? dl(`+ ${cv.seat_numbers.length} SIEGE${cv.seat_numbers.length > 1 ? 'S' : ''} VENDU${cv.seat_numbers.length > 1 ? 'S' : ''}`, fmt(cv.ticket_amount), true)
+      + `<div class="dl seats"><span>Sièges n° ${escapeHtml(cv.seat_numbers.join('-'))}</span></div>`
+    : dl('AUCUN SIEGE VENDU')}
+      </div></td></tr>`;
+  };
+  // Several lines on one paper: each has its own departure n° 1, the line is written above them
+  const lineHead = (i: number) => (byLine && (i === 0 || rows[i].route_name !== rows[i - 1].route_name)
+    ? `<tr class="ln"><td colspan="7">${escapeHtml(rows[i].route_name)}</td></tr>` : '');
+  const rowsHtml = rows.map((row, i) => `${lineHead(i)}<tr${row.convoy ? ' class="cv"' : ''}>
+      <td class="immat">${escapeHtml((row.registration_number || '').toUpperCase())}</td>
+      <td class="c">${escapeHtml(String(row.departure_number ?? ''))}</td>
+      <td class="c">${escapeHtml(fmtNum(row.seats_sold))}</td>
+      <td class="r">${escapeHtml(fmtCell(row.total_ticket))}</td>
+      <td class="r">${escapeHtml(fmtCell(row.total_charges))}</td>
+      <td class="r">${escapeHtml(fmtCell(row.solde_ticket))}</td>
+      <td class="r">${escapeHtml(fmtCell(row.total_baggage))}</td>
+    </tr>${convoyBox(row)}`).join('');
+
+  return `  <table>
+    <thead>
+      <tr>
+        <th class="l">IMMAT</th>
+        <th class="c">N°</th>
+        <th class="c">SIEG</th>
+        <th class="r">${(totals.convoys ?? 0) > 0 ? 'MONTANT' : 'MT TIC'}</th>
+        <th class="r">DEP R/P</th>
+        <th class="r">SOLDE</th>
+        <th class="r">BAG</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${rowsHtml}
+      <tr class="tot">
+        <td class="immat">${totalLabel}</td>
+        <td class="c">${totals.departures}</td>
+        <td class="c">${fmtNum(totals.seats_sold)}</td>
+        <td class="r">${fmtCell(totals.total_ticket)}</td>
+        <td class="r">${fmtCell(totals.total_charges)}</td>
+        <td class="r">${fmtCell(totals.solde_ticket)}</td>
+        <td class="r">${fmtCell(totals.total_baggage)}</td>
+      </tr>
+    </tbody>
+  </table>
+`;
+}
+
+/** Without Arial Narrow on the device a table is wider than the paper: every one is shrunk alike. */
+const RECETTES_FIT_SCRIPT = `  <script>
+    // Without Arial Narrow on the device the table is wider than the paper: shrink it to the
+    // width rather than let the columns overlap or be cut
+    (function () {
+      var all = Array.prototype.slice.call(document.querySelectorAll('table'));
+      var k = Math.min.apply(null, all.map(function (t) { return document.body.clientWidth / t.scrollWidth; }).concat(1));
+      if (k < 1) all.forEach(function (t) { t.style.zoom = String(k); });
+    })();
+  </script>
+`;
+
+function buildHTMLRecettesBordereau(data: PrintRecettesData, settings: PrintSettings): string {
+  const { data: bordereau, phoneLine } = data;
+  const mm = settings.width_mm;
+  const fmtNum = recettesNum, fmt = recettesAmount;
+
+  const convoys = bordereau.totals.convoys ?? 0;
+  const convoyTotal = bordereau.totals.convoy_amount ?? 0;
+
+  // Departures of the same days left unticked (29/12/2026): said in large print, before the amounts
+  const missing = bordereau.missing && bordereau.missing.count > 0 ? bordereau.missing : null;
+  const missingS = missing && missing.count > 1 ? 'S' : '';
+  const missingBox = missing ? `<div class="inc">
+    <div class="inc-t">BORDEREAU INCOMPLET</div>
+    <div class="inc-t">${fmtNum(bordereau.totals.departures)} DEPART${bordereau.totals.departures > 1 ? 'S' : ''} SUR ${fmtNum(missing.expected)}</div>
+    <div>${fmtNum(missing.count)} DEPART${missingS} NON COMPTE${missingS}</div>
+    <div>SOLDE NON COMPTE : ${fmt(missing.solde)}</div>
+    ${missing.baggage > 0 ? `<div>BAGAGE NON COMPTE : ${fmt(missing.baggage)}</div>` : ''}
+  </div>` : '';
+
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>${recettesCss(mm)}</style></head><body>
   <div class="hdr">
     <div class="brand-logo"><img src="${RECETTES_LOGO_SRC}" alt="SBTA"/></div>
     <div class="sub">Soc. Bonkoungou Transport de L'Agneby</div>
@@ -1360,41 +1414,7 @@ function buildHTMLRecettesBordereau(data: PrintRecettesData, settings: PrintSett
   <div class="info"><span>AU:</span><span>${escapeHtml(bordereau.date_to)}</span></div>
   ${missingBox}
   <div class="sep"></div>
-  <table>
-    <thead>
-      <tr>
-        <th class="l">IMMAT</th>
-        <th class="c">N°</th>
-        <th class="c">SIEG</th>
-        <th class="r">${convoys > 0 ? 'MONTANT' : 'MT TIC'}</th>
-        <th class="r">DEP R/P</th>
-        <th class="r">SOLDE</th>
-        <th class="r">BAG</th>
-      </tr>
-    </thead>
-    <tbody>
-      ${rowsHtml}
-      <tr class="tot">
-        <td class="immat">TOTAUX</td>
-        <td class="c">${bordereau.totals.departures}</td>
-        <td class="c">${fmtNum(bordereau.totals.seats_sold)}</td>
-        <td class="r">${fmtCell(bordereau.totals.total_ticket)}</td>
-        <td class="r">${fmtCell(bordereau.totals.total_charges)}</td>
-        <td class="r">${fmtCell(bordereau.totals.solde_ticket)}</td>
-        <td class="r">${fmtCell(bordereau.totals.total_baggage)}</td>
-      </tr>
-    </tbody>
-  </table>
-  <script>
-    // Without Arial Narrow on the device the table is wider than the paper: shrink it to the
-    // width rather than let the columns overlap or be cut
-    (function () {
-      var t = document.querySelector('table');
-      var k = t ? document.body.clientWidth / t.scrollWidth : 1;
-      if (k < 1) t.style.zoom = String(k);
-    })();
-  </script>
-  <div class="dsep"></div>
+${recettesTableHtml(bordereau.rows, bordereau.totals, 'TOTAUX')}${RECETTES_FIT_SCRIPT}  <div class="dsep"></div>
   <div class="recap">
     ${convoys > 0 ? `<div class="recap-row recap-bold"><span>TOTAL TICKETS (${fmtNum(bordereau.totals.seats_sold)} sièges):</span><span>${fmt(bordereau.totals.total_ticket - convoyTotal)}</span></div>
     <div class="recap-row recap-bold"><span>TOTAL CONVOIS (${convoys}):</span><span>${fmt(convoyTotal)}</span></div>
@@ -1425,19 +1445,8 @@ function buildHTMLRecettesBordereau(data: PrintRecettesData, settings: PrintSett
 </body></html>`;
 }
 
-export async function printRecettesBordereau(data: PrintRecettesData): Promise<boolean> {
-  const settings = await getPrintSettings();
-  const logo = await loadRecettesLogoRaster(settings.width_mm === 80 ? 288 : 224);
-  const escposData = buildRecettesESCPOS(data, settings, logo);
-
-  const okSerial = await sendWebSerial(escposData);
-  if (okSerial) return true;
-  const okUsb = await sendWebUSB(escposData);
-  if (okUsb) return true;
-  const okQz = await sendQzTray(escposData, settings);
-  if (okQz) return true;
-
-  const html = buildHTMLRecettesBordereau(data, settings);
+/** Prints a page through the browser, in a hidden frame (no thermal printer reached). */
+function printHtmlInFrame(html: string): Promise<boolean> {
   const iframe = document.createElement('iframe');
   iframe.style.position = 'fixed';
   iframe.style.right = '0';
@@ -1477,6 +1486,91 @@ export async function printRecettesBordereau(data: PrintRecettesData): Promise<b
       setTimeout(() => finish(true), 2000);
     }, 300);
   });
+}
+
+export async function printRecettesBordereau(data: PrintRecettesData): Promise<boolean> {
+  const settings = await getPrintSettings();
+  const logo = await loadRecettesLogoRaster(settings.width_mm === 80 ? 288 : 224);
+  const escposData = buildRecettesESCPOS(data, settings, logo);
+
+  const okSerial = await sendWebSerial(escposData);
+  if (okSerial) return true;
+  const okUsb = await sendWebUSB(escposData);
+  if (okUsb) return true;
+  const okQz = await sendQzTray(escposData, settings);
+  if (okQz) return true;
+
+  return printHtmlInFrame(buildHTMLRecettesBordereau(data, settings));
+}
+
+function buildHTMLDayBordereau(data: PrintDayBordereauData, settings: PrintSettings): string {
+  const { data: day, phoneLine } = data;
+  const fmtNum = recettesNum, fmt = recettesAmount;
+  const t = day.totals;
+  const convoyTotal = t.convoy_amount ?? 0;
+  const info = (label: string, value: string) => `<div class="info"><span>${label}</span><span>${escapeHtml(value)}</span></div>`;
+  const recap = (label: string, value: string, strong = false) =>
+    `<div class="recap-row${strong ? ' recap-bold' : ''}"><span>${label}</span><span>${value}</span></div>`;
+  const s = (n: number) => (n > 1 ? 'S' : '');
+  const lines = [...new Set(day.agents.flatMap(a => a.rows.map(r => r.route_name)))];
+  const agents = day.agents.map((a, i) => `<div class="ag"><span>${i + 1}. ${escapeHtml(a.name.toUpperCase())}</span><span>${a.from ? `${a.from} A ${a.to}` : ''}</span></div>
+  ${recettesTableHtml(a.rows, a.totals, 'SOUS-TOTAL', lines.length > 1)}`).join('');
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>${recettesCss(settings.width_mm)}
+  .ag { display: flex; justify-content: space-between; gap: 6px; border: 1.5px solid #000; padding: 2px 4px; margin: 7px 0 2px; break-after: avoid; }
+  .ag span { font-size: 11px; font-weight: 900; }
+  .ag span:last-child { white-space: nowrap; }
+  .big span { font-size: 12px; }
+  tr.ln td { text-align: left; white-space: normal; font-size: 9px; font-weight: 800; border-top: 1px dashed #000; padding-top: 2px; }
+  .sg { display: flex; flex-wrap: wrap; gap: 1.5mm; margin: 4px 0; }
+  .sg div { flex: 1 1 30%; min-height: 15mm; border: 1px solid #000; padding: 1px 2px; font-size: 9px; font-weight: 800; overflow-wrap: anywhere; break-inside: avoid; }
+</style></head><body>
+  <div class="hdr">
+    <div class="brand-logo"><img src="${RECETTES_LOGO_SRC}" alt="SBTA"/></div>
+    <div class="sub">Soc. Bonkoungou Transport de L'Agneby</div>
+    <div class="phone">Tel : ${escapeHtml(phoneLine || '')}</div>
+  </div>
+  <div class="dsep"></div>
+  <div class="title">BORDEREAU DE LA JOURNEE</div>
+  <div class="dsep"></div>
+  ${info('GARE:', day.station_name)}${lines.length === 1 && lines[0] ? info('LIGNE:', lines[0]) : ''}${info('DATE:', day.day)}${info('AGENTS:', String(day.agents.length))}
+  ${day.open > 0 ? `<div class="inc"><div class="inc-t">JOURNEE NON TERMINEE</div><div>${day.open} DEPART${s(day.open)} NON CLOTURE${s(day.open)}</div></div>` : ''}
+  ${agents}
+  ${RECETTES_FIT_SCRIPT}
+  <div class="dsep" style="margin-top:8px"></div>
+  <div class="title">TOTAL DE LA JOURNEE</div>
+  <div class="recap">
+    ${recap('DEPARTS:', fmtNum(t.departures))}
+    ${recap('SIEGES VENDUS:', fmtNum(t.seats_sold))}
+    ${(t.convoys ?? 0) > 0 ? recap(`CONVOIS (${t.convoys}):`, fmt(convoyTotal)) : ''}
+    ${recap('TOTAL TICKETS:', fmt(t.total_ticket - convoyTotal))}
+    ${recap('TOTAL DEPENSES:', fmt(t.total_charges))}
+    <div class="sep"></div>
+    ${recap((t.convoys ?? 0) > 0 ? 'SOLDE:' : 'SOLDE TICKET:', fmt(t.solde_ticket), true).replace('recap-bold', 'recap-bold big')}
+    ${day.ramassage.count > 0 ? recap(`RAMASSAGE (${day.ramassage.count}):`, fmt(day.ramassage.amount))
+    + recap('SOLDE + RAMASSAGE:', fmt(t.solde_ticket + day.ramassage.amount), true).replace('recap-bold', 'recap-bold big') : ''}
+    ${recap('TOTAL BAGAGE:', fmt(t.total_baggage), true).replace('recap-bold', 'recap-bold big')}
+  </div>
+  <div class="dsep"></div>
+  ${day.unsent > 0 ? `<div style="text-align:center;font-weight:900">ATTENTION : ${day.unsent} OPERATION${s(day.unsent)} DE CE POSTE NON ENVOYEE${s(day.unsent)} AU SERVEUR, NON COMPTEE${s(day.unsent)} ICI</div>
+  <div class="dsep"></div>` : ''}
+  <div class="sg">${[...day.agents.map(a => a.name.toUpperCase()), 'RESPONSABLE'].map(n => `<div>${escapeHtml(n)}</div>`).join('')}</div>
+  <div class="printed">Imprime par ${escapeHtml(day.printed_by)}<br/>le ${escapeHtml(day.print_date)} a ${escapeHtml(day.print_time)}</div>
+</body></html>`;
+}
+
+export async function printDayBordereau(data: PrintDayBordereauData): Promise<boolean> {
+  const settings = await getPrintSettings();
+  const logo = await loadRecettesLogoRaster(settings.width_mm === 80 ? 288 : 224);
+  const escposData = buildDayBordereauESCPOS(data, settings, logo);
+
+  const okSerial = await sendWebSerial(escposData);
+  if (okSerial) return true;
+  const okUsb = await sendWebUSB(escposData);
+  if (okUsb) return true;
+  const okQz = await sendQzTray(escposData, settings);
+  if (okQz) return true;
+
+  return printHtmlInFrame(buildHTMLDayBordereau(data, settings));
 }
 
 // ═══════════════════════════════════════════════════════════════════
