@@ -20,6 +20,7 @@ const ROLE_LABELS: Record<string, string> = {
   mecanicien: 'Mécanicien',
   planificateur: 'Planificateur',
   pompiste: 'Pompiste',
+  superviseur_pompiste: 'Superviseur pompiste',
   client: 'Client',
   chef_gare: 'Chef de Gare',
   gerant_principal: 'Gérant Principal',

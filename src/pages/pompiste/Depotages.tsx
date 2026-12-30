@@ -1,12 +1,14 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { supabase } from '../../services/supabase';
 import toast from 'react-hot-toast';
-import { Plus, Search, X, ArrowDownCircle, Droplets as DropletsIcon, Timer, Printer, Ruler, AlertTriangle } from 'lucide-react';
+import { Plus, Search, X, ArrowDownCircle, Droplets as DropletsIcon, Timer, Printer, Ruler, AlertTriangle, Camera, Pencil, Image as ImageIcon } from 'lucide-react';
 import { formatCurrency } from '../../utils/formatCurrency';
 import { format } from 'date-fns';
 import { safeFormat } from '@/utils/safeFormat';
 import { usePompisteTanks } from '../../hooks/usePompisteTanks';
 import { printDepotageBordereau, type DepotageBordereauData } from '../../utils/printDepotageBordereau';
+import { fetchCorrections, correctionTitle, historyTitle, CORRECTED_STYLE, uploadDepotagePhoto, storeDepotagePhoto, openDepotagePhoto, fetchLatestRequests, requestCorrection, cancelCorrection, previewTitle, type RecordCorrections, type CorrectionRequest } from '../../services/fuelCorrections';
+import PendingCorrections from '../../components/pompiste/PendingCorrections';
 
 /*
  * Fiche de dépotage (demande du responsable carburant et du DG, 17/11/2026 ; retours du pompiste
@@ -37,6 +39,9 @@ interface Depotage {
   measure_status: 'en_attente_mesure' | 'mesure' | 'sans_mesure' | null;
   variance_total: number | null; variance_unloading: number | null;
   pompiste_id: string | null;
+  supplier_id: string; product_id: string; purchase_order_id: string | null;
+  /** Photo of the delivery note (storage fuel-bons), 30/12/2026 */
+  delivery_note_photo?: string | null;
   tanks?: { name: string; capacity_liters: number } | null;
   fuel_suppliers?: { name: string } | null;
   fuel_products?: { designation: string } | null;
@@ -73,7 +78,7 @@ const fieldStyle = { borderColor: 'var(--border)', backgroundColor: 'var(--surfa
 const lbl = 'block text-xs font-semibold mb-1.5';
 
 export default function Depotages() {
-  const { tanks: myTanks, tankIds, loading: tanksLoading, isPompiste } = usePompisteTanks();
+  const { tanks: myTanks, tankIds, loading: tanksLoading, isPompiste, isSupervisor } = usePompisteTanks();
   const [depotages, setDepotages] = useState<Depotage[]>([]);
   const [tanks, setTanks] = useState<any[]>([]);
   const [suppliers, setSuppliers] = useState<any[]>([]);
@@ -86,6 +91,12 @@ export default function Depotages() {
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState('');
   const [measuring, setMeasuring] = useState<Depotage | null>(null);
+  // Photo of the delivery note taken at the end of the dépotage, and the corrections shown in red
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [corrections, setCorrections] = useState<Map<string, RecordCorrections>>(new Map());
+  const [correcting, setCorrecting] = useState<Depotage | null>(null);
+  // Latest correction request of each line: waiting for the supervisor, or refused
+  const [requests, setRequests] = useState<Map<string, CorrectionRequest>>(new Map());
 
   useEffect(() => { if (!tanksLoading) { load(); loadRefs(); } }, [tanksLoading, tankIds.join(',')]);
 
@@ -100,6 +111,10 @@ export default function Depotages() {
     if (error) { toast.error('Erreur de chargement'); setLoading(false); return; }
     const rows = (data as Depotage[]) || [];
     setDepotages(rows);
+    const lineIds = rows.map(r => r.id);
+    const [corr, reqs] = await Promise.all([fetchCorrections('depotage', lineIds), fetchLatestRequests('depotage', lineIds)]);
+    setCorrections(corr);
+    setRequests(reqs);
     // Names of the pompistes who recorded or measured, for the bordereau
     const ids = Array.from(new Set(rows.flatMap(r => [r.pompiste_id, r.measured_by]).filter(Boolean))) as string[];
     if (ids.length > 0) {
@@ -241,6 +256,11 @@ export default function Depotages() {
       } else {
         toast.success(`Dépotage enregistré — mesure à la règle à faire à partir de ${format(measureFrom, 'dd/MM HH:mm')}`);
       }
+      if (photoFile && created?.id) {
+        try { await uploadDepotagePhoto(created.id, photoFile); }
+        catch { toast('Photo du bon non envoyée : ajoutez-la avec « Corriger »', { icon: '⚠️', duration: 8000 }); }
+      }
+      setPhotoFile(null);
       setShowForm(false); load(); loadRefs();
     } catch (e: any) { toast.error(e.message || 'Erreur'); }
     finally { setSaving(false); }
@@ -290,12 +310,13 @@ export default function Depotages() {
           </h1>
           <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>Entrées carburant dans les cuves — quantité annoncée, puis mesure à la règle une heure après</p>
         </div>
-        <button onClick={() => { setForm({ ...EMPTY, depot_date: todayStr(), arrival_time: nowTime(), measured_date: todayStr(), measured_time: nowTime() }); setConfirmEarlySheet(false); setShowForm(true); }}
+        {/* The supervisor checks, the pompiste records (30/12/2026) */}
+        {!isSupervisor && <button onClick={() => { setForm({ ...EMPTY, depot_date: todayStr(), arrival_time: nowTime(), measured_date: todayStr(), measured_time: nowTime() }); setConfirmEarlySheet(false); setPhotoFile(null); setShowForm(true); }}
           disabled={isPompiste && myTanks.length === 0}
           className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-white font-semibold text-sm disabled:opacity-50 disabled:cursor-not-allowed"
           style={{ backgroundColor: '#16A34A' }}>
           <Plus className="w-4 h-4" /> Nouveau dépotage
-        </button>
+        </button>}
       </div>
 
       {isPompiste && !tanksLoading && myTanks.length === 0 && (
@@ -320,12 +341,22 @@ export default function Depotages() {
               <b>Mesure en attente</b> — {d.tanks?.name ?? 'Cuve'}, {d.fuel_suppliers?.name ?? ''} : {L(d.announced_quantity)} annoncés, dépotage fini à {safeFormat(d.arrival_at || d.created_at, 'HH:mm')}.
               {' '}{due.getTime() > Date.now() ? `Mesure possible à partir de ${format(due, 'HH:mm')}.` : 'Mesure à faire maintenant.'}
             </p>
-            <button onClick={() => setMeasuring(d)} className="flex items-center gap-1.5 rounded-xl border-2 bg-white px-4 py-2 text-sm font-bold" style={{ borderColor: '#FCD34D', color: '#92400E' }}>
+            {!isSupervisor && <button onClick={() => setMeasuring(d)} className="flex items-center gap-1.5 rounded-xl border-2 bg-white px-4 py-2 text-sm font-bold" style={{ borderColor: '#FCD34D', color: '#92400E' }}>
               <Ruler className="h-4 w-4" /> Saisir la mesure
-            </button>
+            </button>}
           </div>
         );
       })}
+
+      {isSupervisor && (
+        <div className="mt-4">
+          <PendingCorrections
+            entity="depotage"
+            describe={id => { const x = depotages.find(r => r.id === id); return x ? `Dépotage du ${safeFormat(x.arrival_at || x.created_at, 'dd/MM/yyyy HH:mm')} — ${x.tanks?.name ?? 'Cuve'}, ${x.fuel_suppliers?.name ?? ''}${x.delivery_note_number ? `, BL ${x.delivery_note_number}` : ''}` : 'Dépotage'; }}
+            onDecided={() => { load(); loadRefs(); }}
+          />
+        </div>
+      )}
 
       <div className="my-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
         {[
@@ -363,25 +394,66 @@ export default function Depotages() {
               {filtered.map(d => {
                 const b = statusBadge(d);
                 const measured = d.measure_status === 'mesure';
+                // Corrected by the pompiste: the value in red, the former one in the tooltip
+                const corr = corrections.get(d.id);
+                const cf = (...keys: string[]) => keys.map(k => corr?.fields[k]).find(Boolean);
+                const red = (...keys: string[]) => (cf(...keys) ? CORRECTED_STYLE : {});
+                const req = requests.get(d.id);
+                const waiting = req?.status === 'en_attente';
+                const refused = req?.status === 'refusee' && (!corr?.history[0] || (req.decided_at ?? '') > corr.history[0].at);
                 return (
                   <tr key={d.id} className="border-t hover:bg-gray-50" style={{ borderColor: 'var(--border)' }}>
                     <td className="px-3 py-3 whitespace-nowrap" style={{ color: 'var(--text-secondary)' }}>{safeFormat(d.arrival_at || d.created_at, 'dd/MM/yyyy HH:mm')}</td>
                     <td className="px-3 py-3 font-semibold" style={{ color: 'var(--text-primary)' }}>{d.tanks?.name || '—'}</td>
                     <td className="px-3 py-3" style={{ color: 'var(--text-secondary)' }}>
-                      {d.fuel_suppliers?.name || '—'}
-                      {d.delivery_note_number && <span className="block text-xs" style={{ color: 'var(--text-muted)' }}>BL {d.delivery_note_number}</span>}
+                      <span style={red('supplier')} title={correctionTitle(cf('supplier'))}>{d.fuel_suppliers?.name || '—'}</span>
+                      {d.delivery_note_number && <span className="block text-xs" style={{ color: 'var(--text-muted)', ...red('delivery_note_number') }} title={correctionTitle(cf('delivery_note_number'))}>BL {d.delivery_note_number}</span>}
                     </td>
-                    <td className="px-3 py-3 text-right whitespace-nowrap" style={{ color: 'var(--text-primary)' }}>{L(d.announced_quantity ?? d.quantity_liters)}</td>
-                    <td className="px-3 py-3 text-right whitespace-nowrap font-bold" style={{ color: '#16A34A' }}>{measured || d.measure_status === 'sans_mesure' ? L(d.quantity_liters) : '—'}</td>
-                    <td className="px-3 py-3 text-right whitespace-nowrap" style={{ color: varianceColor(d.measure_status === 'sans_mesure' ? null : d.citerne_variance) }}>{d.measure_status === 'sans_mesure' ? '—' : signedL(d.citerne_variance)}</td>
+                    <td className="px-3 py-3 text-right whitespace-nowrap" style={{ color: 'var(--text-primary)', ...red('announced_quantity') }} title={correctionTitle(cf('announced_quantity'))}>{L(d.announced_quantity ?? d.quantity_liters)}</td>
+                    <td className="px-3 py-3 text-right whitespace-nowrap font-bold" style={{ color: '#16A34A', ...red('quantity_liters', 'measured_level_after', 'stock_before') }} title={correctionTitle(cf('quantity_liters', 'measured_level_after', 'stock_before'))}>{measured || d.measure_status === 'sans_mesure' ? L(d.quantity_liters) : '—'}</td>
+                    <td className="px-3 py-3 text-right whitespace-nowrap" style={{ color: varianceColor(d.measure_status === 'sans_mesure' ? null : d.citerne_variance), ...red('citerne_variance') }} title={correctionTitle(cf('citerne_variance'))}>{d.measure_status === 'sans_mesure' ? '—' : signedL(d.citerne_variance)}</td>
                     <td className="px-3 py-3 text-right whitespace-nowrap" style={{ color: varianceColor(d.variance_unloading) }}>{signedL(d.variance_unloading)}</td>
                     <td className="px-3 py-3 text-right whitespace-nowrap font-bold" style={{ color: varianceColor(d.variance_total) }}>{signedL(d.variance_total)}</td>
-                    <td className="px-3 py-3 text-right whitespace-nowrap font-bold" style={{ color: 'var(--primary)' }}>{formatCurrency(d.total_amount)}</td>
-                    <td className="px-3 py-3"><span className="inline-block whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-bold" style={{ backgroundColor: b.bg, color: b.color }}>{b.label}</span></td>
+                    <td className="px-3 py-3 text-right whitespace-nowrap font-bold" style={{ color: 'var(--primary)', ...red('unit_price', 'quantity_liters', 'measured_level_after', 'stock_before', 'announced_quantity') }} title={correctionTitle(cf('unit_price'))}>{formatCurrency(d.total_amount)}</td>
+                    <td className="px-3 py-3">
+                      <span className="inline-block whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-bold" style={{ backgroundColor: b.bg, color: b.color }}>{b.label}</span>
+                      {corr && corr.history.length > 0 && (
+                        <span className="mt-1 block w-fit whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-bold" style={{ backgroundColor: '#FEE2E2', color: '#DC2626' }} title={historyTitle(corr)}>
+                          Corrigé{corr.history.length > 1 ? ` ×${corr.history.length}` : ''}
+                        </span>
+                      )}
+                      {waiting && req && (
+                        <span className="mt-1 block w-fit whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-bold" style={{ backgroundColor: '#FEF3C7', color: '#B45309' }} title={previewTitle(req)}>
+                          Correction en attente
+                        </span>
+                      )}
+                      {refused && req && (
+                        <span className="mt-1 block w-fit whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-bold" style={{ backgroundColor: '#F3F4F6', color: '#6B7280' }} title={`${previewTitle(req)}\nRefusée : ${req.decision_note ?? ''}`}>
+                          Correction refusée
+                        </span>
+                      )}
+                    </td>
                     <td className="px-3 py-3 whitespace-nowrap text-right">
-                      {d.measure_status === 'en_attente_mesure' && (
+                      {d.measure_status === 'en_attente_mesure' && !isSupervisor && (
                         <button onClick={() => setMeasuring(d)} className="mr-3 inline-flex items-center gap-1 text-xs font-bold" style={{ color: 'var(--primary)' }}>
                           <Ruler className="h-3.5 w-3.5" /> Mesurer
+                        </button>
+                      )}
+                      {d.delivery_note_photo && (
+                        <button onClick={() => openDepotagePhoto(d.delivery_note_photo!).catch(() => toast.error('Photo du bon introuvable'))}
+                          className="mr-3 inline-flex items-center gap-1 text-xs font-bold" style={{ color: '#1D6FA4', ...red('photo') }} title="Voir la photo du bon de livraison">
+                          <ImageIcon className="h-3.5 w-3.5" /> Photo
+                        </button>
+                      )}
+                      {!isSupervisor && !waiting && (
+                        <button onClick={() => setCorrecting(d)} className="mr-3 inline-flex items-center gap-1 text-xs font-bold" style={{ color: '#B45309' }} title="Demander une correction au superviseur">
+                          <Pencil className="h-3.5 w-3.5" /> Corriger
+                        </button>
+                      )}
+                      {!isSupervisor && waiting && req && (
+                        <button onClick={() => cancelCorrection(req.id).then(() => { toast.success('Demande de correction annulée'); load(); }).catch(err => toast.error(err?.message || 'Annulation impossible'))}
+                          className="mr-3 inline-flex items-center gap-1 text-xs font-bold" style={{ color: 'var(--text-muted)' }} title="Retirer la demande envoyée au superviseur">
+                          <X className="h-3.5 w-3.5" /> Annuler la demande
                         </button>
                       )}
                       <button onClick={() => printDepotageBordereau(bordereauData(d))} className="inline-flex items-center gap-1 text-xs font-semibold" style={{ color: 'var(--text-secondary)' }} title="Imprimer le bordereau de dépotage">
@@ -458,8 +530,11 @@ export default function Depotages() {
                     </select>
                   </div>
                   <div>
-                    <label className={lbl} style={{ color: 'var(--text-secondary)' }}>Prix du litre (FCFA)</label>
-                    <input type="number" min={0} value={form.unit_price} onChange={e => setForm(f => ({ ...f, unit_price: e.target.value }))} className={field} style={fieldStyle} />
+                    {/* Fixed in Produits by the supervisor, not typed by the pompiste (30/12/2026) */}
+                    <label className={lbl} style={{ color: 'var(--text-secondary)' }}>Prix du litre (fixé dans Produits)</label>
+                    <p className="px-3 py-2.5 rounded-xl text-sm font-bold" style={{ backgroundColor: 'var(--bg-subtle, #F3F4F6)', color: 'var(--text-primary)' }} title="Prix fixé par le superviseur dans Produits">
+                      {form.product_id ? formatCurrency(parseFloat(form.unit_price) || 0) : 'Choisissez le produit'}
+                    </p>
                   </div>
                 </div>
               </section>
@@ -589,6 +664,15 @@ export default function Depotages() {
                 <label className={lbl} style={{ color: 'var(--text-secondary)' }}>Observation générale</label>
                 <input value={form.observation} maxLength={300} onChange={e => setForm(f => ({ ...f, observation: e.target.value }))} className={field} style={fieldStyle} />
               </div>
+
+              <div>
+                <label className={lbl} style={{ color: 'var(--text-secondary)' }}>Photo du bon de livraison (conseillée)</label>
+                <label className="flex cursor-pointer items-center gap-3 rounded-xl border-2 border-dashed px-4 py-3 text-sm font-semibold" style={{ borderColor: photoFile ? '#16A34A' : 'var(--border)', color: photoFile ? '#16A34A' : 'var(--text-secondary)' }}>
+                  <Camera className="h-5 w-5 flex-shrink-0" />
+                  {photoFile ? `Photo prise : ${photoFile.name}` : 'Prendre ou choisir la photo du bon'}
+                  <input type="file" accept="image/*" capture="environment" className="hidden" onChange={e => setPhotoFile(e.target.files?.[0] ?? null)} />
+                </label>
+              </div>
             </div>
             <div className="px-7 pb-6 pt-2">
               {confirmEarlySheet ? (
@@ -615,6 +699,17 @@ export default function Depotages() {
             </div>
           </div>
         </div>
+      )}
+
+      {correcting && (
+        <CorrectDepotageModal
+          depotage={correcting}
+          suppliers={suppliers}
+          products={products}
+          purchaseOrders={purchaseOrders}
+          onClose={() => setCorrecting(null)}
+          onDone={() => { setCorrecting(null); load(); loadRefs(); }}
+        />
       )}
 
       {measuring && (
@@ -788,6 +883,150 @@ function MeasureModal({ depotage: d, onClose, onDone, onPrint }: { depotage: Dep
               </button>
             </>
           )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Correction of a dépotage by its pompiste (30/12/2026): every change is logged with its reason,
+ * the tank stock follows and the superviseur pompiste is notified (bell); the list shows the
+ * corrected values in red.
+ */
+function CorrectDepotageModal({ depotage: d, suppliers, products, purchaseOrders, onClose, onDone }: {
+  depotage: Depotage; suppliers: { id: string; name: string }[]; products: { id: string; designation: string; unit_price?: number }[];
+  purchaseOrders: { id: string; order_number: string }[]; onClose: () => void; onDone: () => void;
+}) {
+  const measured = d.measure_status === 'mesure';
+  const initial = {
+    supplier_id: d.supplier_id ?? '', product_id: d.product_id ?? '', purchase_order_id: d.purchase_order_id ?? '',
+    delivery_note_number: d.delivery_note_number ?? '',
+    announced_quantity: String(d.announced_quantity ?? d.quantity_liters ?? ''), citerne_variance: String(d.citerne_variance ?? 0),
+    stock_before: String(d.stock_before ?? ''), measured_level_after: d.measured_level_after == null ? '' : String(d.measured_level_after),
+    observation: d.observation ?? '',
+  };
+  const [f, setF] = useState(initial);
+  const [reason, setReason] = useState('');
+  const [photo, setPhoto] = useState<File | null>(null);
+  const [saving, setSaving] = useState(false);
+  // The order linked now stays in the list even when it is already fully delivered
+  const poOptions = d.purchase_order_id && !purchaseOrders.some(p => p.id === d.purchase_order_id)
+    ? [{ id: d.purchase_order_id, order_number: d.fuel_purchase_orders?.order_number ?? 'Bon actuel' }, ...purchaseOrders]
+    : purchaseOrders;
+
+  const numericKeys = ['announced_quantity', 'citerne_variance', 'stock_before', 'measured_level_after'] as const;
+  const changes: Record<string, string | number | null> = {};
+  (Object.keys(initial) as (keyof typeof initial)[]).forEach(k => {
+    if (f[k] === initial[k]) return;
+    if ((numericKeys as readonly string[]).includes(k)) changes[k] = f[k] === '' ? null : Number(f[k]);
+    else changes[k] = f[k] === '' ? null : f[k];
+  });
+  const nothing = Object.keys(changes).length === 0 && !photo;
+  // Adding the first photo is not a correction: done at once, no reason asked. Any change, and
+  // replacing the photo, is a request that the supervisor authorises before anything changes.
+  const needsReason = Object.keys(changes).length > 0 || (!!photo && !!d.delivery_note_photo);
+
+  const save = async () => {
+    if (nothing) { toast.error('Aucune modification'); return; }
+    if (needsReason && !reason.trim()) { toast.error('Indiquez le motif de la correction'); return; }
+    setSaving(true);
+    try {
+      const asked: Record<string, unknown> = { ...changes };
+      if (photo && !d.delivery_note_photo) await uploadDepotagePhoto(d.id, photo);
+      else if (photo) asked.delivery_note_photo = await storeDepotagePhoto(d.id, photo);
+      if (Object.keys(asked).length > 0) {
+        await requestCorrection('depotage', d.id, asked, reason.trim());
+        toast.success('Demande envoyée au superviseur — rien ne change avant son autorisation', { duration: 6000 });
+      } else {
+        toast.success('Photo du bon ajoutée');
+      }
+      onDone();
+    } catch (e) { toast.error((e as { message?: string })?.message || 'Correction refusée'); }
+    finally { setSaving(false); }
+  };
+
+  const num = (k: keyof typeof initial, label: string, hint?: string) => (
+    <div>
+      <label className={lbl} style={{ color: 'var(--text-secondary)' }}>{label}</label>
+      <input type="number" inputMode="decimal" value={f[k]} onChange={e => setF(x => ({ ...x, [k]: e.target.value }))}
+        className={field} style={{ ...fieldStyle, ...(f[k] !== initial[k] ? { borderColor: '#DC2626' } : {}) }} />
+      {hint && <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>{hint}</p>}
+    </div>
+  );
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }} onClick={onClose}>
+      <div className="rounded-2xl w-full max-w-2xl mx-4 shadow-2xl overflow-hidden" style={{ backgroundColor: 'var(--surface)' }} onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between px-7 pt-6 pb-4 border-b" style={{ borderColor: 'var(--border)' }}>
+          <div>
+            <h3 className="font-bold text-lg flex items-center gap-2" style={{ color: 'var(--text-primary)' }}>
+              <Pencil className="w-5 h-5" style={{ color: '#B45309' }} /> Demander une correction — {d.tanks?.name ?? 'Cuve'}
+            </h3>
+            <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
+              {safeFormat(d.arrival_at || d.created_at, 'dd/MM/yyyy HH:mm')}{d.delivery_note_number ? ` · BL ${d.delivery_note_number}` : ''} — le superviseur doit l'autoriser avant que rien ne change.
+            </p>
+          </div>
+          <button onClick={onClose} className="p-2 rounded-lg hover:bg-gray-100"><X className="w-5 h-5" style={{ color: 'var(--text-muted)' }} /></button>
+        </div>
+        <div className="px-7 py-5 grid grid-cols-2 gap-4 max-h-[65vh] overflow-y-auto">
+          <div>
+            <label className={lbl} style={{ color: 'var(--text-secondary)' }}>Fournisseur</label>
+            <select value={f.supplier_id} onChange={e => setF(x => ({ ...x, supplier_id: e.target.value }))} className={field} style={fieldStyle}>
+              {!suppliers.some(s => s.id === f.supplier_id) && <option value={f.supplier_id}>{d.fuel_suppliers?.name ?? 'Fournisseur actuel'}</option>}
+              {suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className={lbl} style={{ color: 'var(--text-secondary)' }}>Produit</label>
+            <select value={f.product_id} onChange={e => setF(x => ({ ...x, product_id: e.target.value }))} className={field} style={fieldStyle}>
+              {!products.some(p => p.id === f.product_id) && <option value={f.product_id}>{d.fuel_products?.designation ?? 'Produit actuel'}</option>}
+              {products.map(p => <option key={p.id} value={p.id}>{p.designation}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className={lbl} style={{ color: 'var(--text-secondary)' }}>N° du bon de livraison</label>
+            <input value={f.delivery_note_number} onChange={e => setF(x => ({ ...x, delivery_note_number: e.target.value }))} className={field} style={fieldStyle} />
+          </div>
+          <div>
+            <label className={lbl} style={{ color: 'var(--text-secondary)' }}>Bon de commande lié</label>
+            <select value={f.purchase_order_id} onChange={e => setF(x => ({ ...x, purchase_order_id: e.target.value }))} className={field} style={fieldStyle}>
+              <option value="">Aucun</option>
+              {poOptions.map(p => <option key={p.id} value={p.id}>{p.order_number}</option>)}
+            </select>
+          </div>
+          {num('announced_quantity', 'Quantité annoncée sur le bon (L)')}
+          <div>
+            <label className={lbl} style={{ color: 'var(--text-secondary)' }}>Prix du litre (fixé dans Produits)</label>
+            <p className="px-3 py-2.5 rounded-xl text-sm font-bold" style={{ backgroundColor: 'var(--bg-subtle, #F3F4F6)', color: 'var(--text-primary)' }}>
+              {formatCurrency(Number(products.find(p => p.id === f.product_id)?.unit_price ?? d.unit_price ?? 0))}
+            </p>
+          </div>
+          {num('stock_before', 'Stock de départ jaugé (L)')}
+          {num('citerne_variance', 'Écart au contre-plein (L)', 'Négatif = manque, positif = surplus, 0 = conforme')}
+          {measured && num('measured_level_after', 'Niveau mesuré à la règle (L)')}
+          <div className={measured ? '' : 'col-span-2'}>
+            <label className={lbl} style={{ color: 'var(--text-secondary)' }}>Observation</label>
+            <input value={f.observation} maxLength={300} onChange={e => setF(x => ({ ...x, observation: e.target.value }))} className={field} style={fieldStyle} />
+          </div>
+          <div className="col-span-2">
+            <label className={lbl} style={{ color: 'var(--text-secondary)' }}>{d.delivery_note_photo ? 'Remplacer la photo du bon' : 'Ajouter la photo du bon de livraison'}</label>
+            <label className="flex cursor-pointer items-center gap-3 rounded-xl border-2 border-dashed px-4 py-3 text-sm font-semibold" style={{ borderColor: photo ? '#16A34A' : 'var(--border)', color: photo ? '#16A34A' : 'var(--text-secondary)' }}>
+              <Camera className="h-5 w-5 flex-shrink-0" /> {photo ? `Photo prise : ${photo.name}` : 'Prendre ou choisir la photo'}
+              <input type="file" accept="image/*" capture="environment" className="hidden" onChange={e => setPhoto(e.target.files?.[0] ?? null)} />
+            </label>
+          </div>
+          <div className="col-span-2">
+            <label className={lbl} style={{ color: '#B45309' }}>Motif de la correction{needsReason ? ' *' : ''}</label>
+            <input value={reason} maxLength={300} onChange={e => setReason(e.target.value)} placeholder="Ex. : erreur de lecture de la règle"
+              className={field} style={{ ...fieldStyle, borderColor: '#F59E0B' }} />
+          </div>
+        </div>
+        <div className="px-7 pb-6 pt-2 flex gap-3">
+          <button onClick={onClose} className="flex-1 px-4 py-2.5 rounded-xl border font-semibold text-sm" style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}>Annuler</button>
+          <button onClick={save} disabled={saving || nothing || (needsReason && !reason.trim())} className="flex-1 px-4 py-2.5 rounded-xl text-white font-semibold text-sm disabled:opacity-50" style={{ backgroundColor: '#B45309' }}>
+            {saving ? 'Envoi…' : needsReason ? 'Envoyer la demande au superviseur' : 'Ajouter la photo'}
+          </button>
         </div>
       </div>
     </div>

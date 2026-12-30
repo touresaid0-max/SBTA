@@ -14,7 +14,7 @@ const ROLES_ORDER: UserRole[] = [
   'gerant_principal', 'responsable_assurance', 'responsable_logistique', 'agent_qhse',
   'gestion_agboville',
   'chauffeur', 'convoyeur', 'guichetier', 'agent_reservation', 'chef_garage', 'mecanicien', 'pompiste',
-  'carburant', 'chef_gare', 'bagagiste',
+  'superviseur_pompiste', 'carburant', 'chef_gare', 'bagagiste',
   'agent_colis', 'superviseur_colis', 'client',
 ];
 

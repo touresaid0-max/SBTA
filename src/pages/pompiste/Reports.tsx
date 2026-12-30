@@ -8,7 +8,9 @@ import { safeFormat } from '@/utils/safeFormat';
 import { fr } from 'date-fns/locale';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 import { usePompisteTanks } from '../../hooks/usePompisteTanks';
-import { Droplets as DropletsIcon } from 'lucide-react';
+import { Droplets as DropletsIcon, FileSpreadsheet, FileDown } from 'lucide-react';
+import { exportReportExcel, exportReportPdf, type ReportDoc } from '../../utils/reportExport';
+import { useAuthStore } from '../../store/authStore';
 
 type ReportTab = 'daily' | 'weekly' | 'by_company' | 'by_bus' | 'by_supplier' | 'by_tank' | 'variances';
 const NIL_TANK = '00000000-0000-0000-0000-000000000000';
@@ -226,6 +228,58 @@ export default function Reports() {
     })));
   };
 
+  const author = useAuthStore(st => st.user?.full_name ?? undefined);
+
+  /** The report shown, as a document to export (Excel or PDF), 30/12/2026 */
+  const buildDoc = (): ReportDoc => {
+    const label = TABS.find(t => t.id === tab)?.label ?? 'Rapport';
+    const title = `Rapport carburant — ${label}`;
+    const allTime = 'Depuis le début des enregistrements';
+    switch (tab) {
+      case 'daily': {
+        const d = dailyData ?? { totalIn: 0, totalOut: 0, totalInAmount: 0, totalOutAmount: 0, byCompany: {}, deps: 0, enls: 0 };
+        return { title, period: `Journée du ${safeFormat(dateFilter, 'dd/MM/yyyy')}`, author, sections: [
+          { title: 'Résumé', headers: ['Indicateur', 'Valeur'], rows: [
+            ['Entrées (L)', d.totalIn], ['Sorties (L)', d.totalOut], ['Montant entré (FCFA)', d.totalInAmount],
+            ['Montant sorti (FCFA)', d.totalOutAmount], ['Dépotages', d.deps], ['Enlèvements', d.enls]] },
+          { title: 'Consommation par société', headers: ['Société', 'Quantité (L)', 'Montant (FCFA)'],
+            rows: Object.entries(d.byCompany as Record<string, { liters: number; amount: number }>).map(([n, v]) => [n, v.liters, v.amount]) },
+        ] };
+      }
+      case 'weekly': {
+        const ws = startOfWeek(new Date(weekFilter), { weekStartsOn: 1 }), we = endOfWeek(new Date(weekFilter), { weekStartsOn: 1 });
+        return { title, period: `Semaine du ${format(ws, 'dd/MM/yyyy')} au ${format(we, 'dd/MM/yyyy')}`, author, sections: [
+          { headers: ['Jour', 'Entrées (L)', 'Sorties (L)'], rows: weeklyData.map(w => [w.date, w['Entrées'], w['Sorties']]) },
+        ] };
+      }
+      case 'by_company':
+        return { title, period: allTime, author, sections: [{ headers: ['Société', 'Quantité (L)', 'Montant (FCFA)', 'Bus'],
+          rows: companyStats.map(c => [c.company_name, c.total_liters, c.total_amount, c.bus_count]) }] };
+      case 'by_bus':
+        return { title, period: allTime, author, sections: [{ headers: ['Plaque', 'Société', 'Quantité (L)', 'Montant (FCFA)', 'Pleins'],
+          rows: busStats.map(b => [b.license_plate, b.company_name, b.total_liters, b.total_amount, b.count]) }] };
+      case 'by_supplier':
+        return { title, period: allTime, author, sections: [{ headers: ['Fournisseur', 'Quantité (L)', 'Montant (FCFA)', 'Dépotages'],
+          rows: supplierStats.map(x => [x.supplier_name, x.total_liters, x.total_amount, x.depotage_count]) }] };
+      case 'by_tank':
+        return { title, period: allTime, author, sections: [{ headers: ['Cuve', 'Total entrées (L)', 'Total sorties (L)', 'Stock actuel (L)', 'Écart (L)'],
+          rows: tankStats.map(t => [t.tank_name, t.total_in, t.total_out, t.stock_current, t.total_in - t.total_out - t.stock_current]) }] };
+      case 'variances': {
+        const [yy, mm] = monthFilter.split('-').map(Number);
+        const gHeaders = ['', 'Dépotages', 'Annoncé (L)', 'Reçu (L)', 'Écart chargement (L)', 'Écart dépotage (L)', 'Écart total (L)', 'Valeur (FCFA)'];
+        const gRows = (groups: VarianceGroup[]) => groups.map(g => [g.name, g.count, g.announced, g.received, g.loading, g.unloading, g.total, Math.round(g.value)]);
+        return { title, period: `Dépotages mesurés de ${format(new Date(yy, mm - 1, 1), 'MMMM yyyy', { locale: fr })}`, author, sections: [
+          { title: 'Total du mois', headers: gHeaders, rows: gRows(groupVariances(varianceRows, () => 'Total')) },
+          { title: 'Par fournisseur', headers: gHeaders, rows: gRows(groupVariances(varianceRows, r => r.supplier)) },
+          { title: 'Par cuve', headers: gHeaders, rows: gRows(groupVariances(varianceRows, r => r.tank)) },
+          { title: 'Détail des dépotages', headers: ['Dépotage', 'Cuve', 'Fournisseur', 'Annoncé (L)', 'Reçu (L)', 'Écart total (L)', 'Observation'],
+            rows: varianceRows.map(r => [safeFormat(r.arrival_at, 'dd/MM HH:mm'), r.tank, r.supplier, r.announced, r.received, r.total, r.note ?? '']) },
+        ] };
+      }
+    }
+  };
+  const fileBase = () => `rapport_carburant_${tab}_${tab === 'daily' ? dateFilter : tab === 'weekly' ? weekFilter : tab === 'variances' ? monthFilter : new Date().toISOString().slice(0, 10)}`;
+
   const TABS: { id: ReportTab; label: string; icon: React.ReactNode }[] = [
     { id: 'daily', label: 'Récap. Journalier', icon: <Calendar className="w-4 h-4" /> },
     { id: 'weekly', label: 'Récap. Hebdo', icon: <BarChart2 className="w-4 h-4" /> },
@@ -238,9 +292,22 @@ export default function Reports() {
 
   return (
     <div className="p-8">
-      <div className="mb-8">
-        <h1 className="text-3xl font-bold mb-1" style={{ color: 'var(--text-primary)' }}>Rapports Carburant</h1>
-        <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>Analyses et récapitulatifs</p>
+      <div className="mb-8 flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-3xl font-bold mb-1" style={{ color: 'var(--text-primary)' }}>Rapports Carburant</h1>
+          <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>Analyses et récapitulatifs</p>
+        </div>
+        {/* The report shown, as it is on screen (30/12/2026) */}
+        <div className="flex gap-2">
+          <button onClick={() => exportReportExcel(buildDoc(), fileBase())} disabled={loading}
+            className="flex items-center gap-2 rounded-xl border-2 px-4 py-2.5 text-sm font-bold disabled:opacity-50" style={{ borderColor: '#16A34A', color: '#16A34A', backgroundColor: 'var(--surface)' }}>
+            <FileSpreadsheet className="h-4 w-4" /> Excel
+          </button>
+          <button onClick={() => exportReportPdf(buildDoc(), fileBase())} disabled={loading}
+            className="flex items-center gap-2 rounded-xl border-2 px-4 py-2.5 text-sm font-bold disabled:opacity-50" style={{ borderColor: '#DC2626', color: '#DC2626', backgroundColor: 'var(--surface)' }}>
+            <FileDown className="h-4 w-4" /> PDF
+          </button>
+        </div>
       </div>
 
       {isPompiste && !tanksLoading && myTanks.length === 0 && (

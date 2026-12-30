@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { Bell, LogOut, User, Clock, Monitor, Menu, ChevronDown, UserCog, AlertTriangle, Bus, MapPin, Calendar, Wrench } from 'lucide-react';
+import FuelCorrectionsBell from './FuelCorrectionsBell';
 import { useAuthStore } from '../../store/authStore';
 import { useNavigate, Link, useLocation } from 'react-router-dom';
 import { countPendingAccounts } from '../../services/employeeAccount.service';
@@ -21,6 +22,7 @@ const ROLE_LABELS: Record<string, string> = {
   mecanicien: 'Mécanicien',
   planificateur: 'Planificateur',
   pompiste: 'Pompiste',
+  superviseur_pompiste: 'Superviseur pompiste',
   chef_gare: 'Chef de Gare',
   rh: 'Ressources Humaines',
   client: 'Client',
@@ -407,13 +409,16 @@ export default function Header({ onMenuToggle }: HeaderProps) {
           </div>
         )}
 
+        {/* Pompiste space: correction requests and decisions (30/12/2026) */}
+        <FuelCorrectionsBell />
+
         {/* Bell */}
-        <button className="relative p-2 rounded-xl hover:bg-gray-100 transition-colors">
+        {user?.role !== 'superviseur_pompiste' && user?.role !== 'pompiste' && <button className="relative p-2 rounded-xl hover:bg-gray-100 transition-colors">
           <Bell className="w-4 h-4 sm:w-5 sm:h-5" style={{ color: 'var(--text-secondary)' }} />
           {(user?.role !== 'daf' && user?.role !== 'admin') || activeDafAlerts.length === 0 ? (
             <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full" style={{ backgroundColor: 'var(--secondary)' }} />
           ) : null}
-        </button>
+        </button>}
 
         {/* Profile dropdown */}
         <div className="relative" ref={profileRef}>

@@ -6,7 +6,7 @@ export type SBTARole =
   | 'admin' | 'dg' | 'daf' | 'comptable' | 'rh'
   | 'gestionnaire' | 'planificateur' | 'charge_achat'
   | 'chauffeur' | 'convoyeur' | 'guichetier' | 'chef_garage'
-  | 'mecanicien' | 'pompiste' | 'chef_gare'
+  | 'mecanicien' | 'pompiste' | 'superviseur_pompiste' | 'chef_gare'
   | 'bagagiste'
   | 'superviseur_colis' | 'agent_colis'
   | 'agent_reservation'
@@ -457,6 +457,7 @@ export const ROLE_REDIRECTS: Record<SBTARole, string> = {
   chef_garage: '/garage/dashboard',
   mecanicien: '/mecanicien/dashboard',
   pompiste: '/pompiste/dashboard',
+  superviseur_pompiste: '/pompiste/dashboard',
   chef_gare: '/chef-gare/dashboard',
   bagagiste: '/bagagiste/baggage',
   superviseur_colis: '/superviseur-colis/dashboard',

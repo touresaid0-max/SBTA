@@ -15,6 +15,7 @@ export type UserRole =
   | 'bagagiste'
   | 'mecanicien'
   | 'pompiste'
+  | 'superviseur_pompiste'
   | 'superviseur_colis'
   | 'agent_colis'
   | 'agent_reservation'

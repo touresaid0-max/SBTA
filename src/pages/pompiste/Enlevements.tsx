@@ -1,15 +1,18 @@
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../../services/supabase';
 import toast from 'react-hot-toast';
-import { Plus, Search, X, ArrowUpCircle, AlertTriangle, Droplets as DropletsIcon } from 'lucide-react';
+import { Plus, Search, X, ArrowUpCircle, AlertTriangle, Droplets as DropletsIcon, Pencil } from 'lucide-react';
 import { formatCurrency } from '../../utils/formatCurrency';
 import { safeFormat } from '@/utils/safeFormat';
 import { usePompisteTanks } from '../../hooks/usePompisteTanks';
+import { fetchCorrections, correctionTitle, historyTitle, CORRECTED_STYLE, fetchLatestRequests, requestCorrection, cancelCorrection, previewTitle, type RecordCorrections, type CorrectionRequest } from '../../services/fuelCorrections';
+import PendingCorrections from '../../components/pompiste/PendingCorrections';
 
 interface Enlevement {
   id: string; enlevement_date: string; license_plate: string | null;
   quantity_liters: number; unit_price: number; total_amount: number;
   stock_before: number; stock_after: number; observation: string | null; created_at: string;
+  bus_id: string | null; driver_id: string | null;
   companies?: { name: string };
   buses?: { registration_number: string; license_plate: string };
   tanks?: { name: string };
@@ -25,7 +28,7 @@ const EMPTY = {
 };
 
 export default function Enlevements() {
-  const { tanks: myTanks, tankIds, loading: tanksLoading, isPompiste } = usePompisteTanks();
+  const { tanks: myTanks, tankIds, loading: tanksLoading, isPompiste, isSupervisor } = usePompisteTanks();
   const [enlevements, setEnlevements] = useState<Enlevement[]>([]);
   const [tanks, setTanks] = useState<any[]>([]);
   const [products, setProducts] = useState<any[]>([]);
@@ -34,6 +37,10 @@ export default function Enlevements() {
   const [form, setForm] = useState({ ...EMPTY });
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState('');
+  // Corrections made by the pompiste (30/12/2026): shown in red, the supervisor is notified
+  const [corrections, setCorrections] = useState<Map<string, RecordCorrections>>(new Map());
+  const [correcting, setCorrecting] = useState<Enlevement | null>(null);
+  const [requests, setRequests] = useState<Map<string, CorrectionRequest>>(new Map());
 
   // bus search
   const [busResults, setBusResults] = useState<any[]>([]);
@@ -55,7 +62,14 @@ export default function Enlevements() {
     else if (isPompiste) q = q.eq('tank_id', '00000000-0000-0000-0000-000000000000');
     const { data, error } = await q;
     if (error) toast.error('Erreur de chargement');
-    else setEnlevements((data as Enlevement[]) || []);
+    else {
+      const rows = (data as Enlevement[]) || [];
+      setEnlevements(rows);
+      const lineIds = rows.map(r => r.id);
+      const [corr, reqs] = await Promise.all([fetchCorrections('enlevement', lineIds), fetchLatestRequests('enlevement', lineIds)]);
+      setCorrections(corr);
+      setRequests(reqs);
+    }
     setLoading(false);
   };
 
@@ -190,13 +204,22 @@ export default function Enlevements() {
           </h1>
           <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>Sorties carburant pour les bus</p>
         </div>
-        <button onClick={() => { setForm({ ...EMPTY }); setSelectedTankLevel(null); setBusResults([]); setDriverResults([]); setShowForm(true); }}
+        {/* The supervisor checks, the pompiste records (30/12/2026) */}
+        {!isSupervisor && <button onClick={() => { setForm({ ...EMPTY }); setSelectedTankLevel(null); setBusResults([]); setDriverResults([]); setShowForm(true); }}
           disabled={isPompiste && myTanks.length === 0}
           className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-white font-semibold text-sm disabled:opacity-50 disabled:cursor-not-allowed"
           style={{ backgroundColor: '#DC2626' }}>
           <Plus className="w-4 h-4" /> Nouvel enlèvement
-        </button>
+        </button>}
       </div>
+
+      {isSupervisor && (
+        <PendingCorrections
+          entity="enlevement"
+          describe={id => { const x = enlevements.find(r => r.id === id); return x ? `Enlèvement du ${safeFormat(x.enlevement_date, 'dd/MM/yyyy')} — ${x.license_plate ?? '—'}, ${Number(x.quantity_liters).toLocaleString('fr-FR')} L, ${x.tanks?.name ?? 'Cuve'}` : 'Enlèvement'; }}
+          onDecided={() => { load(); loadRefs(); }}
+        />
+      )}
 
       {isPompiste && !tanksLoading && myTanks.length === 0 && (
         <div className="rounded-xl border-2 p-6 mb-6 flex items-center gap-4" style={{ borderColor: '#F59E0B', backgroundColor: '#FFFBEB' }}>
@@ -224,27 +247,62 @@ export default function Enlevements() {
           <table className="w-full text-sm">
             <thead>
               <tr style={{ backgroundColor: 'var(--bg-subtle, #F9FAFB)' }}>
-                {['Date', 'Société', 'Plaque', 'Produit', 'Cuve', 'Qté (L)', 'Stock avant', 'Stock après', 'Montant'].map(h => (
+                {['Date', 'Société', 'Plaque', 'Produit', 'Cuve', 'Qté (L)', 'Stock avant', 'Stock après', 'Montant', ''].map(h => (
                   <th key={h} className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              {filtered.map(e => (
+              {filtered.map(e => {
+                const corr = corrections.get(e.id);
+                const cf = (...keys: string[]) => keys.map(k => corr?.fields[k]).find(Boolean);
+                const red = (...keys: string[]) => (cf(...keys) ? CORRECTED_STYLE : {});
+                const req = requests.get(e.id);
+                const waiting = req?.status === 'en_attente';
+                const refused = req?.status === 'refusee' && (!corr?.history[0] || (req.decided_at ?? '') > corr.history[0].at);
+                return (
                 <tr key={e.id} className="border-t hover:bg-gray-50" style={{ borderColor: 'var(--border)' }}>
-                  <td className="px-4 py-3" style={{ color: 'var(--text-secondary)' }}>{safeFormat(e.enlevement_date, 'dd/MM/yyyy')}</td>
-                  <td className="px-4 py-3 font-semibold" style={{ color: 'var(--text-primary)' }}>{(e.companies as any)?.name || '—'}</td>
-                  <td className="px-4 py-3 font-mono text-xs font-bold" style={{ color: 'var(--text-primary)' }}>{e.license_plate || '—'}</td>
+                  <td className="px-4 py-3" style={{ color: 'var(--text-secondary)', ...red('enlevement_date') }} title={correctionTitle(cf('enlevement_date'))}>
+                    {safeFormat(e.enlevement_date, 'dd/MM/yyyy')}
+                    {corr && corr.history.length > 0 && (
+                      <span className="mt-1 block w-fit whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-bold" style={{ backgroundColor: '#FEE2E2', color: '#DC2626' }} title={historyTitle(corr)}>
+                        Corrigé{corr.history.length > 1 ? ` ×${corr.history.length}` : ''}
+                      </span>
+                    )}
+                    {waiting && req && (
+                      <span className="mt-1 block w-fit whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-bold" style={{ backgroundColor: '#FEF3C7', color: '#B45309' }} title={previewTitle(req)}>Correction en attente</span>
+                    )}
+                    {refused && req && (
+                      <span className="mt-1 block w-fit whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-bold" style={{ backgroundColor: '#F3F4F6', color: '#6B7280' }} title={`${previewTitle(req)}\nRefusée : ${req.decision_note ?? ''}`}>Correction refusée</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-3 font-semibold" style={{ color: 'var(--text-primary)', ...red('bus') }}>{(e.companies as any)?.name || '—'}</td>
+                  <td className="px-4 py-3 font-mono text-xs font-bold" style={{ color: 'var(--text-primary)', ...red('bus') }} title={correctionTitle(cf('bus'))}>{e.license_plate || '—'}</td>
                   <td className="px-4 py-3" style={{ color: 'var(--text-secondary)' }}>{(e.fuel_products as any)?.designation || '—'}</td>
                   <td className="px-4 py-3" style={{ color: 'var(--text-secondary)' }}>{(e.tanks as any)?.name || '—'}</td>
-                  <td className="px-4 py-3 font-bold" style={{ color: '#DC2626' }}>{Number(e.quantity_liters).toLocaleString()} L</td>
+                  <td className="px-4 py-3 font-bold" style={{ color: '#DC2626', ...red('quantity_liters') }} title={correctionTitle(cf('quantity_liters'))}>{Number(e.quantity_liters).toLocaleString()} L</td>
                   <td className="px-4 py-3" style={{ color: 'var(--text-muted)' }}>{Number(e.stock_before).toLocaleString()} L</td>
-                  <td className="px-4 py-3 font-semibold" style={{ color: '#DC2626' }}>{Number(e.stock_after).toLocaleString()} L</td>
-                  <td className="px-4 py-3 font-bold" style={{ color: 'var(--primary)' }}>{formatCurrency(e.total_amount)}</td>
+                  <td className="px-4 py-3 font-semibold" style={{ color: '#DC2626', ...red('quantity_liters') }}>{Number(e.stock_after).toLocaleString()} L</td>
+                  <td className="px-4 py-3 font-bold" style={{ color: 'var(--primary)', ...red('unit_price', 'quantity_liters') }} title={correctionTitle(cf('unit_price', 'quantity_liters'))}>{formatCurrency(e.total_amount)}</td>
+                  <td className="px-4 py-3 text-right whitespace-nowrap">
+                    {!isSupervisor && !waiting && (
+                      <button onClick={() => setCorrecting(e)} className="inline-flex items-center gap-1 text-xs font-bold" style={{ color: '#B45309' }} title="Demander une correction au superviseur">
+                        <Pencil className="h-3.5 w-3.5" /> Corriger
+                      </button>
+                    )}
+                    {!isSupervisor && waiting && req && (
+                      <button onClick={() => cancelCorrection(req.id).then(() => { toast.success('Demande de correction annulée'); load(); }).catch(err => toast.error(err?.message || 'Annulation impossible'))}
+                        className="inline-flex items-center gap-1 text-xs font-bold" style={{ color: 'var(--text-muted)' }} title="Retirer la demande envoyée au superviseur">
+                        <X className="h-3.5 w-3.5" /> Annuler la demande
+                      </button>
+                    )}
+                    {cf('driver', 'observation') && <span className="ml-2 text-xs font-bold" style={{ color: '#DC2626' }} title={correctionTitle(cf('driver', 'observation'))}>chauffeur / obs. corrigés</span>}
+                  </td>
                 </tr>
-              ))}
+                );
+              })}
               {filtered.length === 0 && (
-                <tr><td colSpan={9} className="px-4 py-12 text-center" style={{ color: 'var(--text-muted)' }}>Aucun enlèvement enregistré</td></tr>
+                <tr><td colSpan={10} className="px-4 py-12 text-center" style={{ color: 'var(--text-muted)' }}>Aucun enlèvement enregistré</td></tr>
               )}
             </tbody>
           </table>
@@ -352,10 +410,11 @@ export default function Enlevements() {
                     style={{ borderColor: stockInsufficient ? '#EF4444' : 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--text-primary)' }} />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>Prix unitaire (FCFA)</label>
-                  <input type="number" min={0} value={form.unit_price} onChange={e => setForm(f => ({ ...f, unit_price: e.target.value }))}
-                    className="w-full px-3 py-2.5 border rounded-xl text-sm outline-none"
-                    style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--text-primary)' }} />
+                  {/* Fixed in Produits by the supervisor, not typed by the pompiste (30/12/2026) */}
+                  <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>Prix du litre (fixé dans Produits)</label>
+                  <p className="px-3 py-2.5 rounded-xl text-sm font-bold" style={{ backgroundColor: 'var(--bg-subtle, #F3F4F6)', color: 'var(--text-primary)' }} title="Prix fixé par le superviseur dans Produits">
+                    {form.product_id ? formatCurrency(parseFloat(form.unit_price) || 0) : 'Choisissez le produit'}
+                  </p>
                 </div>
               </div>
 
@@ -396,6 +455,147 @@ export default function Enlevements() {
           </div>
         </div>
       )}
+
+      {correcting && (
+        <CorrectEnlevementModal enlevement={correcting} onClose={() => setCorrecting(null)} onDone={() => { setCorrecting(null); load(); loadRefs(); }} />
+      )}
+    </div>
+  );
+}
+
+/**
+ * Correction of a fill-up by its pompiste (30/12/2026): logged with its reason, the tank stock and
+ * the bus's fuel expense follow, the superviseur pompiste is notified; the list shows it in red.
+ */
+function CorrectEnlevementModal({ enlevement: e, onClose, onDone }: { enlevement: Enlevement; onClose: () => void; onDone: () => void }) {
+  const [date, setDate] = useState(e.enlevement_date);
+  const [qty, setQty] = useState(String(e.quantity_liters));
+  const price = String(e.unit_price);
+  const [observation, setObservation] = useState(e.observation ?? '');
+  const [bus, setBus] = useState<{ id: string | null; plate: string | null }>({ id: e.bus_id, plate: e.license_plate });
+  const [busSearch, setBusSearch] = useState('');
+  const [busResults, setBusResults] = useState<{ id: string; registration_number: string; companies?: { name: string } | null }[]>([]);
+  const [driver, setDriver] = useState<{ id: string | null; name: string | null }>({ id: e.driver_id, name: e.driver?.full_name ?? null });
+  const [driverSearch, setDriverSearch] = useState('');
+  const [driverResults, setDriverResults] = useState<{ id: string; full_name: string }[]>([]);
+  const [reason, setReason] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (busSearch.trim().length < 2) { setBusResults([]); return; }
+    const t = setTimeout(async () => {
+      const { data } = await supabase.from('buses').select('id, registration_number, companies:company_id(name)')
+        .ilike('registration_number', `%${busSearch.trim()}%`).eq('is_active', true).limit(8);
+      setBusResults((data ?? []) as unknown as { id: string; registration_number: string; companies?: { name: string } | null }[]);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [busSearch]);
+  useEffect(() => {
+    if (driverSearch.trim().length < 2) { setDriverResults([]); return; }
+    const t = setTimeout(async () => {
+      const { data } = await supabase.from('users').select('id, full_name')
+        .ilike('full_name', `%${driverSearch.trim()}%`).eq('role', 'chauffeur').eq('is_active', true).limit(8);
+      setDriverResults((data ?? []) as { id: string; full_name: string }[]);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [driverSearch]);
+
+  const changes: Record<string, string | number | null> = {};
+  if (date !== e.enlevement_date) changes.enlevement_date = date;
+  if (qty !== String(e.quantity_liters)) changes.quantity_liters = Number(qty);
+  if (observation !== (e.observation ?? '')) changes.observation = observation || null;
+  if (bus.id !== e.bus_id) changes.bus_id = bus.id;
+  if (driver.id !== e.driver_id) changes.driver_id = driver.id;
+  const nothing = Object.keys(changes).length === 0;
+  const newTotal = (Number(qty) || 0) * (Number(price) || 0);
+
+  const save = async () => {
+    if (nothing) { toast.error('Aucune modification'); return; }
+    if (!reason.trim()) { toast.error('Indiquez le motif de la correction'); return; }
+    setSaving(true);
+    try {
+      await requestCorrection('enlevement', e.id, changes, reason.trim());
+      toast.success('Demande envoyée au superviseur — rien ne change avant son autorisation', { duration: 6000 });
+      onDone();
+    } catch (err) {
+      toast.error((err as { message?: string })?.message || 'Demande impossible');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const lbl = 'block text-xs font-semibold mb-1.5';
+  const inp = 'w-full px-3 py-2.5 border rounded-xl text-sm outline-none';
+  const st = (changed: boolean) => ({ borderColor: changed ? '#DC2626' : 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--text-primary)' });
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }} onClick={onClose}>
+      <div className="rounded-2xl w-full max-w-lg mx-4 shadow-2xl overflow-hidden" style={{ backgroundColor: 'var(--surface)' }} onClick={ev => ev.stopPropagation()}>
+        <div className="flex items-center justify-between px-6 pt-5 pb-4 border-b" style={{ borderColor: 'var(--border)' }}>
+          <div>
+            <h3 className="font-bold text-lg flex items-center gap-2" style={{ color: 'var(--text-primary)' }}>
+              <Pencil className="w-5 h-5" style={{ color: '#B45309' }} /> Demander une correction
+            </h3>
+            <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>{e.license_plate ?? '—'} · {e.tanks?.name ?? 'Cuve'} — le superviseur doit l'autoriser avant que rien ne change.</p>
+          </div>
+          <button onClick={onClose} className="p-2 rounded-lg hover:bg-gray-100"><X className="w-5 h-5" style={{ color: 'var(--text-muted)' }} /></button>
+        </div>
+        <div className="px-6 py-5 space-y-4 max-h-[65vh] overflow-y-auto">
+          <div>
+            <label className={lbl} style={{ color: 'var(--text-secondary)' }}>Bus</label>
+            <p className="mb-1.5 text-sm font-bold" style={{ color: bus.id !== e.bus_id ? '#DC2626' : 'var(--text-primary)' }}>{bus.plate ?? '—'}</p>
+            <input value={busSearch} onChange={ev => setBusSearch(ev.target.value)} placeholder="Changer de bus : taper la plaque…" className={inp} style={st(false)} />
+            {busResults.length > 0 && (
+              <div className="mt-1 rounded-xl border overflow-hidden" style={{ borderColor: 'var(--border)' }}>
+                {busResults.map(b => (
+                  <button key={b.id} onClick={() => { setBus({ id: b.id, plate: b.registration_number }); setBusSearch(''); setBusResults([]); }}
+                    className="flex w-full justify-between px-3 py-2 text-sm hover:bg-gray-50" style={{ color: 'var(--text-primary)' }}>
+                    <span className="font-semibold">{b.registration_number}</span><span style={{ color: 'var(--text-muted)' }}>{b.companies?.name ?? ''}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <div>
+            <label className={lbl} style={{ color: 'var(--text-secondary)' }}>Chauffeur</label>
+            <p className="mb-1.5 text-sm font-bold" style={{ color: driver.id !== e.driver_id ? '#DC2626' : 'var(--text-primary)' }}>
+              {driver.name ?? '—'}
+              {driver.id && <button onClick={() => setDriver({ id: null, name: null })} className="ml-2 text-xs underline" style={{ color: 'var(--text-muted)' }}>retirer</button>}
+            </p>
+            <input value={driverSearch} onChange={ev => setDriverSearch(ev.target.value)} placeholder="Changer de chauffeur : taper le nom…" className={inp} style={st(false)} />
+            {driverResults.length > 0 && (
+              <div className="mt-1 rounded-xl border overflow-hidden" style={{ borderColor: 'var(--border)' }}>
+                {driverResults.map(d => (
+                  <button key={d.id} onClick={() => { setDriver({ id: d.id, name: d.full_name }); setDriverSearch(''); setDriverResults([]); }}
+                    className="block w-full px-3 py-2 text-left text-sm hover:bg-gray-50" style={{ color: 'var(--text-primary)' }}>{d.full_name}</button>
+                ))}
+              </div>
+            )}
+          </div>
+          <div className="grid grid-cols-3 gap-3">
+            <div><label className={lbl} style={{ color: 'var(--text-secondary)' }}>Date</label>
+              <input type="date" value={date} max={new Date().toISOString().slice(0, 10)} onChange={ev => setDate(ev.target.value)} className={inp} style={st(date !== e.enlevement_date)} /></div>
+            <div><label className={lbl} style={{ color: 'var(--text-secondary)' }}>Quantité (L)</label>
+              <input type="number" min={0} value={qty} onChange={ev => setQty(ev.target.value)} className={inp} style={st(qty !== String(e.quantity_liters))} /></div>
+            <div><label className={lbl} style={{ color: 'var(--text-secondary)' }}>Prix du litre</label>
+              <p className="px-3 py-2.5 rounded-xl text-sm font-bold" style={{ backgroundColor: 'var(--bg-subtle, #F3F4F6)', color: 'var(--text-primary)' }} title="Prix fixé dans Produits">{formatCurrency(e.unit_price)}</p></div>
+          </div>
+          <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+            Nouveau montant : <b>{formatCurrency(newTotal)}</b>
+            {Number(qty) !== Number(e.quantity_liters) && <> · une fois autorisée, la cuve {Number(qty) < Number(e.quantity_liters) ? 'récupérera' : 'perdra'} <b>{Math.abs(Number(qty) - Number(e.quantity_liters)).toLocaleString('fr-FR')} L</b></>}
+          </p>
+          <div><label className={lbl} style={{ color: 'var(--text-secondary)' }}>Observation</label>
+            <input value={observation} maxLength={300} onChange={ev => setObservation(ev.target.value)} className={inp} style={st(observation !== (e.observation ?? ''))} /></div>
+          <div><label className={lbl} style={{ color: '#B45309' }}>Motif de la correction *</label>
+            <input value={reason} maxLength={300} onChange={ev => setReason(ev.target.value)} placeholder="Ex. : mauvais bus choisi" className={inp} style={{ ...st(false), borderColor: '#F59E0B' }} /></div>
+        </div>
+        <div className="px-6 pb-5 pt-2 flex gap-3">
+          <button onClick={onClose} className="flex-1 px-4 py-2.5 rounded-xl border font-semibold text-sm" style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}>Annuler</button>
+          <button onClick={save} disabled={saving || nothing || !reason.trim()} className="flex-1 px-4 py-2.5 rounded-xl text-white font-semibold text-sm disabled:opacity-50" style={{ backgroundColor: '#B45309' }}>
+            {saving ? 'Envoi…' : 'Envoyer la demande au superviseur'}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

@@ -46,7 +46,7 @@ function fillColor(pct: number) {
 
 export default function PompisteDashboard() {
   const navigate = useNavigate();
-  const { tanks: myTanks, tankIds, loading: tanksLoading, isPompiste } = usePompisteTanks();
+  const { tanks: myTanks, tankIds, loading: tanksLoading, isPompiste, isSupervisor } = usePompisteTanks();
   const [loading, setLoading] = useState(true);
   const [kpi, setKpi] = useState<KPI>({ totalStock: 0, todayIn: 0, todayOut: 0, weekIn: 0, weekOut: 0, lowTanks: [] });
   const [tanks, setTanks] = useState<TankSummary[]>([]);
@@ -123,7 +123,7 @@ export default function PompisteDashboard() {
     <div className="p-8">
       <div className="flex items-center justify-between mb-8">
         <div>
-          <h1 className="text-3xl font-bold mb-1" style={{ color: 'var(--text-primary)' }}>Tableau de bord Pompiste</h1>
+          <h1 className="text-3xl font-bold mb-1" style={{ color: 'var(--text-primary)' }}>{isSupervisor ? 'Tableau de bord Superviseur pompiste' : 'Tableau de bord Pompiste'}</h1>
           <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
             {format(new Date(), "EEEE d MMMM yyyy", { locale: fr })}
           </p>
@@ -160,7 +160,7 @@ export default function PompisteDashboard() {
             })}
           </div>
           <button onClick={() => navigate('/pompiste/depotages')} className="rounded-xl border-2 bg-white px-4 py-2 text-sm font-bold" style={{ borderColor: '#FCD34D', color: '#92400E' }}>
-            Saisir la mesure
+            {isSupervisor ? 'Voir les dépotages' : 'Saisir la mesure'}
           </button>
         </div>
       )}
@@ -325,10 +325,15 @@ export default function PompisteDashboard() {
             <h2 className="text-sm font-semibold mb-3" style={{ color: 'var(--text-muted)' }}>ACTIONS RAPIDES</h2>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
               {[
-                { label: 'Nouveau dépotage', path: '/pompiste/depotages', color: '#16A34A', icon: <ArrowDownCircle className="w-5 h-5" /> },
-                { label: 'Nouvel enlèvement', path: '/pompiste/enlevements', color: '#DC2626', icon: <ArrowUpCircle className="w-5 h-5" /> },
-                { label: 'Bon de commande', path: '/pompiste/purchase-orders', color: '#0891B2', icon: <Package className="w-5 h-5" /> },
-                { label: 'Rapports', path: '/pompiste/reports', color: '#7C3AED' === '' ? '#EA580C' : '#EA580C', icon: <Calendar className="w-5 h-5" /> },
+                // The pompiste records, the supervisor manages and checks (30/12/2026)
+                ...(isSupervisor ? [
+                  { label: 'Bon de commande', path: '/pompiste/purchase-orders', color: '#0891B2', icon: <Package className="w-5 h-5" /> },
+                  { label: 'Rapports', path: '/pompiste/reports', color: '#EA580C', icon: <Calendar className="w-5 h-5" /> },
+                ] : [
+                  { label: 'Nouveau dépotage', path: '/pompiste/depotages', color: '#16A34A', icon: <ArrowDownCircle className="w-5 h-5" /> },
+                  { label: 'Nouvel enlèvement', path: '/pompiste/enlevements', color: '#DC2626', icon: <ArrowUpCircle className="w-5 h-5" /> },
+                  { label: 'Rapports', path: '/pompiste/reports', color: '#EA580C', icon: <Calendar className="w-5 h-5" /> },
+                ]),
               ].map(action => (
                 <button key={action.label} onClick={() => navigate(action.path)}
                   className="flex items-center gap-3 px-4 py-3 rounded-xl border font-semibold text-sm text-left transition-all hover:shadow-md"
