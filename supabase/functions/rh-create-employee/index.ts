@@ -30,10 +30,14 @@ Deno.serve(async (req: Request) => {
     }
 
     // 2. Vérifier le rôle — rh ou admin autorisés
-    const callerRole =
-      (caller.app_metadata?.role as string | undefined) ??
-      (caller.user_metadata?.role as string | undefined) ??
-      "";
+    // Le rôle vient de la table users : user_metadata est modifiable par l'utilisateur lui-même
+    // (30/12/2026), il ne donne jamais de droits
+    const { data: callerProfile } = await supabaseAdmin
+      .from("users")
+      .select("role")
+      .eq("id", caller.id)
+      .maybeSingle();
+    const callerRole: string = callerProfile?.role ?? "";
 
     if (!["rh", "admin", "gerant_principal"].includes(callerRole)) {
       return new Response(
@@ -58,9 +62,36 @@ Deno.serve(async (req: Request) => {
       // Déterminer la table cible
       const { data: empRow } = await supabaseAdmin
         .from("employees")
-        .select("id")
+        .select("id, role, auth_user_id")
         .eq("id", id)
         .maybeSingle();
+
+      // Seul un administrateur donne ou retire le rôle d'administrateur, et personne ne change son
+      // propre rôle (30/12/2026). Le formulaire renvoie toujours le poste : on compare.
+      if (callerRole !== "admin") {
+        const refuse = (error: string) => new Response(
+          JSON.stringify({ error }),
+          { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+        const target = empRow ?? (await supabaseAdmin
+          .from("users")
+          .select("id, role")
+          .eq("id", id)
+          .maybeSingle()).data as { id: string; role: string | null; auth_user_id?: string | null } | null;
+        if (!target) return refuse("Employé introuvable");
+
+        if (fields.role !== undefined && fields.role !== target.role) {
+          const isSelf = target.auth_user_id === caller.id || target.id === caller.id;
+          if (isSelf) return refuse("Vous ne pouvez pas changer votre propre poste");
+          if (callerRole !== "rh" || fields.role === "admin" || target.role === "admin") {
+            return refuse("Seul un administrateur peut faire ce changement de poste");
+          }
+        }
+        // Champs du compte de connexion : jamais par ce formulaire
+        for (const key of ["auth_user_id", "account_status", "status", "is_active", "created_by"]) {
+          delete fields[key];
+        }
+      }
 
       if (empRow) {
         const { error } = await supabaseAdmin
@@ -99,6 +130,9 @@ Deno.serve(async (req: Request) => {
     if (!role)               throw new Error("Le poste est obligatoire");
     if (!hire_date)          throw new Error("La date d'entrée est obligatoire");
     if (!contract_type)      throw new Error("Le type de contrat est obligatoire");
+    if (role === "admin" && callerRole !== "admin") {
+      throw new Error("Seul un administrateur peut créer une fiche d'administrateur");
+    }
 
     if (contract_type === "titulaire" && !salary) {
       throw new Error("Le salaire est obligatoire pour un titulaire");
