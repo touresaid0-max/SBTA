@@ -266,10 +266,14 @@ BEGIN
   v_product   := CASE WHEN p_changes ? 'product_id' THEN nullif(p_changes->>'product_id', '')::uuid ELSE v_d.product_id END;
   v_po        := CASE WHEN p_changes ? 'purchase_order_id' THEN nullif(p_changes->>'purchase_order_id', '')::uuid ELSE v_d.purchase_order_id END;
   v_bl        := CASE WHEN p_changes ? 'delivery_note_number' THEN nullif(btrim(p_changes->>'delivery_note_number'), '') ELSE v_d.delivery_note_number END;
-  -- The price per litre is the product's (set in Produits): another product brings its price
-  v_price     := CASE WHEN p_changes ? 'unit_price' THEN (p_changes->>'unit_price')::numeric
-                      WHEN v_product IS DISTINCT FROM v_d.product_id THEN (SELECT unit_price FROM fuel_products WHERE id = v_product)
-                      ELSE v_d.unit_price END;
+  v_price     := v_d.unit_price;
+  -- A delivery is bought at its purchase order's price (30/12/2026): another order brings its
+  -- supplier, product and purchase price; the order cannot be removed
+  IF p_changes ? 'purchase_order_id' AND v_po IS DISTINCT FROM v_d.purchase_order_id THEN
+    IF v_po IS NULL THEN RAISE EXCEPTION 'Le bon de commande est obligatoire' USING ERRCODE = '23514'; END IF;
+    SELECT supplier_id, product_id, unit_price INTO v_supplier, v_product, v_price FROM fuel_purchase_orders WHERE id = v_po;
+    IF NOT FOUND THEN RAISE EXCEPTION 'Bon de commande introuvable' USING ERRCODE = 'P0002'; END IF;
+  END IF;
   v_obs       := CASE WHEN p_changes ? 'observation' THEN nullif(btrim(p_changes->>'observation'), '') ELSE v_d.observation END;
   v_announced := CASE WHEN p_changes ? 'announced_quantity' THEN (p_changes->>'announced_quantity')::numeric ELSE v_d.announced_quantity END;
   v_citerne   := CASE WHEN p_changes ? 'citerne_variance' THEN (p_changes->>'citerne_variance')::numeric ELSE v_d.citerne_variance END;

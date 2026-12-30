@@ -82,13 +82,13 @@ export default function PurchaseOrders() {
     setProducts(p.data || []);
   };
 
-  const handleProductChange = (productId: string) => {
-    const prod = products.find(p => p.id === productId);
-    setForm(f => ({ ...f, product_id: productId, unit_price: prod ? String(prod.unit_price) : '' }));
-  };
+  // The order carries the PURCHASE price, typed from the supplier's offer; the product's price is
+  // the selling price of the fill-ups, so it is not copied here (30/12/2026)
+  const handleProductChange = (productId: string) => setForm(f => ({ ...f, product_id: productId }));
 
   const handleSave = async () => {
     if (!form.supplier_id || !form.product_id || !form.quantity) { toast.error('Fournisseur, produit et quantité obligatoires'); return; }
+    if (!(parseFloat(form.unit_price) > 0)) { toast.error("Saisissez le prix d'achat du litre"); return; }
     setSaving(true);
     try {
       const { data: { user } } = await supabase.auth.getUser();
@@ -164,7 +164,7 @@ export default function PurchaseOrders() {
           <table className="w-full text-sm">
             <thead>
               <tr style={{ backgroundColor: 'var(--bg-subtle, #F9FAFB)' }}>
-                {['N° Bon', 'Date', 'Fournisseur', 'Produit', 'Quantité', 'Livré', 'Reste', 'Montant total', 'Statut', 'Actions'].map(h => (
+                {['N° Bon', 'Date', 'Fournisseur', 'Produit', 'Quantité', 'Prix d\'achat', 'Livré', 'Reste', 'Montant total', 'Statut', 'Actions'].map(h => (
                   <th key={h} className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>{h}</th>
                 ))}
               </tr>
@@ -192,6 +192,7 @@ export default function PurchaseOrders() {
                     <td className="px-4 py-3 font-semibold" style={{ color: 'var(--text-primary)' }}>{(o.fuel_suppliers as any)?.name || '—'}</td>
                     <td className="px-4 py-3" style={{ color: 'var(--text-secondary)' }}>{(o.fuel_products as any)?.designation || '—'}</td>
                     <td className="px-4 py-3" style={{ color: 'var(--text-secondary)' }}>{Number(o.quantity).toLocaleString()} {(o.fuel_products as any)?.unit || 'L'}</td>
+                    <td className="px-4 py-3 whitespace-nowrap" style={{ color: 'var(--text-secondary)' }}>{formatCurrency(Number(o.unit_price))}</td>
                     <td className="px-4 py-3 whitespace-nowrap" style={{ color: delivered > 0 ? '#16A34A' : 'var(--text-muted)' }}>
                       <span className="font-bold">{delivered.toLocaleString('fr-FR')} L</span>
                       {deps.length > 0 && <span className="block text-xs" style={{ color: 'var(--text-muted)' }}>{deps.length} citerne{deps.length > 1 ? 's' : ''}{waiting > 0 ? ` · ${waiting.toLocaleString('fr-FR')} L à mesurer` : ''}</span>}
@@ -221,7 +222,7 @@ export default function PurchaseOrders() {
                   </tr>
                   {isOpen && (
                     <tr style={{ backgroundColor: '#F8FAF9' }}>
-                      <td colSpan={10} className="px-6 py-3">
+                      <td colSpan={11} className="px-6 py-3">
                         <p className="mb-2 text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>Citernes livrées pour {o.order_number}</p>
                         <table className="w-full text-xs">
                           <thead><tr style={{ color: 'var(--text-muted)' }}>
@@ -256,7 +257,7 @@ export default function PurchaseOrders() {
                 );
               })}
               {filtered.length === 0 && (
-                <tr><td colSpan={10} className="px-4 py-12 text-center" style={{ color: 'var(--text-muted)' }}>
+                <tr><td colSpan={11} className="px-4 py-12 text-center" style={{ color: 'var(--text-muted)' }}>
                   <FileText className="w-10 h-10 mx-auto mb-2" style={{ color: '#D1D5DB' }} />
                   Aucun bon de commande
                 </td></tr>
@@ -306,7 +307,7 @@ export default function PurchaseOrders() {
                     style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--text-primary)' }} />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>Prix unitaire (FCFA)</label>
+                  <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>Prix d'achat du litre (FCFA) *</label>
                   <input type="number" min={0} value={form.unit_price} onChange={e => setForm(f => ({ ...f, unit_price: e.target.value }))}
                     className="w-full px-3 py-2.5 border rounded-xl text-sm outline-none"
                     style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--text-primary)' }} />

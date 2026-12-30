@@ -102,7 +102,7 @@ export default function Products() {
           <table className="w-full text-sm">
             <thead>
               <tr style={{ backgroundColor: 'var(--bg-subtle, #F9FAFB)' }}>
-                {['Code', 'Désignation', 'Type', 'Unité', 'Prix unitaire', 'Stock min.', 'Statut', 'Actions'].map(h => (
+                {['Code', 'Désignation', 'Type', 'Unité', 'Prix de vente', 'Stock min.', 'Statut', 'Actions'].map(h => (
                   <th key={h} className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>{h}</th>
                 ))}
               </tr>
@@ -177,7 +177,7 @@ export default function Products() {
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-4">
-                {[{ label: 'Prix unitaire (FCFA)', key: 'unit_price' }, { label: 'Stock minimum', key: 'min_stock' }].map(f => (
+                {[{ label: 'Prix de vente du litre (FCFA)', key: 'unit_price' }, { label: 'Stock minimum', key: 'min_stock' }].map(f => (
                   <div key={f.key}>
                     <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>{f.label}</label>
                     <input type="number" min={0} value={(form as any)[f.key]}
