@@ -213,3 +213,34 @@ export interface BordereauRamassageData {
   print_date:          string
   print_time:          string
 }
+
+/** « Bordereau de la journée »: the whole station, one block per agent (30/12/2026) */
+export interface DayBordereauAgent {
+  id:           string
+  name:         string
+  /** First sale of the agent (ISO), to list the agents in the order they started */
+  start:        string
+  /** Hours of the first and last sale, HH:MM */
+  from:         string
+  to:           string
+  /** Numbers of the departures not closed yet */
+  open_numbers: number[]
+  rows:         BordereauRecettesData['rows']
+  totals:       BordereauRecettesData['totals']
+}
+
+export interface DayBordereauData {
+  station_name: string
+  /** DD/MM/YYYY */
+  day:          string
+  agents:       DayBordereauAgent[]
+  totals:       BordereauRecettesData['totals']
+  /** Departures not closed yet: their figures may still change */
+  open:         number
+  ramassage:    { count: number; amount: number }
+  /** Operations of this device not sent yet: they are NOT in the figures, read on the server */
+  unsent:       number
+  printed_by:   string
+  print_date:   string
+  print_time:   string
+}

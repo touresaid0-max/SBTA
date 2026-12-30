@@ -39,6 +39,8 @@ import EditDepartModal, { type ServerSeatTicket, type ReseatResult } from '@/com
 import { db } from '@/services/pos/db';
 import { fetchPendingReprintsForSchedules } from '@/services/ticketReprint.service';
 import DepartExpensesModal from '@/components/pos/DepartExpensesModal';
+import DayBordereauModal from '@/components/pos/DayBordereauModal';
+import { sumRecettesRows } from '@/services/pos/dayBordereau';
 import ChangeRequestButton from '@/components/shared/ChangeRequestButton';
 import Pagination from '@/components/pos/Pagination';
 import { usePagination } from '@/hooks/usePagination';
@@ -352,6 +354,7 @@ export default function POSDeparts() {
   const [cancelError, setCancelError] = useState('');
   const [showEditModal, setShowEditModal] = useState(false);
   const [showExpensesModal, setShowExpensesModal] = useState(false);
+  const [showDayBordereau, setShowDayBordereau] = useState(false);
   const [editVehicules, setEditVehicules] = useState<VehiculeRef[]>([]);
   const [editChauffeurs, setEditChauffeurs] = useState<ChauffeurRef[]>([]);
   const [editSoldTickets, setEditSoldTickets] = useState<TicketRecord[]>([]);
@@ -708,21 +711,7 @@ export default function POSDeparts() {
           } : {}),
         };
       }));
-      const totals = rows.reduce((acc, r) => ({
-        departures: acc.departures + 1,
-        seats_sold: acc.seats_sold + r.seats_sold,
-        total_ticket: acc.total_ticket + r.total_ticket,
-        total_rations: acc.total_rations + r.total_rations,
-        total_carburant: acc.total_carburant + r.total_carburant,
-        total_peages: acc.total_peages + r.total_peages,
-        total_autres: acc.total_autres + r.total_autres,
-        total_charges: acc.total_charges + r.total_charges,
-        solde_ticket: acc.solde_ticket + r.solde_ticket,
-        total_baggage: acc.total_baggage + r.total_baggage,
-        convoys: acc.convoys + (r.convoy ? 1 : 0),
-        convoy_amount: acc.convoy_amount + (r.convoy?.amount ?? 0),
-        convoy_passengers: acc.convoy_passengers + (r.convoy?.passengers ?? 0),
-      }), { departures: 0, seats_sold: 0, total_ticket: 0, total_rations: 0, total_carburant: 0, total_peages: 0, total_autres: 0, total_charges: 0, solde_ticket: 0, total_baggage: 0, convoys: 0, convoy_amount: 0, convoy_passengers: 0 });
+      const totals = sumRecettesRows(rows);
       // The ramassages of the same days, as on the guichet's ramassage report (13/12/2026)
       const days = targets.map(d => d.departure_date).filter(Boolean).sort();
       let ramassage: BordereauRecettesData['ramassage'] = null;
@@ -951,6 +940,16 @@ export default function POSDeparts() {
             style={{ borderColor: 'var(--primary)', color: 'var(--primary)' }}
           >
             {actionLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <ListChecks className="w-4 h-4" />} Bordereau des recettes{selectedVisibleCount > 0 ? (!allSelected ? ` (${selectedVisibleCount} sur ${visibleDeparts.length})` : leftOut.length > 0 ? ` (${selectedVisibleCount} sur ${selectedVisibleCount + leftOut.length})` : ` (${selectedVisibleCount}, tous)`) : ''}
+          </button>
+          {/* The whole station, every agent: two agents taking turns have one guichet each */}
+          <button
+            onClick={() => setShowDayBordereau(true)}
+            disabled={!isOnline()}
+            title={!isOnline() ? 'Disponible avec Internet' : 'Tous les agents de la gare sur un seul papier, avec un sous-total par agent'}
+            className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-bold border-2 disabled:opacity-50 disabled:cursor-not-allowed"
+            style={{ borderColor: 'var(--primary)', color: 'var(--primary)' }}
+          >
+            <ScrollText className="w-4 h-4" /> Bordereau de la journée
           </button>
           {/* Closing several departures at once: the ticked ones of this station, not closed yet */}
           {(() => {
@@ -1440,6 +1439,16 @@ export default function POSDeparts() {
       )}
 
       {/* Expenses modal */}
+      {showDayBordereau && (
+        <DayBordereauModal
+          today={todayStr}
+          stationName={session?.station_name}
+          agentName={session?.full_name ?? ''}
+          phoneLine={phoneLine || cachedTicketPhoneLine(session?.counter_id) || undefined}
+          onClose={() => setShowDayBordereau(false)}
+        />
+      )}
+
       {showExpensesModal && selectedRow && (
         <DepartExpensesModal
           depart={selectedRow}
