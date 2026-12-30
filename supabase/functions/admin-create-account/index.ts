@@ -56,9 +56,14 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    const callerRole =
-      (caller.app_metadata?.role as string | undefined) ??
-      (caller.user_metadata?.role as string | undefined);
+    // Le rôle vient de la table users : user_metadata est modifiable par l'utilisateur lui-même
+    // (30/12/2026), il ne donne jamais de droits
+    const { data: callerProfile } = await supabaseAdmin
+      .from("users")
+      .select("role")
+      .eq("id", caller.id)
+      .maybeSingle();
+    const callerRole: string = callerProfile?.role ?? "";
 
     if (callerRole !== "admin" && callerRole !== "rh") {
       return new Response(
