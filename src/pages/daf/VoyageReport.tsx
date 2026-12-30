@@ -277,10 +277,14 @@ const departContext = (d: Depart): string => [
 ].filter(Boolean).join(' · ');
 
 // ─── Page ───────────────────────────────────────────────────────────────────
-export default function DAFVoyageReport({ scope = 'daf' }: { scope?: VoyageReportScope }) {
+export default function DAFVoyageReport({ scope = 'daf', everyCompany = false }: {
+  scope?: VoyageReportScope;
+  /** Gestionnaire allowed by the admin to see every company (30/12/2026); the server decides */
+  everyCompany?: boolean;
+}) {
   // The gestionnaire sees his company only: no list of every line, counter or connected station
   // (those of the other companies), only those of his departures
-  const allCompanies = scope === 'daf';
+  const allCompanies = scope === 'daf' || everyCompany;
   const [periodId, setPeriodId] = useState<PeriodId>('mois');
   const [customFrom, setCustomFrom] = useState('');
   const [customTo, setCustomTo] = useState('');
