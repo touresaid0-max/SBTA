@@ -185,6 +185,9 @@ export default function Users() {
   const [searchTerm, setSearchTerm] = useState('');
   const [formData, setFormData] = useState(emptyForm());
   const [comptableAssignedCompanies, setComptableAssignedCompanies] = useState<string[]>([]);
+  // Gestionnaire allowed to see every company in « Rapports détaillés voyage » only (30/12/2026).
+  // null: not read (loading failed), then nothing is saved so as not to remove the permission.
+  const [voyageAllCompanies, setVoyageAllCompanies] = useState<boolean | null>(false);
   const [routes, setRoutes] = useState<Route[]>([]);
   const [routeSearch, setRouteSearch] = useState('');
   const [routeOpen, setRouteOpen] = useState(false);
@@ -316,6 +319,11 @@ export default function Users() {
     return () => { supabase.removeChannel(channel); };
   }, [loadPending]);
 
+  const saveVoyageAllCompanies = async (userId: string, enabled: boolean) => {
+    const { error } = await supabase.rpc('set_gestionnaire_voyage_all_companies', { p_user_id: userId, p_enabled: enabled });
+    if (error) toast.error(`Autorisation « Rapports détaillés voyage » non enregistrée : ${error.message}`);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
@@ -387,6 +395,7 @@ export default function Users() {
         if (formData.role === 'gestionnaire' && createdId) {
           const { error: syncError } = await supabase.rpc('sync_gestionnaire_companies', { p_user_id: createdId, p_company_ids: comptableAssignedCompanies });
           if (syncError) toast.error(`Sociétés du gestionnaire non enregistrées : ${syncError.message}`);
+          if (voyageAllCompanies) await saveVoyageAllCompanies(createdId, true);
         }
         toast.success(formData.send_invitation ? 'Invitation envoyée' : 'Utilisateur créé');
         await new Promise(r => setTimeout(r, 500));
@@ -470,6 +479,12 @@ export default function Users() {
           const { error: syncError } = await supabase.rpc('sync_gestionnaire_companies', { p_user_id: editingUser.id, p_company_ids: comptableAssignedCompanies });
           if (syncError) toast.error(`Sociétés du gestionnaire non enregistrées : ${syncError.message}`);
         }
+        // The permission on the voyage report (removed when the user is no longer a gestionnaire)
+        if (formData.role === 'gestionnaire' && voyageAllCompanies !== null) {
+          await saveVoyageAllCompanies(editingUser.id, voyageAllCompanies);
+        } else if (formData.role !== 'gestionnaire' && editingUser.role === 'gestionnaire') {
+          await saveVoyageAllCompanies(editingUser.id, false);
+        }
 
         // Courier agent destinations (none kept when the user is no longer a courier agent)
         if (courierOverrides && (formData.role === 'agent_colis' || editingUser.role === 'agent_colis')) {
@@ -542,6 +557,7 @@ export default function Users() {
         toast.error('Destinations du courrier non lues : elles ne seront pas modifiées.');
       }
     }
+    setVoyageAllCompanies(false);
     // Load comptable company assignments if role is comptable
     if (user.role === 'comptable') {
       const { data: ccData } = await supabase
@@ -559,6 +575,12 @@ export default function Users() {
         .eq('user_id', user.id);
       const assigned = (gcData ?? []).map((c: { company_id: string }) => c.company_id);
       setComptableAssignedCompanies(assigned.length > 0 ? assigned : (user.company_id ? [user.company_id] : []));
+      const { data: access, error: accessError } = await supabase
+        .from('gestionnaire_voyage_report_access')
+        .select('user_id')
+        .eq('user_id', user.id)
+        .maybeSingle();
+      setVoyageAllCompanies(accessError ? null : access !== null);
     } else {
       setComptableAssignedCompanies([]);
     }
@@ -898,7 +920,7 @@ export default function Users() {
           </p>
         </div>
         <button
-          onClick={() => { setEditingUser(null); setFormData(emptyForm()); setComptableAssignedCompanies([]); setCourierOverrides({}); setShowModal(true); }}
+          onClick={() => { setEditingUser(null); setFormData(emptyForm()); setComptableAssignedCompanies([]); setVoyageAllCompanies(false); setCourierOverrides({}); setShowModal(true); }}
           className="px-4 py-2 rounded-lg flex items-center gap-2 font-medium"
           style={{ backgroundColor: 'var(--primary)', color: 'var(--text-on-primary)' }}
         >
@@ -1477,6 +1499,28 @@ export default function Users() {
                       {comptableAssignedCompanies.length} société(s) sélectionnée(s)
                     </p>
                   )}
+                </div>
+              )}
+              {formData.role === 'gestionnaire' && (
+                <div className="p-4 rounded-lg" style={{ backgroundColor: '#f0faf4', border: '1px solid #0B7439' }}>
+                  <label className="flex items-start gap-2.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={voyageAllCompanies === true}
+                      disabled={voyageAllCompanies === null}
+                      onChange={(e) => setVoyageAllCompanies(e.target.checked)}
+                      className="w-4 h-4 mt-0.5 rounded"
+                      style={{ accentColor: '#0B7439' }}
+                    />
+                    <span className="text-sm" style={{ color: '#0B7439' }}>
+                      <span className="font-medium">Toutes les sociétés dans « Rapports détaillés voyage »</span>
+                      <span className="block text-xs mt-1" style={{ color: '#4A6B55' }}>
+                        {voyageAllCompanies === null
+                          ? 'Autorisation non lue : elle ne sera pas modifiée. Fermez puis rouvrez la fiche.'
+                          : 'Le gestionnaire voit les montants de toutes les sociétés, comme le DAF, uniquement dans ce rapport. Ses autres écrans restent limités à ses sociétés.'}
+                      </span>
+                    </span>
+                  </label>
                 </div>
               )}
               {CAN_HAVE_STATION.includes(formData.role) && (
