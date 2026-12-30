@@ -411,7 +411,7 @@ export default function Enlevements() {
                 </div>
                 <div>
                   {/* Fixed in Produits by the supervisor, not typed by the pompiste (30/12/2026) */}
-                  <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>Prix du litre (fixé dans Produits)</label>
+                  <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>Prix de vente du litre (fixé dans Produits)</label>
                   <p className="px-3 py-2.5 rounded-xl text-sm font-bold" style={{ backgroundColor: 'var(--bg-subtle, #F3F4F6)', color: 'var(--text-primary)' }} title="Prix fixé par le superviseur dans Produits">
                     {form.product_id ? formatCurrency(parseFloat(form.unit_price) || 0) : 'Choisissez le produit'}
                   </p>

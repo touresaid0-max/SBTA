@@ -81,8 +81,6 @@ export default function Depotages() {
   const { tanks: myTanks, tankIds, loading: tanksLoading, isPompiste, isSupervisor } = usePompisteTanks();
   const [depotages, setDepotages] = useState<Depotage[]>([]);
   const [tanks, setTanks] = useState<any[]>([]);
-  const [suppliers, setSuppliers] = useState<any[]>([]);
-  const [products, setProducts] = useState<any[]>([]);
   const [purchaseOrders, setPurchaseOrders] = useState<any[]>([]);
   const [names, setNames] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
@@ -125,20 +123,16 @@ export default function Depotages() {
   };
 
   const loadRefs = async () => {
-    const [t, s, p, po] = await Promise.all([
+    const [t, po] = await Promise.all([
       (async () => {
         let tq = supabase.from('fuel_tanks').select('id, name, current_level_liters, capacity_liters').eq('is_active', true).order('name');
         if (isPompiste && tankIds.length > 0) tq = tq.in('id', tankIds);
         else if (isPompiste) tq = tq.eq('id', '00000000-0000-0000-0000-000000000000');
         return tq;
       })(),
-      supabase.from('fuel_suppliers').select('id, name').eq('is_active', true).order('name'),
-      supabase.from('fuel_products').select('id, designation, unit_price').eq('is_active', true).order('designation'),
-      supabase.from('fuel_purchase_orders').select('id, order_number').in('status', ['valide', 'livre_partiel']).order('order_number'),
+      supabase.from('fuel_purchase_orders').select('id, order_number, supplier_id, product_id, unit_price, fuel_suppliers:supplier_id(name), fuel_products:product_id(designation)').in('status', ['valide', 'livre_partiel']).order('order_number'),
     ]);
     setTanks(t.data || []);
-    setSuppliers(s.data || []);
-    setProducts(p.data || []);
     setPurchaseOrders(po.data || []);
   };
 
@@ -165,9 +159,10 @@ export default function Depotages() {
     setForm(f => ({ ...f, tank_id: tankId, stock_before: tank ? String(Number(tank.current_level_liters)) : '' }));
   };
 
-  const handleProductChange = (productId: string) => {
-    const prod = products.find(p => p.id === productId);
-    setForm(f => ({ ...f, product_id: productId, unit_price: prod ? String(prod.unit_price) : '' }));
+  const selectedOrder = purchaseOrders.find(po => po.id === form.purchase_order_id);
+  const handleOrderChange = (orderId: string) => {
+    const po = purchaseOrders.find(o => o.id === orderId);
+    setForm(f => ({ ...f, purchase_order_id: orderId, supplier_id: po?.supplier_id ?? '', product_id: po?.product_id ?? '', unit_price: po ? String(po.unit_price) : '' }));
   };
 
   const announced = parseFloat(form.announced_quantity) || 0;
@@ -197,8 +192,9 @@ export default function Depotages() {
   const [confirmEarlySheet, setConfirmEarlySheet] = useState(false);
 
   const handleSave = async (earlyConfirmed = false) => {
+    if (!form.purchase_order_id) { toast.error('Choisissez le bon de commande de cette citerne'); return; }
     if (!form.tank_id || !form.supplier_id || !form.product_id || !form.announced_quantity) {
-      toast.error('Cuve, fournisseur, produit et quantité annoncée obligatoires'); return;
+      toast.error('Cuve, bon de commande et quantité annoncée obligatoires'); return;
     }
     if (announced <= 0) { toast.error('Quantité annoncée invalide'); return; }
     if (isNaN(stockBefore) || stockBefore < 0) { toast.error('Stock de départ invalide'); return; }
@@ -500,19 +496,21 @@ export default function Depotages() {
                       ))}
                     </select>
                   </div>
+                  {/* Every delivery belongs to a purchase order (30/12/2026): the order gives the supplier,
+                      the product and the PURCHASE price; the product's price is the selling price */}
                   <div>
-                    <label className={lbl} style={{ color: 'var(--text-secondary)' }}>Fournisseur *</label>
-                    <select value={form.supplier_id} onChange={e => setForm(f => ({ ...f, supplier_id: e.target.value }))} className={field} style={fieldStyle}>
+                    <label className={lbl} style={{ color: 'var(--text-secondary)' }}>Bon de commande *</label>
+                    <select value={form.purchase_order_id} onChange={e => handleOrderChange(e.target.value)} className={field} style={{ ...fieldStyle, borderColor: 'var(--primary)' }}>
                       <option value="">— Sélectionner —</option>
-                      {suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+                      {purchaseOrders.map(po => <option key={po.id} value={po.id}>{po.order_number} — {po.fuel_suppliers?.name ?? ''} · {po.fuel_products?.designation ?? ''}</option>)}
                     </select>
+                    {purchaseOrders.length === 0 && <p className="mt-1 text-xs font-semibold" style={{ color: '#AF3029' }}>Aucun bon de commande ouvert : demandez au superviseur d'en valider un.</p>}
                   </div>
                   <div>
-                    <label className={lbl} style={{ color: 'var(--text-secondary)' }}>Produit *</label>
-                    <select value={form.product_id} onChange={e => handleProductChange(e.target.value)} className={field} style={fieldStyle}>
-                      <option value="">— Sélectionner —</option>
-                      {products.map(p => <option key={p.id} value={p.id}>{p.designation}</option>)}
-                    </select>
+                    <label className={lbl} style={{ color: 'var(--text-secondary)' }}>Fournisseur · Produit (du bon de commande)</label>
+                    <p className="px-3 py-2.5 rounded-xl text-sm font-bold" style={{ backgroundColor: 'var(--bg-subtle, #F3F4F6)', color: 'var(--text-primary)' }}>
+                      {selectedOrder ? `${selectedOrder.fuel_suppliers?.name ?? '—'} · ${selectedOrder.fuel_products?.designation ?? '—'}` : 'Choisissez le bon de commande'}
+                    </p>
                   </div>
                   <div>
                     <label className={lbl} style={{ color: 'var(--text-secondary)' }}>N° du bon de livraison</label>
@@ -523,17 +521,9 @@ export default function Depotages() {
                     <input type="number" min={0} value={form.announced_quantity} onChange={e => setForm(f => ({ ...f, announced_quantity: e.target.value }))} className={field} style={{ ...fieldStyle, borderColor: 'var(--primary)' }} />
                   </div>
                   <div>
-                    <label className={lbl} style={{ color: 'var(--text-secondary)' }}>Bon de commande lié (facultatif)</label>
-                    <select value={form.purchase_order_id} onChange={e => setForm(f => ({ ...f, purchase_order_id: e.target.value }))} className={field} style={fieldStyle}>
-                      <option value="">Aucun</option>
-                      {purchaseOrders.map(po => <option key={po.id} value={po.id}>{po.order_number}</option>)}
-                    </select>
-                  </div>
-                  <div>
-                    {/* Fixed in Produits by the supervisor, not typed by the pompiste (30/12/2026) */}
-                    <label className={lbl} style={{ color: 'var(--text-secondary)' }}>Prix du litre (fixé dans Produits)</label>
-                    <p className="px-3 py-2.5 rounded-xl text-sm font-bold" style={{ backgroundColor: 'var(--bg-subtle, #F3F4F6)', color: 'var(--text-primary)' }} title="Prix fixé par le superviseur dans Produits">
-                      {form.product_id ? formatCurrency(parseFloat(form.unit_price) || 0) : 'Choisissez le produit'}
+                    <label className={lbl} style={{ color: 'var(--text-secondary)' }}>Prix d'achat du litre (bon de commande)</label>
+                    <p className="px-3 py-2.5 rounded-xl text-sm font-bold" style={{ backgroundColor: 'var(--bg-subtle, #F3F4F6)', color: 'var(--text-primary)' }} title="Prix d'achat fixé par le superviseur sur le bon de commande">
+                      {selectedOrder ? formatCurrency(Number(selectedOrder.unit_price) || 0) : 'Choisissez le bon de commande'}
                     </p>
                   </div>
                 </div>
@@ -704,8 +694,6 @@ export default function Depotages() {
       {correcting && (
         <CorrectDepotageModal
           depotage={correcting}
-          suppliers={suppliers}
-          products={products}
           purchaseOrders={purchaseOrders}
           onClose={() => setCorrecting(null)}
           onDone={() => { setCorrecting(null); load(); loadRefs(); }}
@@ -894,13 +882,13 @@ function MeasureModal({ depotage: d, onClose, onDone, onPrint }: { depotage: Dep
  * the tank stock follows and the superviseur pompiste is notified (bell); the list shows the
  * corrected values in red.
  */
-function CorrectDepotageModal({ depotage: d, suppliers, products, purchaseOrders, onClose, onDone }: {
-  depotage: Depotage; suppliers: { id: string; name: string }[]; products: { id: string; designation: string; unit_price?: number }[];
-  purchaseOrders: { id: string; order_number: string }[]; onClose: () => void; onDone: () => void;
+interface OrderOption { id: string; order_number: string; unit_price?: number; fuel_suppliers?: { name: string } | null; fuel_products?: { designation: string } | null }
+function CorrectDepotageModal({ depotage: d, purchaseOrders, onClose, onDone }: {
+  depotage: Depotage; purchaseOrders: OrderOption[]; onClose: () => void; onDone: () => void;
 }) {
   const measured = d.measure_status === 'mesure';
   const initial = {
-    supplier_id: d.supplier_id ?? '', product_id: d.product_id ?? '', purchase_order_id: d.purchase_order_id ?? '',
+    purchase_order_id: d.purchase_order_id ?? '',
     delivery_note_number: d.delivery_note_number ?? '',
     announced_quantity: String(d.announced_quantity ?? d.quantity_liters ?? ''), citerne_variance: String(d.citerne_variance ?? 0),
     stock_before: String(d.stock_before ?? ''), measured_level_after: d.measured_level_after == null ? '' : String(d.measured_level_after),
@@ -912,9 +900,11 @@ function CorrectDepotageModal({ depotage: d, suppliers, products, purchaseOrders
   const [saving, setSaving] = useState(false);
   // The order linked now stays in the list even when it is already fully delivered
   const poOptions = d.purchase_order_id && !purchaseOrders.some(p => p.id === d.purchase_order_id)
-    ? [{ id: d.purchase_order_id, order_number: d.fuel_purchase_orders?.order_number ?? 'Bon actuel' }, ...purchaseOrders]
+    ? [{ id: d.purchase_order_id, order_number: d.fuel_purchase_orders?.order_number ?? 'Bon actuel' } as OrderOption, ...purchaseOrders]
     : purchaseOrders;
 
+  // Another order brings its supplier, product and purchase price
+  const chosenOrder = f.purchase_order_id !== (d.purchase_order_id ?? '') ? purchaseOrders.find(p => p.id === f.purchase_order_id) : undefined;
   const numericKeys = ['announced_quantity', 'citerne_variance', 'stock_before', 'measured_level_after'] as const;
   const changes: Record<string, string | number | null> = {};
   (Object.keys(initial) as (keyof typeof initial)[]).forEach(k => {
@@ -970,38 +960,31 @@ function CorrectDepotageModal({ depotage: d, suppliers, products, purchaseOrders
           <button onClick={onClose} className="p-2 rounded-lg hover:bg-gray-100"><X className="w-5 h-5" style={{ color: 'var(--text-muted)' }} /></button>
         </div>
         <div className="px-7 py-5 grid grid-cols-2 gap-4 max-h-[65vh] overflow-y-auto">
+          {/* The order gives the supplier, the product and the purchase price (30/12/2026) */}
           <div>
-            <label className={lbl} style={{ color: 'var(--text-secondary)' }}>Fournisseur</label>
-            <select value={f.supplier_id} onChange={e => setF(x => ({ ...x, supplier_id: e.target.value }))} className={field} style={fieldStyle}>
-              {!suppliers.some(s => s.id === f.supplier_id) && <option value={f.supplier_id}>{d.fuel_suppliers?.name ?? 'Fournisseur actuel'}</option>}
-              {suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+            <label className={lbl} style={{ color: 'var(--text-secondary)' }}>Bon de commande</label>
+            <select value={f.purchase_order_id} onChange={e => setF(x => ({ ...x, purchase_order_id: e.target.value }))} className={field} style={fieldStyle}>
+              {!d.purchase_order_id && <option value="" disabled>— Aucun (ancien dépotage) —</option>}
+              {poOptions.map(p => <option key={p.id} value={p.id}>{p.order_number}{p.fuel_suppliers ? ` — ${p.fuel_suppliers.name} · ${p.fuel_products?.designation ?? ''}` : ''}</option>)}
             </select>
           </div>
           <div>
-            <label className={lbl} style={{ color: 'var(--text-secondary)' }}>Produit</label>
-            <select value={f.product_id} onChange={e => setF(x => ({ ...x, product_id: e.target.value }))} className={field} style={fieldStyle}>
-              {!products.some(p => p.id === f.product_id) && <option value={f.product_id}>{d.fuel_products?.designation ?? 'Produit actuel'}</option>}
-              {products.map(p => <option key={p.id} value={p.id}>{p.designation}</option>)}
-            </select>
+            <label className={lbl} style={{ color: 'var(--text-secondary)' }}>Fournisseur · Produit</label>
+            <p className="px-3 py-2.5 rounded-xl text-sm font-bold" style={{ backgroundColor: 'var(--bg-subtle, #F3F4F6)', color: 'var(--text-primary)' }}>
+              {chosenOrder ? `${chosenOrder.fuel_suppliers?.name ?? '—'} · ${chosenOrder.fuel_products?.designation ?? '—'}` : `${d.fuel_suppliers?.name ?? '—'} · ${d.fuel_products?.designation ?? '—'}`}
+            </p>
           </div>
           <div>
             <label className={lbl} style={{ color: 'var(--text-secondary)' }}>N° du bon de livraison</label>
             <input value={f.delivery_note_number} onChange={e => setF(x => ({ ...x, delivery_note_number: e.target.value }))} className={field} style={fieldStyle} />
           </div>
           <div>
-            <label className={lbl} style={{ color: 'var(--text-secondary)' }}>Bon de commande lié</label>
-            <select value={f.purchase_order_id} onChange={e => setF(x => ({ ...x, purchase_order_id: e.target.value }))} className={field} style={fieldStyle}>
-              <option value="">Aucun</option>
-              {poOptions.map(p => <option key={p.id} value={p.id}>{p.order_number}</option>)}
-            </select>
-          </div>
-          {num('announced_quantity', 'Quantité annoncée sur le bon (L)')}
-          <div>
-            <label className={lbl} style={{ color: 'var(--text-secondary)' }}>Prix du litre (fixé dans Produits)</label>
+            <label className={lbl} style={{ color: 'var(--text-secondary)' }}>Prix d'achat du litre (bon de commande)</label>
             <p className="px-3 py-2.5 rounded-xl text-sm font-bold" style={{ backgroundColor: 'var(--bg-subtle, #F3F4F6)', color: 'var(--text-primary)' }}>
-              {formatCurrency(Number(products.find(p => p.id === f.product_id)?.unit_price ?? d.unit_price ?? 0))}
+              {formatCurrency(Number(chosenOrder?.unit_price ?? d.unit_price ?? 0))}
             </p>
           </div>
+          {num('announced_quantity', 'Quantité annoncée sur le bon (L)')}
           {num('stock_before', 'Stock de départ jaugé (L)')}
           {num('citerne_variance', 'Écart au contre-plein (L)', 'Négatif = manque, positif = surplus, 0 = conforme')}
           {measured && num('measured_level_after', 'Niveau mesuré à la règle (L)')}
