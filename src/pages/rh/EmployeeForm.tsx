@@ -86,6 +86,7 @@ const ROLE_OPTIONS: { value: SBTARole; label: string; group: string }[] = [
   { value: 'chef_garage',       label: 'Chef Garage',         group: 'Opérationnel' },
   { value: 'mecanicien',        label: 'Technicien',          group: 'Opérationnel' },
   { value: 'pompiste',          label: 'Pompiste',            group: 'Opérationnel' },
+  { value: 'superviseur_pompiste', label: 'Superviseur pompiste', group: 'Opérationnel' },
   { value: 'chef_gare',         label: 'Chef Gare',           group: 'Opérationnel' },
   { value: 'bagagiste',         label: 'Bagagiste',           group: 'Opérationnel' },
   { value: 'agent_colis',       label: 'Agent Courrier',         group: 'Courrier' },

@@ -1,9 +1,18 @@
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../../services/supabase';
 import toast from 'react-hot-toast';
-import { Plus, Search, X, FileText, CheckCircle, XCircle, Truck } from 'lucide-react';
+import { Plus, Search, X, FileText, CheckCircle, XCircle, Truck, ChevronDown, ChevronRight, Image as ImageIcon } from 'lucide-react';
 import { formatCurrency } from '../../utils/formatCurrency';
 import { safeFormat } from '@/utils/safeFormat';
+import { openDepotagePhoto } from '../../services/fuelCorrections';
+import { useAuthStore } from '../../store/authStore';
+
+/** A tanker delivered against an order (30/12/2026): an order often arrives in several tankers */
+interface Delivery {
+  id: string; purchase_order_id: string; arrival_at: string | null; created_at: string; quantity_liters: number;
+  announced_quantity: number | null; measure_status: string | null; variance_total: number | null;
+  delivery_note_number: string | null; delivery_note_photo: string | null; tanks?: { name: string } | null;
+}
 
 interface PO {
   id: string; order_number: string; order_date: string; quantity: number;
@@ -33,6 +42,10 @@ export default function PurchaseOrders() {
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
+  const [deliveries, setDeliveries] = useState<Record<string, Delivery[]>>({});
+  // The pompiste reads the orders (what is coming, what remains); the supervisor manages them
+  const readOnly = useAuthStore(st => st.user?.role) === 'pompiste';
+  const [openId, setOpenId] = useState<string | null>(null);
 
   useEffect(() => { load(); loadRefs(); }, []);
 
@@ -42,7 +55,21 @@ export default function PurchaseOrders() {
       .select('*, fuel_suppliers:supplier_id(name), fuel_products:product_id(designation, unit)')
       .order('created_at', { ascending: false });
     if (error) toast.error('Erreur de chargement');
-    else setOrders((data as PO[]) || []);
+    else {
+      const rows = (data as PO[]) || [];
+      setOrders(rows);
+      // The tankers delivered against these orders: delivered so far, what remains, variances
+      const ids = rows.filter(o => o.status !== 'brouillon').map(o => o.id);
+      const byOrder: Record<string, Delivery[]> = {};
+      for (let i = 0; i < ids.length; i += 100) {
+        const { data: deps } = await supabase.from('fuel_depotages')
+          .select('id, purchase_order_id, arrival_at, created_at, quantity_liters, announced_quantity, measure_status, variance_total, delivery_note_number, delivery_note_photo, tanks:tank_id(name)')
+          .in('purchase_order_id', ids.slice(i, i + 100))
+          .order('created_at', { ascending: true });
+        for (const d of (deps ?? []) as unknown as Delivery[]) (byOrder[d.purchase_order_id] ??= []).push(d);
+      }
+      setDeliveries(byOrder);
+    }
     setLoading(false);
   };
 
@@ -107,11 +134,11 @@ export default function PurchaseOrders() {
           <h1 className="text-3xl font-bold mb-1" style={{ color: 'var(--text-primary)' }}>Bons de commande</h1>
           <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>{orders.length} bon(s) au total</p>
         </div>
-        <button onClick={() => { setForm({ ...EMPTY }); setShowForm(true); }}
+        {!readOnly && <button onClick={() => { setForm({ ...EMPTY }); setShowForm(true); }}
           className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-white font-semibold text-sm"
           style={{ backgroundColor: 'var(--primary)' }}>
           <Plus className="w-4 h-4" /> Nouveau bon
-        </button>
+        </button>}
       </div>
 
       {/* filters */}
@@ -137,7 +164,7 @@ export default function PurchaseOrders() {
           <table className="w-full text-sm">
             <thead>
               <tr style={{ backgroundColor: 'var(--bg-subtle, #F9FAFB)' }}>
-                {['N° Bon', 'Date', 'Fournisseur', 'Produit', 'Quantité', 'Prix unit.', 'Montant total', 'Statut', 'Actions'].map(h => (
+                {['N° Bon', 'Date', 'Fournisseur', 'Produit', 'Quantité', 'Livré', 'Reste', 'Montant total', 'Statut', 'Actions'].map(h => (
                   <th key={h} className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>{h}</th>
                 ))}
               </tr>
@@ -145,27 +172,45 @@ export default function PurchaseOrders() {
             <tbody>
               {filtered.map(o => {
                 const cfg = STATUS_CFG[o.status] || STATUS_CFG.brouillon;
+                const deps = deliveries[o.id] ?? [];
+                const delivered = deps.reduce((sum, d) => sum + Number(d.quantity_liters || 0), 0);
+                const waiting = deps.filter(d => d.measure_status === 'en_attente_mesure').reduce((sum, d) => sum + Number(d.quantity_liters || 0), 0);
+                const remaining = Math.max(0, Number(o.quantity) - delivered);
+                const variance = deps.reduce((sum, d) => sum + Number(d.variance_total || 0), 0);
+                const isOpen = openId === o.id;
                 return (
-                  <tr key={o.id} className="border-t hover:bg-gray-50" style={{ borderColor: 'var(--border)' }}>
-                    <td className="px-4 py-3 font-mono text-xs font-bold" style={{ color: 'var(--text-primary)' }}>{o.order_number}</td>
+                  <React.Fragment key={o.id}>
+                  <tr className="border-t hover:bg-gray-50" style={{ borderColor: 'var(--border)' }}>
+                    <td className="px-4 py-3 font-mono text-xs font-bold" style={{ color: 'var(--text-primary)' }}>
+                      {deps.length > 0 ? (
+                        <button onClick={() => setOpenId(isOpen ? null : o.id)} className="inline-flex items-center gap-1" title="Voir les citernes livrées">
+                          {isOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}{o.order_number}
+                        </button>
+                      ) : o.order_number}
+                    </td>
                     <td className="px-4 py-3" style={{ color: 'var(--text-secondary)' }}>{safeFormat(o.order_date, 'dd/MM/yyyy')}</td>
                     <td className="px-4 py-3 font-semibold" style={{ color: 'var(--text-primary)' }}>{(o.fuel_suppliers as any)?.name || '—'}</td>
                     <td className="px-4 py-3" style={{ color: 'var(--text-secondary)' }}>{(o.fuel_products as any)?.designation || '—'}</td>
                     <td className="px-4 py-3" style={{ color: 'var(--text-secondary)' }}>{Number(o.quantity).toLocaleString()} {(o.fuel_products as any)?.unit || 'L'}</td>
-                    <td className="px-4 py-3" style={{ color: 'var(--text-secondary)' }}>{formatCurrency(o.unit_price)}</td>
+                    <td className="px-4 py-3 whitespace-nowrap" style={{ color: delivered > 0 ? '#16A34A' : 'var(--text-muted)' }}>
+                      <span className="font-bold">{delivered.toLocaleString('fr-FR')} L</span>
+                      {deps.length > 0 && <span className="block text-xs" style={{ color: 'var(--text-muted)' }}>{deps.length} citerne{deps.length > 1 ? 's' : ''}{waiting > 0 ? ` · ${waiting.toLocaleString('fr-FR')} L à mesurer` : ''}</span>}
+                      {variance !== 0 && <span className="block text-xs font-bold" style={{ color: variance < 0 ? '#AF3029' : '#1D6FA4' }}>Écart {variance > 0 ? '+' : '−'} {Math.abs(variance).toLocaleString('fr-FR')} L</span>}
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap font-semibold" style={{ color: remaining > 0 ? '#B45309' : 'var(--text-muted)' }}>{o.status === 'valide' || o.status === 'livre_partiel' ? `${remaining.toLocaleString('fr-FR')} L` : '—'}</td>
                     <td className="px-4 py-3 font-bold" style={{ color: 'var(--primary)' }}>{formatCurrency(o.total_amount)}</td>
                     <td className="px-4 py-3">
                       <span className="px-2 py-0.5 rounded-full text-xs font-semibold" style={{ backgroundColor: cfg.bg, color: cfg.color }}>{cfg.label}</span>
                     </td>
                     <td className="px-4 py-3">
-                      {o.status === 'brouillon' && (
+                      {!readOnly && o.status === 'brouillon' && (
                         <button onClick={() => changeStatus(o.id, 'valide')}
                           className="flex items-center gap-1 text-xs px-2 py-1 rounded-lg font-medium"
                           style={{ backgroundColor: '#EFF6FF', color: '#3B82F6' }}>
                           <CheckCircle className="w-3.5 h-3.5" /> Valider
                         </button>
                       )}
-                      {o.status === 'valide' && (
+                      {!readOnly && (o.status === 'valide' || o.status === 'livre_partiel') && (
                         <button onClick={() => changeStatus(o.id, 'livre_total')}
                           className="flex items-center gap-1 text-xs px-2 py-1 rounded-lg font-medium"
                           style={{ backgroundColor: '#F0FDF4', color: '#16A34A' }}>
@@ -174,10 +219,44 @@ export default function PurchaseOrders() {
                       )}
                     </td>
                   </tr>
+                  {isOpen && (
+                    <tr style={{ backgroundColor: '#F8FAF9' }}>
+                      <td colSpan={10} className="px-6 py-3">
+                        <p className="mb-2 text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>Citernes livrées pour {o.order_number}</p>
+                        <table className="w-full text-xs">
+                          <thead><tr style={{ color: 'var(--text-muted)' }}>
+                            {['Arrivée', 'Cuve', 'BL', 'Annoncé', 'Reçu', 'Écart', ''].map(h => <th key={h} className="py-1 pr-4 text-left font-semibold">{h}</th>)}
+                          </tr></thead>
+                          <tbody>
+                            {deps.map(d => (
+                              <tr key={d.id} className="border-t" style={{ borderColor: 'var(--border)' }}>
+                                <td className="py-1.5 pr-4">{safeFormat(d.arrival_at || d.created_at, 'dd/MM/yyyy HH:mm')}</td>
+                                <td className="py-1.5 pr-4">{d.tanks?.name ?? '—'}</td>
+                                <td className="py-1.5 pr-4">{d.delivery_note_number ?? '—'}</td>
+                                <td className="py-1.5 pr-4">{Number(d.announced_quantity ?? d.quantity_liters).toLocaleString('fr-FR')} L</td>
+                                <td className="py-1.5 pr-4 font-bold">{d.measure_status === 'en_attente_mesure' ? 'à mesurer' : `${Number(d.quantity_liters).toLocaleString('fr-FR')} L`}</td>
+                                <td className="py-1.5 pr-4 font-bold" style={{ color: Number(d.variance_total) < 0 ? '#AF3029' : Number(d.variance_total) > 0 ? '#1D6FA4' : 'var(--text-muted)' }}>
+                                  {d.variance_total == null ? '—' : `${Number(d.variance_total) > 0 ? '+' : Number(d.variance_total) < 0 ? '−' : ''} ${Math.abs(Number(d.variance_total)).toLocaleString('fr-FR')} L`}
+                                </td>
+                                <td className="py-1.5">
+                                  {d.delivery_note_photo && (
+                                    <button onClick={() => openDepotagePhoto(d.delivery_note_photo!).catch(() => toast.error('Photo du bon introuvable'))} className="inline-flex items-center gap-1 font-bold" style={{ color: '#1D6FA4' }}>
+                                      <ImageIcon className="w-3.5 h-3.5" /> Photo
+                                    </button>
+                                  )}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </td>
+                    </tr>
+                  )}
+                  </React.Fragment>
                 );
               })}
               {filtered.length === 0 && (
-                <tr><td colSpan={9} className="px-4 py-12 text-center" style={{ color: 'var(--text-muted)' }}>
+                <tr><td colSpan={10} className="px-4 py-12 text-center" style={{ color: 'var(--text-muted)' }}>
                   <FileText className="w-10 h-10 mx-auto mb-2" style={{ color: '#D1D5DB' }} />
                   Aucun bon de commande
                 </td></tr>

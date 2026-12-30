@@ -176,10 +176,19 @@ const SIDEBAR_MENUS: Record<UserRole, NavEntry[]> = {
     { label: 'Tableau de bord',    path: '/pompiste/dashboard',        icon: <LayoutDashboard className="w-5 h-5" /> },
     { label: 'Dépotages',          path: '/pompiste/depotages',        icon: <ArrowDownCircle className="w-5 h-5" /> },
     { label: 'Enlèvements',        path: '/pompiste/enlevements',      icon: <ArrowUpCircle className="w-5 h-5" /> },
+    // Read only for the pompiste: the orders coming, and the reports of his tanks (30/12/2026)
+    { label: 'Bons de commande',   path: '/pompiste/purchase-orders',  icon: <FileText className="w-5 h-5" /> },
+    { label: 'Rapports',           path: '/pompiste/reports',          icon: <BarChart2 className="w-5 h-5" /> },
+  ],
+  // Superviseur pompiste (30/12/2026): manages suppliers, products and orders, checks everything
+  superviseur_pompiste: [
+    { label: 'Tableau de bord',    path: '/pompiste/dashboard',        icon: <LayoutDashboard className="w-5 h-5" /> },
     { label: 'Fournisseurs',       path: '/pompiste/suppliers',        icon: <Building2 className="w-5 h-5" /> },
     { label: 'Produits',           path: '/pompiste/products',         icon: <Package className="w-5 h-5" /> },
     { label: 'Bons de commande',   path: '/pompiste/purchase-orders',  icon: <FileText className="w-5 h-5" /> },
     { label: 'Rapports',           path: '/pompiste/reports',          icon: <BarChart2 className="w-5 h-5" /> },
+    { label: 'Dépotages',          path: '/pompiste/depotages',        icon: <ArrowDownCircle className="w-5 h-5" /> },
+    { label: 'Enlèvements',        path: '/pompiste/enlevements',      icon: <ArrowUpCircle className="w-5 h-5" /> },
   ],
   chef_gare: [
     { label: 'Dashboard', path: '/chef-gare/dashboard', icon: <LayoutDashboard className="w-5 h-5" /> },

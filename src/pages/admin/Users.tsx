@@ -76,6 +76,7 @@ const ROLES: { value: UserRole; label: string; color: string; group: string }[] 
   { value: 'chef_gare',               label: 'Chef Gare',                    color: '#D97706', group: 'Opérationnel' },
   { value: 'mecanicien',              label: 'Technicien',                   color: '#1D6FA4', group: 'Opérationnel' },
   { value: 'pompiste',                label: 'Pompiste',                     color: '#6B7280', group: 'Opérationnel' },
+  { value: 'superviseur_pompiste',    label: 'Superviseur pompiste',         color: '#1D6FA4', group: 'Opérationnel' },
   { value: 'carburant',               label: 'Carburant',                    color: '#1D6FA4', group: 'Opérationnel' },
   { value: 'bagagiste',               label: 'Bagagiste',                    color: '#1D6FA4', group: 'Opérationnel' },
   { value: 'agent_colis',             label: 'Agent Courrier',               color: '#0B7439', group: 'Courrier' },

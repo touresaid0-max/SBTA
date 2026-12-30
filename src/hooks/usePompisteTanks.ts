@@ -18,6 +18,8 @@ interface UsePompisteTanksResult {
   loading: boolean;
   isCarburant: boolean;
   isPompiste: boolean;
+  /** Superviseur pompiste (30/12/2026): every tank, read only (no dépotage, measure or fill-up) */
+  isSupervisor: boolean;
   refresh: () => Promise<void>;
 }
 
@@ -25,6 +27,7 @@ export function usePompisteTanks(): UsePompisteTanksResult {
   const user = useAuthStore((s) => s.user);
   const isCarburant = user?.role === 'carburant';
   const isPompiste = user?.role === 'pompiste';
+  const isSupervisor = user?.role === 'superviseur_pompiste';
 
   const [tanks, setTanks] = useState<PompisteTank[]>([]);
   const [loading, setLoading] = useState(true);
@@ -61,6 +64,7 @@ export function usePompisteTanks(): UsePompisteTanksResult {
     loading,
     isCarburant,
     isPompiste,
+    isSupervisor,
     refresh: load,
   };
 }

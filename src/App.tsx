@@ -494,13 +494,13 @@ function App() {
             <Route path="planificateur/calendar" element={<ProtectedRoute roles={['planificateur']}><PlanificateurCalendar /></ProtectedRoute>} />
             <Route path="planificateur/availability" element={<ProtectedRoute roles={['planificateur']}><PlanificateurAvailability /></ProtectedRoute>} />
             <Route path="planificateur/schedules/new" element={<ProtectedRoute roles={['planificateur']}><NewSchedule /></ProtectedRoute>} />
-            <Route path="pompiste/dashboard" element={<ProtectedRoute roles={['pompiste']}><PompisteDashboard /></ProtectedRoute>} />
-            <Route path="pompiste/suppliers" element={<ProtectedRoute roles={['pompiste']}><PompisteSuppliers /></ProtectedRoute>} />
-            <Route path="pompiste/products" element={<ProtectedRoute roles={['pompiste']}><PompisteProducts /></ProtectedRoute>} />
-            <Route path="pompiste/purchase-orders" element={<ProtectedRoute roles={['pompiste']}><PompistePurchaseOrders /></ProtectedRoute>} />
-            <Route path="pompiste/depotages" element={<ProtectedRoute roles={['pompiste']}><PompisteDepotages /></ProtectedRoute>} />
-            <Route path="pompiste/enlevements" element={<ProtectedRoute roles={['pompiste']}><PompisteEnlevements /></ProtectedRoute>} />
-            <Route path="pompiste/reports" element={<ProtectedRoute roles={['pompiste']}><PompisteReports /></ProtectedRoute>} />
+            <Route path="pompiste/dashboard" element={<ProtectedRoute roles={['pompiste', 'superviseur_pompiste']}><PompisteDashboard /></ProtectedRoute>} />
+            <Route path="pompiste/suppliers" element={<ProtectedRoute roles={['superviseur_pompiste']}><PompisteSuppliers /></ProtectedRoute>} />
+            <Route path="pompiste/products" element={<ProtectedRoute roles={['superviseur_pompiste']}><PompisteProducts /></ProtectedRoute>} />
+            <Route path="pompiste/purchase-orders" element={<ProtectedRoute roles={['pompiste', 'superviseur_pompiste']}><PompistePurchaseOrders /></ProtectedRoute>} />
+            <Route path="pompiste/depotages" element={<ProtectedRoute roles={['pompiste', 'superviseur_pompiste']}><PompisteDepotages /></ProtectedRoute>} />
+            <Route path="pompiste/enlevements" element={<ProtectedRoute roles={['pompiste', 'superviseur_pompiste']}><PompisteEnlevements /></ProtectedRoute>} />
+            <Route path="pompiste/reports" element={<ProtectedRoute roles={['pompiste', 'superviseur_pompiste']}><PompisteReports /></ProtectedRoute>} />
             <Route path="chef-gare/dashboard" element={<ProtectedRoute roles={['chef_gare']}><ChefGareDashboard /></ProtectedRoute>} />
             <Route path="chef-gare/planning" element={<ProtectedRoute roles={['chef_gare']}><ChefGareDailyPlanning /></ProtectedRoute>} />
             <Route path="chef-gare/schedules/new" element={<ProtectedRoute roles={['chef_gare']}><ChefGareNewSchedule /></ProtectedRoute>} />
@@ -614,7 +614,7 @@ function App() {
             <Route path="superviseur-colis/expenses" element={<ProtectedRoute roles={['superviseur_colis', 'admin', 'daf']}><SuperviseurExpensesByStation /></ProtectedRoute>} />
             <Route path="superviseur-colis/consolidated" element={<ProtectedRoute roles={['superviseur_colis', 'admin', 'daf']}><SuperviseurConsolidatedReport /></ProtectedRoute>} />
 
-            <Route path="fuel/report" element={<ProtectedRoute roles={['pompiste', 'admin', 'daf']}><FuelReport /></ProtectedRoute>} />
+            <Route path="fuel/report" element={<ProtectedRoute roles={['pompiste', 'superviseur_pompiste', 'admin', 'daf']}><FuelReport /></ProtectedRoute>} />
 
             <Route path="charge-achat/dashboard"       element={<ProtectedRoute roles={['charge_achat', 'admin', 'daf']}><ChargeAchatDashboard /></ProtectedRoute>} />
             <Route path="charge-achat/expenses"        element={<ProtectedRoute roles={['charge_achat', 'admin', 'daf']}><ChargeAchatExpensesList /></ProtectedRoute>} />
