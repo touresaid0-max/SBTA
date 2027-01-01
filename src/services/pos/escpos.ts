@@ -1,6 +1,6 @@
 import type { TicketRecord, BagageRecord, DepartRecord } from './db';
 import type { PrintSettings } from './db';
-import type { BordereauRecettesData, BordereauDepartData } from '@/types/counter.types';
+import type { BordereauRecettesData, BordereauDepartData, DayBordereauData } from '@/types/counter.types';
 import type { BordereauCourrierData } from '@/utils/printBordereau';
 import { trustedNowIso } from '@/services/offline/deviceClock';
 import { formatPhoneCI } from '@/utils/phoneCI';
@@ -579,6 +579,93 @@ export interface PrintRecettesData {
   phoneLine?: string;
 }
 
+type RecettesRow = BordereauRecettesData['rows'][number];
+
+/** The table of the bordereau des recettes: head, one departure, totals. Shared with the bordereau de la journée. */
+function recettesTable(w: number) {
+  const fmtNum = (n: number): string =>
+    Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  const fmt = (n: number): string => fmtNum(n) + ' F';
+  const line = (s = '') => [text(s.slice(0, w)), lineFeed()];
+  // Seven fixed columns did not fit in the width: amounts were cut (a balance of 1 760 000
+  // printed « 1 760 0 ») or glued together. Each departure now takes two lines: the bus, then
+  // its three amounts in columns wide enough for any amount (about 14 characters each).
+  const truncate = (s: string, max: number) => s.length > max ? s.slice(0, max) : s;
+  // Never cuts an amount: a wider value only pushes the line
+  const rightAlign = (s: string, max: number) => s.length >= max ? s : ' '.repeat(max - s.length) + s;
+
+  const third = Math.floor(w / 3);
+  const colWidths = [w - 2 * third, third, third];
+  const amounts = (ticket: string, charges: string, solde: string) =>
+    rightAlign(ticket, colWidths[0]) + rightAlign(charges, colWidths[1]) + rightAlign(solde, colWidths[2]);
+  const places = (n: number) => `${fmtNum(n)} place${n > 1 ? 's' : ''}`;
+  const bag = (n: number) => (n > 0 ? ` Bag ${fmtNum(n)}` : '');
+
+  const head = (withConvoys: boolean): Uint8Array[] => [
+    setBold(true), ...line(amounts(withConvoys ? 'MONTANT' : 'TICKETS', 'DEPENSES', 'SOLDE')), setBold(false),
+    ...line('-'.repeat(w)),
+  ];
+
+  const row = (row: RecettesRow): Uint8Array[] => {
+    const parts: Uint8Array[] = [];
+    const bus = (row.registration_number || '-').toUpperCase();
+    const head = `${bus} N°${row.departure_number ?? ''} ${places(row.seats_sold)}${bag(row.total_baggage)}`;
+    parts.push(setBold(true), ...line(truncate(head, w)), setBold(false));
+    parts.push(...line(amounts(fmtNum(row.total_ticket), fmtNum(row.total_charges), fmtNum(row.solde_ticket))));
+    // A convoy (17/12/2026): a box under its row, with the convoy apart from the seats sold
+    const cv = row.convoy;
+    if (cv) {
+      const inner = w - 4;
+      const boxed = (s: string) => line(`| ${s.slice(0, inner).padEnd(inner)} |`);
+      const pair = (label: string, value: string, bold = false) => {
+        const content = label + ' '.repeat(Math.max(1, inner - label.length - value.length)) + value;
+        parts.push(...(bold ? [setBold(true), ...boxed(content), setBold(false)] : boxed(content)));
+      };
+      const rule = (ch: string) => line(`+${ch.repeat(w - 2)}+`);
+      parts.push(...rule('-'));
+      pair('** CONVOI **', bus, true);
+      pair('Nombre de sieges', fmtNum(cv.passengers));
+      if (cv.counted_on_outward) {
+        pair('Montant et depenses', "comptes a l'aller");
+      } else {
+        pair('Montant', fmt(cv.amount));
+        pair('Depenses', fmt(cv.charges));
+        pair('SOLDE CONVOI', fmt(cv.amount - cv.charges), true);
+      }
+      parts.push(...line(`|${'- '.repeat(w).slice(0, w - 2)}|`));
+      const sold = cv.seat_numbers.length;
+      if (sold > 0) {
+        const s = sold > 1 ? 'S' : '';
+        pair(`+ ${sold} SIEGE${s} VENDU${s}`, fmt(cv.ticket_amount), true);
+        // Seat numbers on as many lines as needed, never cut inside a number
+        let current = 'Sieges n° ';
+        cv.seat_numbers.forEach((seat, i) => {
+          const piece = i < sold - 1 ? `${seat}-` : seat;
+          if (current.length + piece.length > inner) { parts.push(...boxed(current)); current = ''; }
+          current += piece;
+        });
+        parts.push(...boxed(current));
+      } else {
+        pair('AUCUN SIEGE VENDU', '');
+      }
+      parts.push(...rule('-'));
+    }
+    return parts;
+  };
+
+  // TOTAUX: same two lines, in bold
+  const totals = (label: string, t: BordereauRecettesData['totals']): Uint8Array[] => {
+    const n = t.departures;
+    const totHead = `${label} ${n} depart${n > 1 ? 's' : ''} ${places(t.seats_sold)}${bag(t.total_baggage)}`;
+    return [
+      setBold(true), ...line(truncate(totHead, w)),
+      ...line(amounts(fmtNum(t.total_ticket), fmtNum(t.total_charges), fmtNum(t.solde_ticket))), setBold(false),
+    ];
+  };
+
+  return { head, row, totals };
+}
+
 export function buildRecettesESCPOS(data: PrintRecettesData, settings: PrintSettings, logo?: RasterImage | null): Uint8Array {
   const w = settings.width_mm === 80 ? 52 : 44;
   const { data: bordereau, phoneLine } = data;
@@ -641,88 +728,20 @@ export function buildRecettesESCPOS(data: PrintRecettesData, settings: PrintSett
   }
 
   // ── TABLEAU ───────────────────────────────────────────────────────
-  // Seven fixed columns did not fit in the width: amounts were cut (a balance of 1 760 000
-  // printed « 1 760 0 ») or glued together. Each departure now takes two lines: the bus, then
-  // its three amounts in columns wide enough for any amount (about 14 characters each).
-  const truncate = (s: string, max: number) => s.length > max ? s.slice(0, max) : s;
-  // Never cuts an amount: a wider value only pushes the line
-  const rightAlign = (s: string, max: number) => s.length >= max ? s : ' '.repeat(max - s.length) + s;
-
-  const third = Math.floor(w / 3);
-  const colWidths = [w - 2 * third, third, third];
-  const amounts = (ticket: string, charges: string, solde: string) =>
-    rightAlign(ticket, colWidths[0]) + rightAlign(charges, colWidths[1]) + rightAlign(solde, colWidths[2]);
-  const places = (n: number) => `${fmtNum(n)} place${n > 1 ? 's' : ''}`;
-  const bag = (n: number) => (n > 0 ? ` Bag ${fmtNum(n)}` : '');
-
   const convoys = bordereau.totals.convoys ?? 0;
   const convoyTotal = bordereau.totals.convoy_amount ?? 0;
-  parts.push(setBold(true), ...line(amounts(convoys > 0 ? 'MONTANT' : 'TICKETS', 'DEPENSES', 'SOLDE')), setBold(false));
+  const table = recettesTable(w);
+  parts.push(...table.head(convoys > 0));
+  for (const row of bordereau.rows) parts.push(...table.row(row));
   parts.push(...separator());
-
-  for (const row of bordereau.rows) {
-    const bus = (row.registration_number || '-').toUpperCase();
-    const head = `${bus} N°${row.departure_number ?? ''} ${places(row.seats_sold)}${bag(row.total_baggage)}`;
-    parts.push(setBold(true), ...line(truncate(head, w)), setBold(false));
-    parts.push(...line(amounts(fmtNum(row.total_ticket), fmtNum(row.total_charges), fmtNum(row.solde_ticket))));
-    // A convoy (17/12/2026): a box under its row, with the convoy apart from the seats sold
-    const cv = row.convoy;
-    if (cv) {
-      const inner = w - 4;
-      const boxed = (s: string) => line(`| ${s.slice(0, inner).padEnd(inner)} |`);
-      const pair = (label: string, value: string, bold = false) => {
-        const content = label + ' '.repeat(Math.max(1, inner - label.length - value.length)) + value;
-        parts.push(...(bold ? [setBold(true), ...boxed(content), setBold(false)] : boxed(content)));
-      };
-      const rule = (ch: string) => line(`+${ch.repeat(w - 2)}+`);
-      parts.push(...rule('-'));
-      pair('** CONVOI **', bus, true);
-      pair('Nombre de sieges', fmtNum(cv.passengers));
-      if (cv.counted_on_outward) {
-        pair('Montant et depenses', "comptes a l'aller");
-      } else {
-        pair('Montant', fmt(cv.amount));
-        pair('Depenses', fmt(cv.charges));
-        pair('SOLDE CONVOI', fmt(cv.amount - cv.charges), true);
-      }
-      parts.push(...line(`|${'- '.repeat(w).slice(0, w - 2)}|`));
-      const sold = cv.seat_numbers.length;
-      if (sold > 0) {
-        const s = sold > 1 ? 'S' : '';
-        pair(`+ ${sold} SIEGE${s} VENDU${s}`, fmt(cv.ticket_amount), true);
-        // Seat numbers on as many lines as needed, never cut inside a number
-        let current = 'Sieges n° ';
-        cv.seat_numbers.forEach((seat, i) => {
-          const piece = i < sold - 1 ? `${seat}-` : seat;
-          if (current.length + piece.length > inner) { parts.push(...boxed(current)); current = ''; }
-          current += piece;
-        });
-        parts.push(...boxed(current));
-      } else {
-        pair('AUCUN SIEGE VENDU', '');
-      }
-      parts.push(...rule('-'));
-    }
-  }
-
-  parts.push(...separator());
-
-  // TOTAUX: same two lines, in bold
-  const n = bordereau.totals.departures;
-  const totHead = `TOTAUX ${n} depart${n > 1 ? 's' : ''} ${places(bordereau.totals.seats_sold)}${bag(bordereau.totals.total_baggage)}`;
-  parts.push(setBold(true), ...line(truncate(totHead, w)));
-  parts.push(...line(amounts(
-    fmtNum(bordereau.totals.total_ticket),
-    fmtNum(bordereau.totals.total_charges),
-    fmtNum(bordereau.totals.solde_ticket),
-  )), setBold(false));
+  parts.push(...table.totals('TOTAUX', bordereau.totals));
 
   parts.push(...doubleSep());
 
   // ── RÉCAPITULATIF ─────────────────────────────────────────────────
   parts.push(setAlign('left'));
   const recap = (label: string, val: string, bold = false) => {
-    const v = truncate(val, w - label.length - 1);
+    const v = val.slice(0, Math.max(0, w - label.length - 1));
     const gap = Math.max(1, w - label.length - v.length);
     if (bold) parts.push(setBold(true));
     parts.push(...line(`${label}${' '.repeat(gap)}${v}`));
@@ -778,6 +797,102 @@ export function buildRecettesESCPOS(data: PrintRecettesData, settings: PrintSett
   }
   parts.push(...line(`Imprime le ${bordereau.print_date} a ${bordereau.print_time}`));
 
+  parts.push(lineFeed(2));
+  if (settings.auto_cut) parts.push(cutPaper());
+  return concat(...parts);
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  BORDEREAU DE LA JOURNEE  (toute la gare, un bloc par agent)
+// ═══════════════════════════════════════════════════════════════════
+export interface PrintDayBordereauData {
+  data: DayBordereauData;
+  phoneLine?: string;
+}
+
+export function buildDayBordereauESCPOS(data: PrintDayBordereauData, settings: PrintSettings, logo?: RasterImage | null): Uint8Array {
+  const w = settings.width_mm === 80 ? 52 : 44;
+  const { data: day, phoneLine } = data;
+  const parts: Uint8Array[] = [init(), setLineSpacing(20), setFontB()];
+  const fmtNum = (n: number): string =>
+    Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  const fmt = (n: number): string => fmtNum(n) + ' F';
+  // Names without accents: thermal printers print the accented letters wrong
+  const line = (s = '') => [text(plainText(s).slice(0, w)), lineFeed()];
+  const bold = (s: string) => [setBold(true), ...line(s), setBold(false)];
+  const doubleSep = () => line('='.repeat(w));
+  // Label on the left, value on the right; the label is the one shortened
+  const pair = (label: string, value: string, strong = false) => {
+    const l = label.slice(0, Math.max(0, w - value.length - 1));
+    const s = l + ' '.repeat(Math.max(1, w - l.length - value.length)) + value;
+    return strong ? bold(s) : line(s);
+  };
+
+  const lines = [...new Set(day.agents.flatMap(a => a.rows.map(r => r.route_name)))];
+
+  if (logo) {
+    parts.push(setAlign('center'), rasterImage(logo), lineFeed());
+  } else {
+    parts.push(setAlign('center'), setDoubleFontB(), setBold(true), ...line('SBTA'), setNormal(), setFontB(), setBold(false));
+  }
+  parts.push(...bold("Soc. Bonkoungou Transport de L'Agneby"), ...bold(`Tel : ${phoneLine || ''}`));
+  parts.push(...doubleSep(), ...bold('BORDEREAU DE LA JOURNEE'), ...doubleSep());
+
+  parts.push(setAlign('left'), ...pair('GARE:', day.station_name, true), ...(lines.length === 1 && lines[0] ? pair('LIGNE:', lines[0], true) : []), ...pair('DATE:', day.day, true), ...pair('AGENTS:', String(day.agents.length), true));
+  if (day.open > 0) {
+    const s = day.open > 1 ? 'S' : '';
+    parts.push(...doubleSep(), setAlign('center'), setDoubleFontB(), setBold(true));
+    parts.push(...line('JOURNEE'), ...line('NON TERMINEE'));
+    parts.push(setNormal(), setFontB(), ...bold(`${day.open} DEPART${s} NON CLOTURE${s}`), ...doubleSep(), setAlign('left'));
+  }
+
+  const table = recettesTable(w);
+  // Several lines on one paper: each has its own departure n° 1, the line is written above them
+  day.agents.forEach((a, i) => {
+    const hours = a.from ? `${a.from} A ${a.to}` : '';
+    // The hours on their own line when the name leaves them no room: a name is never cut for them
+    const title = `${i + 1}. ${a.name.toUpperCase()}`;
+    parts.push(lineFeed(), ...line('='.repeat(w)));
+    if (title.length + hours.length + 1 <= w) parts.push(...pair(title, hours, true));
+    else parts.push(...bold(title), ...pair('', hours, true));
+    parts.push(...line('='.repeat(w)));
+    parts.push(...table.head((a.totals.convoys ?? 0) > 0));
+    a.rows.forEach((row, r) => {
+      if (lines.length > 1 && (r === 0 || row.route_name !== a.rows[r - 1].route_name)) parts.push(...bold(`> ${row.route_name}`));
+      parts.push(...table.row(row));
+    });
+    parts.push(...line('-'.repeat(w)), ...table.totals('SOUS-TOTAL', a.totals));
+  });
+
+  const t = day.totals;
+  const convoyTotal = t.convoy_amount ?? 0;
+  parts.push(lineFeed(), ...doubleSep(), setAlign('center'), ...bold('TOTAL DE LA JOURNEE'), ...doubleSep(), setAlign('left'));
+  parts.push(...pair('DEPARTS:', fmtNum(t.departures)), ...pair('SIEGES VENDUS:', fmtNum(t.seats_sold)));
+  if ((t.convoys ?? 0) > 0) parts.push(...pair(`CONVOIS (${t.convoys}):`, fmt(convoyTotal)));
+  parts.push(...pair('TOTAL TICKETS:', fmt(t.total_ticket - convoyTotal), true));
+  parts.push(...pair('TOTAL DEPENSES:', fmt(t.total_charges), true), ...line('-'.repeat(w)));
+  parts.push(...pair((t.convoys ?? 0) > 0 ? 'SOLDE:' : 'SOLDE TICKET:', fmt(t.solde_ticket), true));
+  if (day.ramassage.count > 0) {
+    parts.push(...pair(`RAMASSAGE (${day.ramassage.count}):`, fmt(day.ramassage.amount)));
+    parts.push(...pair('SOLDE + RAMASSAGE:', fmt(t.solde_ticket + day.ramassage.amount), true));
+  }
+  parts.push(...pair('TOTAL BAGAGE:', fmt(t.total_baggage), true), ...doubleSep());
+
+  if (day.unsent > 0) {
+    const s = day.unsent > 1 ? 'S' : '';
+    parts.push(setAlign('center'), ...bold(`ATTENTION : ${day.unsent} OPERATION${s} DE CE POSTE`), ...bold(`NON ENVOYEE${s}, NON COMPTEE${s} ICI`), ...doubleSep(), setAlign('left'));
+  }
+
+  // One box per agent and one for the manager, with room to sign
+  parts.push(...bold('SIGNATURES'));
+  const inner = w - 4;
+  for (const name of [...day.agents.map(a => a.name.toUpperCase()), 'RESPONSABLE']) {
+    parts.push(...line(`+${'-'.repeat(w - 2)}+`), ...bold(`| ${name.slice(0, inner).padEnd(inner)} |`));
+    for (let i = 0; i < 4; i++) parts.push(...line(`|${' '.repeat(w - 2)}|`));
+    parts.push(...line(`+${'-'.repeat(w - 2)}+`));
+  }
+
+  parts.push(setAlign('center'), ...line(`Imprime par ${day.printed_by}`), ...line(`le ${day.print_date} a ${day.print_time}`));
   parts.push(lineFeed(2));
   if (settings.auto_cut) parts.push(cutPaper());
   return concat(...parts);
