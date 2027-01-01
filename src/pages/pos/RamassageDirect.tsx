@@ -4,7 +4,7 @@ import { AlertCircle, CheckCircle, Loader2 } from 'lucide-react';
 import POSLayout from '@/components/pos/POSLayout';
 import AutocompleteSelect from '@/components/pos/AutocompleteSelect';
 import { usePOSSession } from '@/services/pos/POSSessionContext';
-import { getAllDeparts, getChauffeurs, getGares, getVehicules, type ChauffeurRef, type DepartRecord, type GareRef, type VehiculeRef } from '@/services/pos/departService';
+import { getAllDeparts, getChauffeurs, getConvoyeurs, getGares, getVehicules, type ChauffeurRef, type DepartRecord, type GareRef, type VehiculeRef } from '@/services/pos/departService';
 import { enqueueInsert } from '@/services/pos/syncEngine';
 import { trustedNowIso } from '@/services/offline/deviceClock';
 import { uuidV4 } from '@/utils/uuid';
@@ -15,6 +15,9 @@ export default function POSRamassageDirect() {
   const { session } = usePOSSession();
   const [vehicules, setVehicules] = useState<VehiculeRef[]>([]);
   const [chauffeurs, setChauffeurs] = useState<ChauffeurRef[]>([]);
+  // Convoyeur of the ramassage (01/01/2027): optional, printed under the driver on the slip
+  const [convoyeurs, setConvoyeurs] = useState<ChauffeurRef[]>([]);
+  const [convoyeurId, setConvoyeurId] = useState('');
   const [gares, setGares] = useState<GareRef[]>([]);
   const [date, setDate] = useState(trustedNowIso().slice(0, 10));
   const [time, setTime] = useState('');
@@ -38,9 +41,10 @@ export default function POSRamassageDirect() {
 
   const loadReferences = useCallback(async () => {
     try {
-      const [busList, driverList, stationList, departList] = await Promise.all([
-        getVehicules(), getChauffeurs(), getGares(), getAllDeparts(session?.station_id),
+      const [busList, driverList, stationList, departList, convoyeurList] = await Promise.all([
+        getVehicules(), getChauffeurs(), getGares(), getAllDeparts(session?.station_id), getConvoyeurs().catch(() => []),
       ]);
+      setConvoyeurs(convoyeurList);
       setDeparts(departList.filter(d => !d.cancelled));
       setVehicules(busList);
       setChauffeurs(driverList);
@@ -80,6 +84,7 @@ export default function POSRamassageDirect() {
 
   const selectedBus = vehicules.find(bus => bus.id === busId);
   const selectedDriver = chauffeurs.find(driver => driver.id === driverId);
+  const selectedConvoyeur = convoyeurs.find(c => c.id === convoyeurId);
   const selectedOrigin = originGares.get(originCity);
   const numericAmount = Number(amount);
   const numericPlaces = places.trim() === '' ? 0 : Number(places);
@@ -147,6 +152,8 @@ export default function POSRamassageDirect() {
         bus_id: busId,
         bus_registration: selectedBus?.plate_number ?? '',
         driver_name: selectedDriver?.full_name ?? '',
+        // Only when one was chosen: the column exists once the convoyeur script has run
+        ...(selectedConvoyeur ? { convoyeur_id: selectedConvoyeur.id, convoyeur_name: selectedConvoyeur.full_name } : {}),
         departure_datetime: departureDatetime,
         seats_total: 0,
         seats_sold: 0,
@@ -203,6 +210,7 @@ export default function POSRamassageDirect() {
             <label className="text-xs font-bold" style={{ color: 'var(--text-secondary)' }}>Heure *<input type="time" value={time} onChange={e => setTime(e.target.value)} className={`mt-1.5 ${inputClass}`} style={inputStyle} /></label>
             <label className="text-xs font-bold" style={{ color: 'var(--text-secondary)' }}>Matricule du bus *<div className="mt-1.5"><AutocompleteSelect options={vehicules.map(bus => ({ id: bus.id, label: bus.plate_number, sublabel: [bus.brand, bus.model, `${bus.capacity} places`].filter(Boolean).join(' · '), keywords: `${bus.plate_number} ${bus.brand ?? ''} ${bus.model ?? ''}` }))} value={busId} onChange={setBusId} placeholder="Rechercher par immatriculation..." required emptyText="Aucun véhicule trouvé" /></div></label>
             <label className="text-xs font-bold" style={{ color: 'var(--text-secondary)' }}>Chauffeur du bus *<div className="mt-1.5"><AutocompleteSelect options={chauffeurs.map(driver => ({ id: driver.id, label: driver.full_name, sublabel: [driver.employee_id, driver.phone].filter(Boolean).join(' · '), keywords: `${driver.full_name} ${driver.employee_id ?? ''} ${driver.phone ?? ''}` }))} value={driverId} onChange={setDriverId} placeholder="Rechercher un chauffeur..." required emptyText="Aucun chauffeur trouvé" /></div></label>
+            <label className="text-xs font-bold sm:col-span-2" style={{ color: 'var(--text-secondary)' }}>Convoyeur (facultatif)<div className="mt-1.5"><AutocompleteSelect options={convoyeurs.map(c => ({ id: c.id, label: c.full_name, sublabel: [c.employee_id, c.phone].filter(Boolean).join(' · '), keywords: `${c.full_name} ${c.employee_id ?? ''} ${c.phone ?? ''}` }))} value={convoyeurId} onChange={setConvoyeurId} placeholder="Rechercher un convoyeur..." emptyText="Aucun convoyeur : l'administrateur les crée dans Utilisateurs" /></div></label>
             <label className="text-xs font-bold" style={{ color: 'var(--text-secondary)' }}>Ville de départ *<div className="mt-1.5"><AutocompleteSelect options={cityOptions} value={originCity} onChange={setOriginCity} placeholder="D'où vient le car ?" required emptyText="Aucune ville trouvée" /></div></label>
             <div className="text-xs font-bold" style={{ color: 'var(--text-secondary)' }}>Gare de destination
               <div className={`mt-1.5 ${inputClass}`} style={{ ...inputStyle, backgroundColor: 'var(--bg-subtle)' }}>{session?.station_name ?? '—'}</div>

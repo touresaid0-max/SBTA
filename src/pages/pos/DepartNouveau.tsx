@@ -4,7 +4,7 @@ import POSLayout from '@/components/pos/POSLayout';
 import { usePOSSession } from '@/services/pos/POSSessionContext';
 import {
   createDepart,
-  getLignes, getVehicules, getChauffeurs, getGares, getSecondaryStationsByRoute,
+  getLignes, getVehicules, getChauffeurs, getConvoyeurs, getGares, getSecondaryStationsByRoute,
   getAssignedRouteIds,
   nextDepartureNumber,
   nextRouteNumber,
@@ -28,6 +28,7 @@ export default function POSDepartNouveau({ forceRamassage = false }: { forceRama
   const [lignes, setLignes] = useState<LigneRef[]>([]);
   const [vehicules, setVehicules] = useState<VehiculeRef[]>([]);
   const [chauffeurs, setChauffeurs] = useState<ChauffeurRef[]>([]);
+  const [convoyeurs, setConvoyeurs] = useState<ChauffeurRef[]>([]);
   const [gares, setGares] = useState<GareRef[]>([]);
   // Stations allowed as « Gare de vente secondaire » per route (null: not known, all offered)
   const [secondaryByRoute, setSecondaryByRoute] = useState<Map<string, Set<string>> | null>(null);
@@ -103,6 +104,7 @@ export default function POSDepartNouveau({ forceRamassage = false }: { forceRama
 
       setVehicules(v);
       setChauffeurs(c);
+      getConvoyeurs().then(setConvoyeurs).catch(() => setConvoyeurs([]));
       setGares(g);
     } catch (err) {
       // refs may not be cached yet
@@ -238,7 +240,7 @@ export default function POSDepartNouveau({ forceRamassage = false }: { forceRama
       const ligne = lignes.find(l => l.id === ligneId);
       const bus = vehicules.find(v => v.id === busId);
       const driver = chauffeurs.find(c => c.id === driverId);
-      const convoyeur = chauffeurs.find(c => c.id === convoyeurId);
+      const convoyeur = isRamassage ? convoyeurs.find(c => c.id === convoyeurId) : undefined;
       const firstAllocStationId = seatAllocations.length > 0 ? seatAllocations[0].station_id : '';
       const otherStation = firstAllocStationId ? gares.find(g => g.id === firstAllocStationId) : undefined;
 
@@ -274,7 +276,7 @@ export default function POSDepartNouveau({ forceRamassage = false }: { forceRama
         bus_name: bus?.plate_number ?? '',
         driver_id: driverId,
         driver_name: driver?.full_name ?? '',
-        convoyeur_id: convoyeurId || undefined,
+        convoyeur_id: convoyeur ? convoyeurId : undefined,
         convoyeur_name: convoyeur?.full_name || undefined,
         departure_datetime: `${departureDate}T${departureTime || '00:00'}:00`,
         departure_date: departureDate,
@@ -438,6 +440,25 @@ export default function POSDepartNouveau({ forceRamassage = false }: { forceRama
                 </p>
               )}
             </div>
+
+            {/* Convoyeur of a ramassage (01/01/2027): optional, printed under the driver on its slip */}
+            {isRamassage && (
+              <div>
+                <label className={fieldLabel} style={{ color: 'var(--text-secondary)' }}>Convoyeur (facultatif)</label>
+                <AutocompleteSelect
+                  options={convoyeurs.map(c => ({
+                    id: c.id,
+                    label: c.full_name,
+                    sublabel: [c.employee_id, c.phone].filter(Boolean).join(' · '),
+                    keywords: `${c.full_name} ${c.employee_id ?? ''} ${c.phone ?? ''} ${c.email}`,
+                  }))}
+                  value={convoyeurId}
+                  onChange={setConvoyeurId}
+                  placeholder="Rechercher un convoyeur..."
+                  emptyText="Aucun convoyeur : l'administrateur les crée dans Utilisateurs"
+                />
+              </div>
+            )}
 
             {/* Charger dans une autre gare */}
             {!isLinked && (

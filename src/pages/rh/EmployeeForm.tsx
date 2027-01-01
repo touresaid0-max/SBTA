@@ -81,6 +81,7 @@ const ROLE_OPTIONS: { value: SBTARole; label: string; group: string }[] = [
   { value: 'agent_qhse',          label: 'Agent QHSE',             group: 'Direction' },
   { value: 'gestion_agboville',   label: 'Gestion Agboville',      group: 'Direction' },
   { value: 'chauffeur',         label: 'Chauffeur',           group: 'Opérationnel' },
+  { value: 'convoyeur',         label: 'Convoyeur',           group: 'Opérationnel' },
   { value: 'guichetier',        label: 'Guichetier',          group: 'Opérationnel' },
   { value: 'agent_reservation', label: 'Agent Réservation',   group: 'Opérationnel' },
   { value: 'chef_garage',       label: 'Chef Garage',         group: 'Opérationnel' },
