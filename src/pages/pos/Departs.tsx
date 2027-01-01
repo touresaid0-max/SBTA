@@ -19,7 +19,9 @@ import {
   scopeStationFor,
   stationSeatsNow, seatRangesLabel,
 } from '@/services/pos/departService';
-import { getByDeparts, groupByDepart, syncDepartsAndTicketsFromServer, lastServerSyncAt, POS_SERVER_SYNCED_EVENT, type ServerSyncResult } from '@/services/pos/offlineStore';
+import { getByDeparts, groupByDepart, syncDepartsAndTicketsFromServer, lastServerSyncAt, POS_SERVER_SYNCED_EVENT, localUpdate, type ServerSyncResult } from '@/services/pos/offlineStore';
+import { reseatOnServer } from '@/services/pos/reseat';
+import ReseatNoticesBanner from '@/components/pos/ReseatNoticesBanner';
 import { expireReferentiels } from '@/services/pos/referentiels';
 import { supabase } from '@/services/supabase';
 import { getPendingCount, isOnline } from '@/services/pos/syncEngine';
@@ -35,8 +37,7 @@ import {
   departToSummary, exportToExcel, exportToPDF, printDeparturesList,
 } from '@/services/pos/posReportService';
 import { formatCurrency } from '@/utils/formatCurrency';
-import EditDepartModal, { type ServerSeatTicket, type ReseatResult } from '@/components/pos/EditDepartModal';
-import { db } from '@/services/pos/db';
+import EditDepartModal, { type ServerSeatTicket } from '@/components/pos/EditDepartModal';
 import { fetchPendingReprintsForSchedules } from '@/services/ticketReprint.service';
 import DepartExpensesModal from '@/components/pos/DepartExpensesModal';
 import DayBordereauModal from '@/components/pos/DayBordereauModal';
@@ -877,6 +878,8 @@ export default function POSDeparts() {
 
   return (
     <POSLayout showBack stationName={session?.station_name} activeRoute="Départs">
+      {/* Passengers moved by the server after an offline change of bus: reprint (01/01/2027) */}
+      <ReseatNoticesBanner />
       {/* Action bar */}
       <div className="flex items-center justify-between mb-4 gap-2 flex-wrap">
         <div className="flex gap-2 flex-wrap">
@@ -1469,27 +1472,15 @@ export default function POSDeparts() {
           nextDepart={editNextDepart}
           serverTickets={editServerTickets}
           online={isOnline()}
-          onReseat={async (busId) => {
-            const { data, error } = await supabase.rpc('reseat_after_bus_change', { p_schedule_id: selectedRow.id, p_bus_id: busId });
-            if (error) {
-              const msg = String(error.message ?? '');
-              throw new Error(/reseat_after_bus_change|PGRST202/i.test(msg) || error.code === 'PGRST202'
-                ? 'Car modifié, mais le serveur n\'est pas encore à jour pour replacer les passagers (SQL à exécuter).'
-                : `Car modifié, mais les passagers n'ont pas été replacés : ${msg}`);
+          onReseat={(busId) => reseatOnServer(selectedRow.id, busId)}
+          onMoveLocal={async (moves) => {
+            // Offline change of bus: this device's passengers go to free seats of the new bus, sent
+            // as ordinary seat moves right after the new bus (the server may give another seat)
+            for (const m of moves) {
+              await localUpdate<TicketRecord>('tickets', m.reservation_id, { seat_number: m.to, seat_numbers: [String(m.to)], reseat_note: true });
             }
-            const res = (data ?? {}) as ReseatResult & { seat_allocations?: DepartRecord['seat_allocations'] };
-            const result: ReseatResult = { moved: res.moved ?? [], unplaced: res.unplaced ?? [] };
-            // The device follows at once (the next sync would bring the same)
-            if (Array.isArray(res.seat_allocations) && res.seat_allocations.length > 0) {
-              await db.departs.update(selectedRow.id, { seat_allocations: res.seat_allocations });
-            }
-            for (const m of result.moved) {
-              const t = await db.tickets.get(m.reservation_id);
-              if (t) await db.tickets.put({ ...t, seat_number: m.to, seat_numbers: [String(m.to)] });
-            }
-            return result;
           }}
-          onSave={async (newBusId, newBusPlate, newDriverId, newDriverName, newCapacity) => {
+          onSave={async (newBusId, newBusPlate, newDriverId, newDriverName, newCapacity, reseatLater) => {
             // Another bus: its capacity and its numbering (« vendu à partir de »). The capacity
             // is the number of seats; the last seat number follows from the first one.
             const newBus = newBusId !== selectedRow.bus_id ? editVehicules.find(v => v.id === newBusId) : undefined;
@@ -1504,6 +1495,8 @@ export default function POSDeparts() {
                 seats_total: lastSeatNumber(seatsFrom, newCapacity),
                 seats_capacity: newCapacity,
               } : {}),
+              // Offline: the server puts the passengers back once this change is sent (01/01/2027)
+              ...(reseatLater ? { reseat_after_bus_change: true } : {}),
             });
           }}
           onTransfer={async (surplusTickets, nextDepart) => {

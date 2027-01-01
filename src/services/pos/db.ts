@@ -48,6 +48,8 @@ export interface DepartRecord {
   bus_name?: string;
   driver_id: string;
   driver_name?: string;
+  /** Change of bus made offline: the server puts the passengers back once it is sent (01/01/2027) */
+  reseat_after_bus_change?: boolean;
   convoyeur_id?: string;
   convoyeur_name?: string;
   apprenti_id?: string;
@@ -133,6 +135,8 @@ export interface TicketRecord {
   /** Station of the counter that sold the ticket: on a shared departure the ticket counts for it
    *  (bordereaux, clôture), as in the reports. Set at the sale, or read from the server. */
   sold_station_id?: string | null;
+  /** Moved to a free seat offline after a change of bus: told if the server gives another one */
+  reseat_note?: boolean;
   created_at: string;
   updated_at: string;
   synced?: boolean;
