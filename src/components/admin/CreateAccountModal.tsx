@@ -16,6 +16,7 @@ const ROLE_LABELS: Record<string, string> = {
   planificateur: 'Planificateur',
   charge_achat: "Chargé d'Achat",
   chauffeur: 'Chauffeur',
+  convoyeur: 'Convoyeur',
   guichetier: 'Guichetier',
   agent_reservation: 'Agent Réservation',
   chef_garage: 'Chef Garage',

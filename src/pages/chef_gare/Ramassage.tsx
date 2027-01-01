@@ -16,6 +16,7 @@ type RamassageNotif = {
   departure_number: number | null;
   bus_registration: string | null;
   driver_name: string | null;
+  convoyeur_name?: string | null;
   departure_datetime: string | null;
   seats_total: number | null;
   seats_sold: number | null;
@@ -458,6 +459,7 @@ export default function ChefGareRamassage() {
                 <InfoRow icon={<Bus className="w-4 h-4" />} label="Matricule du car" value={selected.bus_registration ?? '—'} />
                 <InfoRow icon={<MapPin className="w-4 h-4" />} label="Ligne" value={ramassageRouteLabel(selected.route_name)} />
                 <InfoRow icon={<User className="w-4 h-4" />} label="Chauffeur" value={selected.driver_name ?? '—'} />
+                {selected.convoyeur_name && <InfoRow icon={<User className="w-4 h-4" />} label="Convoyeur" value={selected.convoyeur_name} />}
                 <InfoRow icon={<MapPin className="w-4 h-4" />} label="Gare de départ" value={directRamassageCity(selected.route_name) ?? selected.origin_station_name ?? '—'} />
                 <InfoRow icon={<MapPin className="w-4 h-4" />} label="Gare de destination" value={selected.destination_station_name ?? '—'} />
                 <InfoRow icon={<Calendar className="w-4 h-4" />} label="Date du départ" value={fmtDate(selected.departure_datetime)} />

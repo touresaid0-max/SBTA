@@ -8,6 +8,7 @@ export type UserRole =
   | 'planificateur'
   | 'charge_achat'
   | 'chauffeur'
+  | 'convoyeur'
   | 'guichetier'
   | 'chef_garage'
   | 'chef_gare'

@@ -957,6 +957,7 @@ export interface PrintRamassageData {
     departure_number?: number | null;
     bus_registration?: string | null;
     driver_name?: string | null;
+    convoyeur_name?: string | null;
     origin_station_name?: string | null;
     destination_station_name?: string | null;
     departure_datetime?: string | null;
@@ -1021,6 +1022,7 @@ function buildHTMLRamassageBordereau(data: PrintRamassageData, settings: PrintSe
     <div class="section">
       <div class="row"><span class="lbl">Immatriculation</span><span class="val">${escapeHtml(notif.bus_registration ?? '—')}</span></div>
       <div class="row"><span class="lbl">Chauffeur</span><span class="val">${escapeHtml(notif.driver_name ?? '—')}</span></div>
+      ${notif.convoyeur_name ? `<div class="row"><span class="lbl">Convoyeur</span><span class="val">${escapeHtml(notif.convoyeur_name)}</span></div>` : ''}
     </div>
     <div class="section">
       <div class="row"><span class="lbl">Gare de départ</span><span class="val">${escapeHtml(ramassageOrigin(notif) ?? '—')}</span></div>

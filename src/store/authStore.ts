@@ -5,7 +5,7 @@ import { supabase } from '@/services/supabase';
 export type SBTARole =
   | 'admin' | 'dg' | 'daf' | 'comptable' | 'rh'
   | 'gestionnaire' | 'planificateur' | 'charge_achat'
-  | 'chauffeur' | 'guichetier' | 'chef_garage'
+  | 'chauffeur' | 'convoyeur' | 'guichetier' | 'chef_garage'
   | 'mecanicien' | 'pompiste' | 'chef_gare'
   | 'bagagiste'
   | 'superviseur_colis' | 'agent_colis'
@@ -451,6 +451,8 @@ export const ROLE_REDIRECTS: Record<SBTARole, string> = {
   planificateur: '/planificateur/dashboard',
   charge_achat: '/charge-achat/dashboard',
   chauffeur: '/chauffeur/dashboard',
+  // Convoyeur des ramassages (01/01/2027) : choisi au guichet, il n'a pas d'espace à lui
+  convoyeur: '/profile',
   guichetier: '/guichetier/dashboard',
   chef_garage: '/garage/dashboard',
   mecanicien: '/mecanicien/dashboard',

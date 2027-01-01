@@ -37,7 +37,12 @@ export async function getVehicules(): Promise<VehiculeRef[]> {
   return getReferentiel<VehiculeRef>('vehicules');
 }
 export async function getChauffeurs(): Promise<ChauffeurRef[]> {
-  return getReferentiel<ChauffeurRef>('chauffeurs');
+  // The list holds the convoyeurs too (01/01/2027): a single download, split by role
+  return (await getReferentiel<ChauffeurRef>('chauffeurs')).filter(c => c.role !== 'convoyeur');
+}
+/** Convoyeurs of the ramassages, created by the administrator (role « convoyeur ») */
+export async function getConvoyeurs(): Promise<ChauffeurRef[]> {
+  return (await getReferentiel<ChauffeurRef>('chauffeurs')).filter(c => c.role === 'convoyeur');
 }
 export async function getGares(): Promise<GareRef[]> {
   return getReferentiel<GareRef>('gares');
@@ -513,6 +518,8 @@ export async function cloturerDepart(
         bus_id: existing.bus_id || null,
         bus_registration: existing.bus_plate || existing.bus_name || null,
         driver_name: existing.driver_name ?? null,
+        // Only when one was chosen: the column exists once the convoyeur script has run (01/01/2027)
+        ...(existing.convoyeur_name ? { convoyeur_id: existing.convoyeur_id ?? null, convoyeur_name: existing.convoyeur_name } : {}),
         departure_datetime: existing.departure_datetime ?? null,
         seats_total: existing.seats_total ?? null,
         seats_sold: existing.seats_sold ?? null,

@@ -70,6 +70,7 @@ const ROLES: { value: UserRole; label: string; color: string; group: string }[] 
   { value: 'agent_qhse',              label: 'Agent QHSE',                   color: '#0B7439', group: 'Direction' },
   { value: 'gestion_agboville',       label: 'Gestion Agboville',            color: '#0B7439', group: 'Direction' },
   { value: 'chauffeur',               label: 'Chauffeur',                    color: '#1D6FA4', group: 'Opérationnel' },
+  { value: 'convoyeur',               label: 'Convoyeur',                    color: '#1D6FA4', group: 'Opérationnel' },
   { value: 'guichetier',              label: 'Guichetier',                   color: '#0B7439', group: 'Opérationnel' },
   { value: 'agent_reservation',       label: 'Agent Réservation',            color: '#0B7439', group: 'Opérationnel' },
   { value: 'chef_garage',             label: 'Chef Garage',                  color: '#D97706', group: 'Opérationnel' },

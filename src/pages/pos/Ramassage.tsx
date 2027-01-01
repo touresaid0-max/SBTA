@@ -20,6 +20,7 @@ type RamassageNotif = {
   departure_number: number | null;
   bus_registration: string | null;
   driver_name: string | null;
+  convoyeur_name?: string | null;
   departure_datetime: string | null;
   seats_total: number | null;
   seats_sold: number | null;
@@ -346,6 +347,7 @@ export default function POSRamassage() {
             <InfoRow icon={<MapPin className="w-4 h-4" />} label="Ligne" value={ramassageRouteLabel(selected.route_name)} />
             <InfoRow icon={<Bus className="w-4 h-4" />} label="Immatriculation" value={selected.bus_registration ?? '—'} />
             <InfoRow icon={<MapPin className="w-4 h-4" />} label="Chauffeur" value={selected.driver_name ?? '—'} />
+            {selected.convoyeur_name && <InfoRow icon={<MapPin className="w-4 h-4" />} label="Convoyeur" value={selected.convoyeur_name} />}
             <InfoRow icon={<Clock className="w-4 h-4" />} label="Date" value={fmtDate(selected.departure_datetime)} />
             <InfoRow icon={<Clock className="w-4 h-4" />} label="Heure" value={fmtTime(selected.departure_datetime)} />
             <InfoRow icon={<Hash className="w-4 h-4" />} label="Numéro de départ" value={selected.departure_number != null ? String(selected.departure_number) : '—'} />
