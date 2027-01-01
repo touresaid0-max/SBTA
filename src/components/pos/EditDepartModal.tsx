@@ -1,10 +1,13 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { X, Loader2, AlertTriangle, ArrowRightLeft, Printer, CheckCircle, Clock, Info } from 'lucide-react';
 import AutocompleteSelect from '@/components/pos/AutocompleteSelect';
 import type { DepartRecord, TicketRecord } from '@/services/pos/db';
 import { seatsCommercialisables, type VehiculeRef, type ChauffeurRef } from '@/services/pos/departService';
 import { PrintService } from '@/services/pos/printService';
 import { fetchPendingReprints, consumeReprint } from '@/services/ticketReprint.service';
+import { onOnlineChange } from '@/services/pos/syncEngine';
+import type { ReseatResult } from '@/services/pos/reseat';
+export type { ReseatResult } from '@/services/pos/reseat';
 
 /** Ticket of the departure as the server knows it (all counters and stations, not only this device) */
 export interface ServerSeatTicket {
@@ -14,11 +17,6 @@ export interface ServerSeatTicket {
   passenger?: string | null;
 }
 
-/** Tickets put back on a free seat of the bus after the change (server answer) */
-export interface ReseatResult {
-  moved: { reservation_id: string; ticket?: string | null; passenger?: string | null; from: number; to: number }[];
-  unplaced: { reservation_id: string; ticket?: string | null; passenger?: string | null; seat: number }[];
-}
 
 export interface TransferResult {
   transferredTickets: TicketRecord[];
@@ -35,7 +33,10 @@ interface EditDepartModalProps {
   chauffeurs: ChauffeurRef[];
   soldTickets: TicketRecord[];
   nextDepart: DepartRecord | null;
-  onSave: (busId: string, busPlate: string, driverId: string, driverName: string, newCapacity: number) => Promise<void>;
+  /** `reseatLater`: offline, the server puts the passengers back once the change is sent */
+  onSave: (busId: string, busPlate: string, driverId: string, driverName: string, newCapacity: number, reseatLater?: boolean) => Promise<void>;
+  /** Offline: moves this device's tickets to free seats of the new bus (queued seat moves) */
+  onMoveLocal?: (moves: { reservation_id: string; to: number }[]) => Promise<void>;
   onTransfer: (surplusTickets: TicketRecord[], nextDepart: DepartRecord) => Promise<void>;
   onPendingTransfer?: (surplusTickets: TicketRecord[], newBusId: string, newBusPlate: string, newCapacity: number) => Promise<void>;
   /** The tickets of the departure read from the server when the window opened (null: offline) */
@@ -60,9 +61,15 @@ export default function EditDepartModal({
   onPendingTransfer,
   serverTickets,
   onReseat,
+  onMoveLocal,
   online = true,
   onClose,
 }: EditDepartModalProps) {
+  // The connection as it is now, not only when the window opened (01/01/2027): the network
+  // coming back no longer needs the window closed and opened again
+  const [onlineNow, setOnlineNow] = useState(online);
+  useEffect(() => onOnlineChange(setOnlineNow), []);
+  const [provisional, setProvisional] = useState(false);
   const [busId, setBusId] = useState(depart.bus_id);
   const [driverId, setDriverId] = useState(depart.driver_id);
   const [saving, setSaving] = useState(false);
@@ -126,11 +133,13 @@ export default function EditDepartModal({
     setError('');
     if (!busId) { setError('Veuillez sélectionner un car.'); return; }
     if (!driverId) { setError('Veuillez sélectionner un chauffeur.'); return; }
-    // The passengers are put back on the server: all the tickets of the departure are there
-    if ((toReseat > 0 || sharedNeedsCut) && !online) {
-      setError('Connexion Internet requise : des passagers sont sur des sièges que le nouveau car n\'a pas. Reconnectez-vous pour les replacer.');
-      return;
-    }
+    // Offline (01/01/2027): the change of bus is no longer refused. It is kept with the order to
+    // put the passengers back, done by the server once it is sent (it alone knows the tickets of
+    // the other counters); this device's own passengers go at once to free seats of the new bus,
+    // so their ticket can be reprinted now and these seats are not sold again here.
+    const oldLast = depart.seats_total ?? newLast;
+    const oldFirst = depart.seats_from ?? 1;
+    const reseatLater = busChanged && !onlineNow && (outOfBus.length > 0 || sharedNeedsCut || newLast < oldLast || newFirst > oldFirst);
 
     setSaving(true);
     try {
@@ -148,12 +157,32 @@ export default function EditDepartModal({
       }
 
       // Step 2: Now save the bus/driver change (safe — reservation count is reduced)
-      await onSave(busId, selectedBus?.plate_number ?? '', driverId, selectedDriver?.full_name ?? '', newCapacity);
+      await onSave(busId, selectedBus?.plate_number ?? '', driverId, selectedDriver?.full_name ?? '', newCapacity, reseatLater);
 
       // Step 3: the tickets on a seat the new bus does not have go to its free seats (a seat of the
       // station that sold them first), and the seat ranges of the stations are cut to the bus
       let reseat: ReseatResult | null = null;
-      if ((toReseat > 0 || sharedNeedsCut) && onReseat && busChanged) {
+      if (reseatLater) {
+        // This device's tickets on a seat the new bus does not have (not sent to the next departure)
+        const leaving = new Set(hasSurplus ? surplusTickets.map(t => t.id) : []);
+        const taken = new Set(occupied.keys());
+        const free: number[] = [];
+        for (let n = newFirst; n <= newLast; n++) if (!taken.has(n)) free.push(n);
+        const mine = soldTickets
+          .filter(t => !leaving.has(t.id) && (t.seat_number > newLast || t.seat_number < newFirst))
+          .sort((a, b) => a.seat_number - b.seat_number);
+        const moved: ReseatResult['moved'] = [];
+        const unplaced: ReseatResult['unplaced'] = [];
+        for (const t of mine) {
+          const to = free.shift();
+          if (to === undefined) unplaced.push({ reservation_id: t.id, ticket: t.ticket_number, passenger: t.passenger_name, seat: t.seat_number });
+          else moved.push({ reservation_id: t.id, ticket: t.ticket_number, passenger: t.passenger_name, from: t.seat_number, to });
+        }
+        if (moved.length > 0 && onMoveLocal) await onMoveLocal(moved.map(m => ({ reservation_id: m.reservation_id, to: m.to })));
+        reseat = { moved, unplaced };
+        setProvisional(true);
+        setReseatResult(reseat);
+      } else if ((toReseat > 0 || sharedNeedsCut) && onReseat && busChanged) {
         reseat = await onReseat(busId);
         setReseatResult(reseat);
       }
@@ -178,7 +207,7 @@ export default function EditDepartModal({
           pendingSaved: true,
         });
         setPhase('pending_saved');
-      } else if (reseat && (reseat.moved.length > 0 || reseat.unplaced.length > 0)) {
+      } else if (reseat && (reseat.moved.length > 0 || reseat.unplaced.length > 0 || reseatLater)) {
         setPhase('reseated');
       } else {
         onClose();
@@ -223,7 +252,7 @@ export default function EditDepartModal({
         {/* Body */}
         <div className="p-6 space-y-4">
           {phase === 'reseated' && reseatResult ? (
-            <ReseatConfirmation result={reseatResult} soldTickets={soldTickets} depart={depart} onClose={onClose} />
+            <ReseatConfirmation result={reseatResult} soldTickets={soldTickets} depart={depart} provisional={provisional} onClose={onClose} />
           ) : phase === 'transferred' && transferResult ? (
             <TransferConfirmation result={transferResult} onPrint={handlePrintTransferred} onClose={onClose} />
           ) : phase === 'pending_saved' && transferResult ? (
@@ -553,11 +582,14 @@ function ReseatConfirmation({
   result,
   soldTickets,
   depart,
+  provisional = false,
   onClose,
 }: {
   result: ReseatResult;
   soldTickets: TicketRecord[];
   depart: DepartRecord;
+  /** Offline: the change waits for the network; the server then places the other counters' tickets */
+  provisional?: boolean;
   onClose: () => void;
 }) {
   // Tickets of this device: reprinted here with their new seat; the others by their station
@@ -567,7 +599,7 @@ function ReseatConfirmation({
   // DUPLICATA with the new seat. The server gave each moved ticket a reprint authorization (no
   // admin step); the one used here is consumed, so the ticket is not reprinted twice.
   const handlePrint = async () => {
-    const auths = await fetchPendingReprints(depart.id);
+    const auths = await fetchPendingReprints(depart.id).catch(() => []);
     for (const { m, t } of local) {
       const ok = await PrintService.printTicket({
         ticket: { ...t, seat_number: m.to, seat_numbers: [String(m.to)] },
@@ -587,11 +619,21 @@ function ReseatConfirmation({
         </div>
         <div>
           <p className="font-bold text-base" style={{ color: 'var(--text-primary)' }}>
-            {result.moved.length} passager{result.moved.length > 1 ? 's' : ''} replacé{result.moved.length > 1 ? 's' : ''} dans le car
+            {provisional && result.moved.length === 0 ? 'Car changé' : <>{result.moved.length} passager{result.moved.length > 1 ? 's' : ''} replacé{result.moved.length > 1 ? 's' : ''} dans le car</>}
           </p>
           <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>Même départ, nouveau numéro de siège : réimprimez le ticket.</p>
         </div>
       </div>
+      {provisional && (
+        <div className="rounded-xl p-3 text-xs flex items-start gap-2" style={{ backgroundColor: 'var(--warning-light, #FEF3C7)', color: 'var(--text-primary)' }}>
+          <Clock className="w-4 h-4 flex-shrink-0 mt-0.5" style={{ color: 'var(--warning, #D97706)' }} />
+          <span>
+            <b>Sans connexion</b> : le changement de car est enregistré sur ce poste. Dès le retour d'Internet, il est envoyé et le serveur
+            replace aussi les passagers vendus par les autres guichets. Si un siège doit encore changer, un message vous demandera
+            de réimprimer le ticket, sur la page Départs.
+          </span>
+        </div>
+      )}
       <div className="rounded-xl p-3 text-sm space-y-1" style={{ backgroundColor: 'var(--surface-raised)' }}>
         {result.moved.map(m => (
           <p key={m.reservation_id} style={{ color: 'var(--text-primary)' }}>

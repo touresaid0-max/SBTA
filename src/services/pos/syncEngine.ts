@@ -6,6 +6,7 @@ import { clockOffsetMs, trustedNow, trustedNowIso } from '@/services/offline/dev
 import { changesAssignment, judgeQueuedAssignment, onlyWhatChanged, withoutAssignment, type Assignment } from './departAssignment';
 import { storedPhoneOrEmpty } from '@/utils/phoneCI';
 import { uuidV4 } from '@/utils/uuid';
+import { reseatOnServer, addReseatNotice, queuedLocalMoves } from './reseat';
 
 // ── Online/offline state (single source of truth) ──
 
@@ -777,6 +778,11 @@ async function executeUpdate(store: StoreName, id: string, patch: Record<string,
         if (local && typeof given === 'number' && given !== local.seat_number) {
           await (db.tickets as any).put({ ...local, seat_number: given, seat_numbers: [String(given)] });
         }
+        // A passenger moved offline after a change of bus, whose seat was taken meanwhile: the
+        // ticket printed with the first seat must be reprinted (01/01/2027)
+        if (patch.reseat_note === true && seat !== null && typeof given === 'number' && given !== seat) {
+          addReseatNotice({ depart_id: scheduleId, unplaced: [], moved: [{ reservation_id: id, ticket: local?.ticket_number ?? null, passenger: local?.passenger_name ?? null, from: seat, to: given }] });
+        }
         const { depart_id: _d, seat_number: _s, seat_numbers: _n, ...rest } = patch;
         void _d; void _s; void _n;
         remotePayload = mapTicketUpdate({ id, ...rest });
@@ -802,6 +808,22 @@ async function executeUpdate(store: StoreName, id: string, patch: Record<string,
   }
   if (error && !error.message.includes('0 rows')) throw error;
   if (!error && (data ?? []).length === 0) await checkNothingChanged(store, table, id);
+
+  // Change of bus made offline (01/01/2027): once the server has the new bus, it puts the tickets
+  // of the seats that bus does not have on its free seats, those of the other counters included.
+  // This device's own passengers were already moved on the device (queued seat moves, sent next).
+  if (store === 'departs' && patch.reseat_after_bus_change === true && patch.bus_id) {
+    const mine = await queuedLocalMoves(id);
+    let result;
+    try {
+      result = await reseatOnServer(id, String(patch.bus_id), mine);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/fetch|network|timeout/i.test(msg)) throw err;
+      throw new RefusedByServer(msg);
+    }
+    addReseatNotice({ depart_id: id, moved: result.moved.filter(m => !mine.has(m.reservation_id)), unplaced: result.unplaced });
+  }
 }
 
 async function executeDelete(store: StoreName, id: string): Promise<void> {
